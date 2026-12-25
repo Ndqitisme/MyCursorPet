@@ -13,6 +13,8 @@ public sealed class StateMachine
 
     // Movement thresholds (DIP / DIP per second / ms)
     public const double DirectionMinDeltaPx = 2.0;
+    public const double DirectionLeashPx = 10.0;
+    public const double DirectionHysteresisDeg = 6.0;
     public const double MovementActiveThresholdPx = 2.0;
     public const double WakeMovementThresholdPx = 4.0;
     public const double WalkSpeedPxPerSec = 40.0;
@@ -22,6 +24,7 @@ public sealed class StateMachine
 
     // Shake detector constants
     public const double ShakeWindowMs = 600.0;
+    public const double ShakeHardWindowMs = 900.0;
     public const double ShakeMinSegmentPx = 18.0;
     public const int GentleMinReversals = 3;
     public const double GentleMinDistancePx = 120.0;
@@ -73,6 +76,9 @@ public sealed class StateMachine
     private bool _hasPointer;
     private double _pointerX;
     private double _pointerY;
+    // Trails the pointer on a short leash, so hand jitter does not flip the facing direction.
+    private double _anchorX;
+    private double _anchorY;
     private readonly List<ShakeSample> _shakeSamples = new(64);
     private double _purrCooldownUntilMs;
     private double _rollAngleDeg;
@@ -111,6 +117,8 @@ public sealed class StateMachine
         _hasPointer = false;
         _pointerX = 0.0;
         _pointerY = 0.0;
+        _anchorX = 0.0;
+        _anchorY = 0.0;
         _shakeSamples.Clear();
         _purrCooldownUntilMs = 0.0;
         _rollAngleDeg = 0.0;
@@ -121,6 +129,13 @@ public sealed class StateMachine
         _loadingActive = false;
         _loadingRemainingMs = null;
         _reducedMotion = false;
+    }
+
+    /// <summary>Move the pointer reference without treating it as motion (the pointer is reaching over to the pet).</summary>
+    public void SyncPointer(double x, double y)
+    {
+        _pointerX = _anchorX = x;
+        _pointerY = _anchorY = y;
     }
 
     public StateSnapshot Snapshot() => new(
@@ -195,7 +210,8 @@ public sealed class StateMachine
             if (!string.IsNullOrEmpty(ev.Direction))
                 SetDirection(ev.Direction);
 
-            _dragging = ev.State == PetStateIds.DragToy;
+            // A timed drag ends by itself; only an open-ended one waits for drag_end.
+            _dragging = ev.State == PetStateIds.DragToy && !(ev.DurationMs is > 0.0);
             bool indefiniteOverride = ev.DurationMs.HasValue && ev.DurationMs.Value < 0.0;
             if (ev.State == PetStateIds.Loading)
             {
@@ -353,6 +369,8 @@ public sealed class StateMachine
                     _hasPointer = true;
                     _pointerX = ev.X;
                     _pointerY = ev.Y;
+                    _anchorX = ev.X;
+                    _anchorY = ev.Y;
                 }
                 else
                 {
@@ -364,18 +382,28 @@ public sealed class StateMachine
                     speedPxPerSec = dtMs > 0.0 ? (dist / dtMs) * 1000.0 : 0.0;
                 }
 
-                if (dist >= DirectionMinDeltaPx)
-                    SetDirection(DirectionFromDelta(dx, dy));
+                double leashX = ev.X - _anchorX;
+                double leashY = ev.Y - _anchorY;
+                double leash = Math.Sqrt(leashX * leashX + leashY * leashY);
+                bool taut = leash > DirectionLeashPx;
+                if ((dist >= DirectionMinDeltaPx || taut) && leash >= DirectionMinDeltaPx)
+                    TurnTo(leashX, leashY, dist);
+                if (taut)
+                {
+                    _anchorX = ev.X - leashX / leash * DirectionLeashPx;
+                    _anchorY = ev.Y - leashY / leash * DirectionLeashPx;
+                }
 
                 if (dist > 0.0 && _state != PetStateIds.SpinFall)
                 {
                     _shakeSamples.Add(new ShakeSample(_nowMs, dx, dy, dist));
-                    var (reversals, totalDistancePx) = EvaluateShake();
-                    if (reversals >= HardMinReversals && totalDistancePx >= HardMinDistancePx)
+                    var hard = EvaluateShake(ShakeHardWindowMs);
+                    if (hard.Reversals >= HardMinReversals && hard.TotalDistancePx >= HardMinDistancePx)
                     {
                         EnterState(PetStateIds.SpinFall, false, null, emitSound: true, false, null);
                         return Snapshot();
                     }
+                    var (reversals, totalDistancePx) = EvaluateShake(ShakeWindowMs);
                     if (reversals >= GentleMinReversals &&
                         totalDistancePx >= GentleMinDistancePx &&
                         _nowMs >= _purrCooldownUntilMs &&
@@ -448,7 +476,7 @@ public sealed class StateMachine
             if (_state is PetStateIds.Walk or PetStateIds.Run)
             {
                 _noMoveMs += dtMs;
-                if (_noMoveMs >= LocomotionStopGraceMs)
+                if (_stateDurationMs is null && _noMoveMs >= LocomotionStopGraceMs)
                     ReturnToRestingState();
             }
             else if (IsPassiveState(_state))
@@ -550,9 +578,19 @@ public sealed class StateMachine
         }
     }
 
-    private (int Reversals, double TotalDistancePx) EvaluateShake()
+    /// <summary>Faces along (dx, dy), but on a step shorter than the leash keeps the current view until the angle is clearly past the sector edge.</summary>
+    private void TurnTo(double dx, double dy, double dist)
     {
-        double cutoff = _nowMs - ShakeWindowMs;
+        double center = Array.IndexOf(PetDirections.AngleSectorsClockwiseFromEast, _direction) * 45.0;
+        double off = Math.Abs(Math.IEEERemainder(Math.Atan2(dy, dx) * 180.0 / Math.PI - center, 360.0));
+        if (dist >= DirectionLeashPx || off > 22.5 + DirectionHysteresisDeg)
+            SetDirection(DirectionFromDelta(dx, dy));
+    }
+
+    private (int Reversals, double TotalDistancePx) EvaluateShake(double windowMs)
+    {
+        double cutoff = _nowMs - ShakeHardWindowMs;
+        double from = _nowMs - windowMs;
         int removeCount = 0;
         while (removeCount < _shakeSamples.Count && _shakeSamples[removeCount].TimeMs < cutoff)
             removeCount++;
@@ -570,6 +608,7 @@ public sealed class StateMachine
         for (int i = 0; i < _shakeSamples.Count; i++)
         {
             var s = _shakeSamples[i];
+            if (s.TimeMs < from) continue;
             totalDistancePx += s.Dist;
 
             accX += s.Dx;

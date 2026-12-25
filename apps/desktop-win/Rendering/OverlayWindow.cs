@@ -36,6 +36,16 @@ public sealed class OverlayWindow : IDisposable
     private volatile bool _replaceMode;
     private volatile int _displaySizeDip = 64;
     private volatile string _language = "vi";
+    private volatile AppSettings _settings;
+
+    // Extra movements, and what the desktop is doing (overlay thread only)
+    private readonly ActDirector _acts = new();
+    private readonly DesktopSense _sense = new();
+    private ActOutput _act;
+    private bool _busyShown;
+    private bool _captureHidden;
+    private double _alpha = 1.0;
+    private int _failedFrames;
 
     // Diagnostics / smoke-test instrumentation
     private long _framesRendered;
@@ -71,6 +81,18 @@ public sealed class OverlayWindow : IDisposable
     private int _prevPhysY;
     private double _logicalX;
     private double _logicalY;
+
+    // Pointer motion not yet reported to the state machine, and the time it covers. One event per
+    // frame would hide slow motion and make every threshold depend on refresh rate and DPI.
+    private const double SampleMinMs = 32.0;
+    private const double SampleMaxMs = 100.0;
+    private const double SampleMinDip = 4.0;
+    private double _sampledX;
+    private double _sampledY;
+    private double _sampleMs;
+
+    // Pointer position the pet follows; frozen while it lies dizzy.
+    private Win32Interop.POINT _followPt;
 
     // Sustained drag detection (left button held > 260ms and moved > 36 DIP)
     private bool _leftWasHeld;
@@ -123,8 +145,10 @@ public sealed class OverlayWindow : IDisposable
         ApplySettings(settings);
     }
 
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_settings))]
     public void ApplySettings(AppSettings settings)
     {
+        _settings = settings;
         _displaySizeDip = Math.Clamp(settings.DisplaySizePx, 32, 160);
         _replaceMode = string.Equals(settings.CursorMode, "replace", StringComparison.OrdinalIgnoreCase);
         _language = string.Equals(settings.Language, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "vi";
@@ -172,6 +196,9 @@ public sealed class OverlayWindow : IDisposable
                 _soundEngine.Play(snap.Sound);
         });
     }
+
+    /// <summary>Play one extra movement now, if the current skin has it.</summary>
+    public void PlayAct(string id) => _renderCommands.Enqueue(() => _acts.Play(id));
 
     public void RequestFrameDump(string outputPngPath)
     {
@@ -228,6 +255,8 @@ public sealed class OverlayWindow : IDisposable
                 if (_paused)
                 {
                     DrainPendingDisposals();
+                    while (_inputTracker.TryDequeueEvent(out _)) { }
+                    _hasCursorOrigin = false;
                     Thread.Sleep(50);
                     prevTicks = clock.ElapsedTicks;
                     continue;
@@ -239,7 +268,16 @@ public sealed class OverlayWindow : IDisposable
                 dtMs = Math.Clamp(dtMs, 1.0, 100.0);
 
                 long renderT0 = Stopwatch.GetTimestamp();
-                StepAndRenderFrame(dtMs);
+                try
+                {
+                    StepAndRenderFrame(dtMs);
+                    _failedFrames = 0;
+                }
+                catch (Exception ex) when (_failedFrames < 120)
+                {
+                    // One bad frame must not take the app down; a permanent failure still does.
+                    if (_failedFrames++ == 0) WriteErrorLog(ex);
+                }
                 double renderMs = (Stopwatch.GetTimestamp() - renderT0) * 1000.0 / Stopwatch.Frequency;
                 lock (_timingLock)
                 {
@@ -262,7 +300,10 @@ public sealed class OverlayWindow : IDisposable
                         Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_NOOWNERZORDER);
                 }
 
-                WaitNextFrameVSync(frameStartTicks, ref dwmInstantCount);
+                if (IsResting())
+                    Thread.Sleep(30);   // nothing moves faster than the 24 fps clips
+                else
+                    WaitNextFrameVSync(frameStartTicks, ref dwmInstantCount);
             }
         }
         finally
@@ -274,11 +315,70 @@ public sealed class OverlayWindow : IDisposable
         }
     }
 
+    private bool _pointerStill;
+
+    /// <summary>Hidden, or settled down with the pointer still: a third of the frames is enough.</summary>
+    private bool IsResting() =>
+        _alpha <= 0.0 || (_pointerStill && _alpha == TargetAlpha() &&
+                          _stateMachine.Snapshot().State is PetStateIds.Sit or PetStateIds.LieDown or PetStateIds.Sleep);
+
+    private double TargetAlpha()
+    {
+        if (_settings.HideOnFullscreen && _sense.Fullscreen) return 0.0;
+        if (_replaceMode) return _settings.Opacity;   // the pet is the pointer: it has to stay visible
+        if (_sense.MenuOpen) return Math.Min(_settings.Opacity, 0.25);
+        return _settings.FadeWhileTyping && _sense.Typing ? Math.Min(_settings.Opacity, 0.2) : _settings.Opacity;
+    }
+
+    private static void WriteErrorLog(Exception ex)
+    {
+        try
+        {
+            string dir = Path.GetDirectoryName(CursorManager.LockFilePath)!;
+            File.WriteAllText(Path.Combine(dir, "render-error.log"), $"{DateTime.UtcNow:O}\r\n{ex}\r\n");
+        }
+        catch { }
+    }
+
+    /// <summary>Hourglass and volume keys, as the settings allow.</summary>
+    private void ReactToSystem()
+    {
+        bool busy = _settings.ReactToSystem && _sense.Busy;
+        if (busy != _busyShown)
+        {
+            _busyShown = busy;
+            PlayCueIfPresent(_stateMachine.Step(busy ? StateMachineEvent.LoadingStart(0) : StateMachineEvent.LoadingEnd(0)).Sound);
+        }
+        if (_settings.ReactToSystem && _sense.VolumeChanged && !_busyShown)
+            PlayCueIfPresent(_stateMachine.Step(StateMachineEvent.VoiceTrigger(0, _settings.SoundEnabled ? _settings.Volume : 0.0)).Sound);
+
+        if (_stateMachine.Snapshot().ReducedMotion != _settings.ReducedMotion)
+            _stateMachine.Step(StateMachineEvent.SetReducedMotion(_settings.ReducedMotion));
+
+        if (_captureHidden != _settings.HideFromCapture)
+        {
+            if (DesktopSense.SetHiddenFromCapture(_hwnd, _settings.HideFromCapture))
+                _captureHidden = _settings.HideFromCapture;
+            else
+                _settings.HideFromCapture = _captureHidden;   // the menu must not claim what Windows refused
+        }
+    }
+
     private void StepAndRenderFrame(double dtMs)
     {
+        LoadedSkin skin;
+        lock (_skinLock)
+            skin = _activeSkin;
+
         // 1. Read exact cursor position across multi-monitor & negative virtual coordinates
-        Win32Interop.GetCursorPos(out var cursorPt);
-        double dpiScale = Win32Interop.GetDpiScaleForWindow(_hwnd);
+        // (fails on the UAC / lock-screen desktop: keep the last known position)
+        if (!Win32Interop.GetCursorPos(out var cursorPt))
+        {
+            if (!_hasCursorOrigin) return;
+            cursorPt = new Win32Interop.POINT { X = _prevPhysX, Y = _prevPhysY };
+        }
+        // DPI follows the pointer, not the pet window: the window's own DPI would feed back into its position.
+        double dpiScale = Win32Interop.GetDpiScaleForPoint(cursorPt);
 
         double dxDip = 0.0;
         double dyDip = 0.0;
@@ -289,6 +389,10 @@ public sealed class OverlayWindow : IDisposable
             _prevPhysY = cursorPt.Y;
             _logicalX = cursorPt.X / dpiScale;
             _logicalY = cursorPt.Y / dpiScale;
+            _sampledX = _logicalX;
+            _sampledY = _logicalY;
+            _sampleMs = 0.0;
+            _followPt = cursorPt;
         }
         else
         {
@@ -300,8 +404,10 @@ public sealed class OverlayWindow : IDisposable
             _logicalY += dyDip;
         }
 
+        _pointerStill = dxDip == 0.0 && dyDip == 0.0;
+
         // 2. Poll UIPI-safe button state & drain RawInput events
-        _inputTracker.PollAsyncButtons(out bool leftHeld);
+        bool anyButton = _inputTracker.PollAsyncButtons(out bool leftHeld);
         bool processedInputEvent = false;
         StateSnapshot snap = _stateMachine.Snapshot();
 
@@ -321,6 +427,10 @@ public sealed class OverlayWindow : IDisposable
                 PlayCueIfPresent(snap.Sound);
             }
         }
+
+        _sense.Poll(dtMs, cursorPt, !_pointerStill || anyButton || processedInputEvent);
+        ReactToSystem();
+        snap = _stateMachine.Snapshot();
 
         // Sustained left-button drag -> drag_toy (never triggers on brief clicks)
         if (leftHeld)
@@ -358,35 +468,97 @@ public sealed class OverlayWindow : IDisposable
             }
         }
 
+        // The offset addresses the pet's middle and grows with its size, so it stays clear of the arrow.
+        double sizeRatio = _displaySizeDip / 64.0;
+        double feetDip = _displaySizeDip * 0.38;
+        double compOffX = (skin.Manifest.CompanionOffsetPx?.X ?? 28.0) * sizeRatio;
+        double compOffY = (skin.Manifest.CompanionOffsetPx?.Y ?? 24.0) * sizeRatio + feetDip;
+
+        // Extra movements: petting, idle rituals, pounce, startle
+        bool wasHeld = _act.Hold;
+        // Measured from the pointer's continuous position: pixel / scale jumps when the pointer enters a monitor with another DPI.
+        double ActX(double physX) => _logicalX + (physX - cursorPt.X) / dpiScale;
+        double ActY(double physY) => _logicalY + (physY - cursorPt.Y) / dpiScale;
+        _act = _acts.Update(
+            new ActInput(
+                dtMs, snap.State, snap.StateElapsedMs, !_replaceMode && !snap.ReducedMotion, _displaySizeDip,
+                _logicalX, _logicalY,
+                ActX(_physics.X), ActY(_physics.Y) - feetDip,
+                _physics.VelocityX / dpiScale, _physics.VelocityY / dpiScale,
+                ActX(_followPt.X) + compOffX, ActY(_followPt.Y) + compOffY - feetDip),
+            skin.ActDurations);
+        if (_act.Started && skin.Manifest.Acts.TryGetValue(_act.Act!, out var actSpec))
+            PlayCueIfPresent(actSpec.Sound);
+        if (_act.Hold)
+        {
+            // The pointer is reaching over to the pet: it stays, and the machine sees no motion.
+            _sampledX = _logicalX;
+            _sampledY = _logicalY;
+            _stateMachine.SyncPointer(_logicalX, _logicalY);
+        }
+
         // Pointer movement / tick into deterministic StateMachine
         double moveDt = processedInputEvent ? 0.0 : dtMs;
-        bool pointerMoved = Math.Abs(dxDip) > 1e-4 || Math.Abs(dyDip) > 1e-4;
-        if (pointerMoved)
+        double pendX = _logicalX - _sampledX;
+        double pendY = _logicalY - _sampledY;
+        double pending = Math.Sqrt(pendX * pendX + pendY * pendY);
+        _sampleMs += moveDt;
+        if (pending > 1e-4)
         {
-            snap = _stateMachine.Step(StateMachineEvent.PointerMove(_logicalX, _logicalY, moveDt));
+            if (_sampleMs >= SampleMaxMs || (_sampleMs >= SampleMinMs && pending >= SampleMinDip))
+            {
+                snap = _stateMachine.Step(StateMachineEvent.PointerMove(_logicalX, _logicalY, _sampleMs));
+                PlayCueIfPresent(snap.Sound);
+                _sampledX = _logicalX;
+                _sampledY = _logicalY;
+                _sampleMs = 0.0;
+            }
         }
-        else if (!processedInputEvent)
+        else if (_sampleMs > 0.0)
         {
-            snap = _stateMachine.Step(StateMachineEvent.Tick(dtMs));
+            snap = _stateMachine.Step(StateMachineEvent.Tick(_sampleMs));
+            PlayCueIfPresent(snap.Sound);
+            _sampleMs = 0.0;
         }
-        PlayCueIfPresent(snap.Sound);
 
-        // 3. Snapshot skin & update FollowerPhysics
-        LoadedSkin skin;
-        lock (_skinLock)
-            skin = _activeSkin;
+        // 3. Update FollowerPhysics
+        // A dizzy pet stays where it fell unless the pointer has gone far away.
+        double followGap = Math.Sqrt(Math.Pow(cursorPt.X - _followPt.X, 2) + Math.Pow(cursorPt.Y - _followPt.Y, 2)) / dpiScale;
+        if (!_act.Hold && (_replaceMode || snap.State != PetStateIds.SpinFall || followGap > _displaySizeDip * 4.0))
+        {
+            _followPt = cursorPt;
+            if (wasHeld)
+                snap = StepAfterHold(snap, cursorPt.X / dpiScale + compOffX - _physics.X / dpiScale, cursorPt.Y / dpiScale + compOffY - _physics.Y / dpiScale);
+        }
 
-        double compOffX = skin.Manifest.CompanionOffsetPx?.X ?? 28.0;
-        double compOffY = skin.Manifest.CompanionOffsetPx?.Y ?? 24.0;
-        _physics.Update(
-            cursorPt.X,
-            cursorPt.Y,
-            compOffX,
-            compOffY,
-            dpiScale,
-            _replaceMode,
-            snap.ReducedMotion,
-            dtMs);
+        if (_act.Leap is { } leap)
+            _physics.PlaceAt(cursorPt.X + (leap.X - _logicalX) * dpiScale, cursorPt.Y + (leap.Y + feetDip - _logicalY) * dpiScale);
+        else
+            _physics.Update(
+                _followPt.X,
+                _followPt.Y,
+                compOffX,
+                compOffY,
+                dpiScale,
+                _replaceMode,
+                snap.ReducedMotion,
+                dtMs);
+
+        // Waking up and stretching give way as soon as the pointer leaves the pet behind.
+        if (snap.State is PetStateIds.WakeUp or PetStateIds.Stretch)
+        {
+            double lagX = _followPt.X + (_replaceMode ? 0.0 : compOffX * dpiScale) - _physics.X;
+            double lagY = _followPt.Y + (_replaceMode ? 0.0 : compOffY * dpiScale) - _physics.Y;
+            if (Math.Sqrt(lagX * lagX + lagY * lagY) > _displaySizeDip * dpiScale)
+                snap = _stateMachine.Step(StateMachineEvent.ForceState(PetStateIds.Idle));
+        }
+
+        double targetAlpha = TargetAlpha();
+        bool wasInvisible = _alpha <= 0.0;
+        _alpha += (targetAlpha - _alpha) * (1.0 - Math.Exp(-dtMs / 90.0));
+        if (Math.Abs(targetAlpha - _alpha) < 0.01) _alpha = targetAlpha;
+        if (_alpha <= 0.0 && wasInvisible)
+            return;   // already committed as fully transparent
 
         // 4. Resize reusable DIB if pet size or monitor DPI changed
         var (canvasW, canvasH, anchorX, anchorY) = PetRenderer.ComputeCanvasMetrics(_displaySizeDip, dpiScale);
@@ -406,7 +578,8 @@ public sealed class OverlayWindow : IDisposable
             _language,
             dtMs,
             _physics.VelocityX / dpiScale,
-            _physics.VelocityY / dpiScale);
+            _physics.VelocityY / dpiScale,
+            _act);
         GdiPlusFlat.GdipFlush(_gpGraphics, GdiPlusFlat.FlushIntentionSync);
 
         // Optional diagnostic frame dump (pure ZLib PNG writer, zero WIC/encoder DLL load)
@@ -442,7 +615,7 @@ public sealed class OverlayWindow : IDisposable
         {
             BlendOp = Win32Interop.AC_SRC_OVER,
             BlendFlags = 0,
-            SourceConstantAlpha = 255,
+            SourceConstantAlpha = (byte)Math.Round(255.0 * _alpha),
             AlphaFormat = Win32Interop.AC_SRC_ALPHA
         };
 
@@ -467,9 +640,22 @@ public sealed class OverlayWindow : IDisposable
         }
     }
 
+    /// <summary>Let go after a hold with the pointer barely moving: the pet walks over instead of sliding.</summary>
+    private StateSnapshot StepAfterHold(StateSnapshot snap, double dx, double dy)
+    {
+        double gap = Math.Sqrt(dx * dx + dy * dy) / _displaySizeDip;
+        if (gap < 0.25 || _act.Speed > 60.0 || snap.State is not (PetStateIds.Idle or PetStateIds.Sit or PetStateIds.LieDown))
+            return snap;
+        snap = _stateMachine.Step(StateMachineEvent.ForceState(
+            gap > 3.0 ? PetStateIds.Run : PetStateIds.Walk, 0, StateMachine.DirectionFromDelta(dx, dy), 260));
+        PlayCueIfPresent(snap.Sound);
+        return snap;
+    }
+
     private void PlayCueIfPresent(string? cue)
     {
-        if (!string.IsNullOrEmpty(cue))
+        // Hidden behind a full-screen app: no sound from a pet nobody sees
+        if (!string.IsNullOrEmpty(cue) && TargetAlpha() > 0.0)
             _soundEngine.Play(cue);
     }
 
@@ -492,11 +678,12 @@ public sealed class OverlayWindow : IDisposable
         bool dwmAvailable = Win32Interop.DwmIsCompositionEnabled(out bool enabled) == 0 && enabled;
         if (dwmAvailable)
         {
+            long flushStart = Stopwatch.GetTimestamp();
             int hr = Win32Interop.DwmFlush();
-            double totalFrameMs = (Stopwatch.GetTimestamp() - frameStartTicks) * 1000.0 / Stopwatch.Frequency;
-            if (hr == 0 && totalFrameMs >= 6.0)
+            double flushMs = (Stopwatch.GetTimestamp() - flushStart) * 1000.0 / Stopwatch.Frequency;
+            if (hr == 0 && flushMs >= 0.5)
             {
-                // Real monitor VSync paced the full frame cleanly (~60Hz / native refresh rate)
+                // The call really waited for VSync, whatever the refresh rate
                 dwmInstantCount = 0;
                 return;
             }
@@ -517,7 +704,7 @@ public sealed class OverlayWindow : IDisposable
             double remaining = targetFrameMs - spentMs;
             if (remaining <= 0.2)
                 break;
-            if (remaining >= 16.0)
+            if (remaining >= 2.0)
                 Thread.Sleep(1);
             else
                 Thread.SpinWait(64);

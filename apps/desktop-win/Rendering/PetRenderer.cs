@@ -47,11 +47,27 @@ public sealed unsafe class PetRenderer : IDisposable
         return stateId switch
         {
             PetStateIds.Idle or PetStateIds.Sit or PetStateIds.LieDown or PetStateIds.Sleep => Math.Min(rawFps, 6.0),
-            PetStateIds.Run => Math.Min(rawFps, 14.0),
-            PetStateIds.Walk or PetStateIds.DragToy => Math.Min(rawFps, 10.0),
-            _ => Math.Min(rawFps, 10.0)
+            PetStateIds.Run => Math.Min(rawFps, 15.0),
+            _ => Math.Min(rawFps, 12.0)
         };
     }
+
+    /// <summary>Step clock for walk/run/drag_toy: runs faster or slower with the pet's real speed.</summary>
+    private double _gaitMs;
+
+    /// <summary>Continuous roll: the state machine restarts its clock and jumps its angle on every wheel event.</summary>
+    private double _rollMs;
+    private double _rollVisualDeg;
+    private double _rollTargetDeg;
+    private double _rollLastDeg;
+
+    /// <summary>Pet speed at which each gait plays at its authored fps; 0 = not a gait.</summary>
+    private static double GaitRefDipPerSec(string stateId) => stateId switch
+    {
+        PetStateIds.Walk or PetStateIds.DragToy => 220.0,
+        PetStateIds.Run => 900.0,
+        _ => 0.0
+    };
 
     public void ResetRig() => _rigEvaluator.Reset();
 
@@ -78,15 +94,63 @@ public sealed unsafe class PetRenderer : IDisposable
         string language,
         double dtMs,
         double velDipX,
-        double velDipY)
+        double velDipY,
+        ActOutput act = default)
     {
         _globalTimeSec += Math.Max(0.0, dtMs) / 1000.0;
+
+        double gaitRef = GaitRefDipPerSec(snapshot.State);
+        if (gaitRef > 0.0)
+            _gaitMs += Math.Max(0.0, dtMs) * Math.Clamp(Math.Sqrt(velDipX * velDipX + velDipY * velDipY) / gaitRef, 0.6, 1.7);
+        else
+            _gaitMs = 0.0;
+
+        if (snapshot.State == PetStateIds.Roll)
+        {
+            _rollMs += Math.Max(0.0, dtMs);
+            // The machine's angle wraps at 360: unwrap it along the wheel's own direction.
+            double turned = ((snapshot.RollAngleDeg - _rollLastDeg) % 360.0 + 360.0) % 360.0;
+            _rollTargetDeg += snapshot.RollDirection < 0 && turned > 0.0 ? turned - 360.0 : turned;
+            _rollLastDeg = snapshot.RollAngleDeg;
+            _rollVisualDeg += (_rollTargetDeg - _rollVisualDeg) * (1.0 - Math.Exp(-Math.Max(0.0, dtMs) / 70.0));
+            snapshot = snapshot with { StateElapsedMs = _rollMs, RollAngleDeg = _rollVisualDeg };
+        }
+        else
+        {
+            _rollMs = 0.0;
+            _rollVisualDeg = _rollTargetDeg = _rollLastDeg = snapshot.RollAngleDeg;
+        }
+
+        if (snapshot.State == PetStateIds.Idle)
+        {
+            string facing = PetDirections.TurnTowardViewer(snapshot.Direction, snapshot.StateElapsedMs);
+            var (view, flip) = PetDirections.ResolveCanonical(facing);
+            snapshot = snapshot with { Direction = facing, CanonicalView = view, FlipX = flip };
+        }
 
         if (snapshot.State != _lastState)
         {
             if (snapshot.Effect == "speech_bubble")
                 _speechLineIndex++;
             _lastState = snapshot.State;
+        }
+
+        AnimationSpec? actSpec = null;
+        if (act.Act is not null && skin.ActDurations.ContainsKey(act.Act))
+        {
+            actSpec = skin.Manifest.Acts[act.Act];
+            string facing = act.Leap is { } l && l.Dx * l.Dx + l.Dy * l.Dy > 16.0
+                ? StateMachine.DirectionFromDelta(l.Dx, l.Dy)
+                : snapshot.Direction;
+            var (view, flip) = PetDirections.ResolveCanonical(actSpec.Directional ? facing : PetDirections.S);
+            snapshot = snapshot with
+            {
+                Direction = actSpec.Directional ? facing : PetDirections.S,
+                CanonicalView = view,
+                FlipX = flip,
+                Effect = actSpec.Effect ?? "none",
+                StateElapsedMs = act.ActMs
+            };
         }
 
         // Critical for premultiplied ARGB UpdateLayeredWindow: anti-alias text, NEVER ClearType!
@@ -106,19 +170,21 @@ public sealed unsafe class PetRenderer : IDisposable
         if (snapshot.Effect == "dust" && !snapshot.ReducedMotion)
             DrawDustEffect(gp, anchorX, anchorY, petPx, snapshot.FlipX);
 
+        if (actSpec is not null && act.Leap is { } air)
+        {
+            DrawGroundShadow(gp, anchorX, anchorY, petPx);   // the clip has none: the pet leaves the ground
+            anchorY -= (float)(air.Lift * dpiScale);
+        }
+
         GdiPlusFlat.GdipSaveGraphics(gp, out uint charSave);
         try
         {
-            if (snapshot.State == PetStateIds.Roll && !snapshot.ReducedMotion)
+            if (actSpec is not null &&
+                DrawFromAtlas(gp, skin.ActsAtlas!, skin.ActsBitmap!, skin.ActsImageScale, act.Act!, actSpec, snapshot, anchorX, anchorY, petPx))
             {
-                float cx = anchorX;
-                float cy = anchorY - petPx * 0.44f;
-                GdiPlusFlat.GdipTranslateWorldTransform(gp, cx, cy, GdiPlusFlat.MatrixOrderPrepend);
-                GdiPlusFlat.GdipRotateWorldTransform(gp, (float)snapshot.RollAngleDeg, GdiPlusFlat.MatrixOrderPrepend);
-                GdiPlusFlat.GdipTranslateWorldTransform(gp, -cx, -cy, GdiPlusFlat.MatrixOrderPrepend);
+                // drawn
             }
-
-            if (!DrawPetBody(gp, skin, snapshot, anchorX, anchorY, petPx, dtMs, velDipX, velDipY))
+            else if (!DrawPetBody(gp, skin, snapshot, anchorX, anchorY, petPx, dtMs, velDipX, velDipY))
                 DrawVectorFallbackBunny(gp, snapshot, anchorX, anchorY, petPx);
         }
         finally
@@ -126,7 +192,8 @@ public sealed unsafe class PetRenderer : IDisposable
             GdiPlusFlat.GdipRestoreGraphics(gp, charSave);
         }
 
-        if (snapshot.State == PetStateIds.DragToy && skin.PropBitmap is not null)
+        if (snapshot.State == PetStateIds.DragToy && skin.PropBitmap is not null &&
+            skin.Atlas?.Frames.ContainsKey(PetStateIds.DragToy) != true)   // atlas frames already hold the toy
             DrawDraggedProp(gp, skin, anchorX, anchorY, petPx, snapshot.FlipX, snapshot.ReducedMotion);
 
         switch (snapshot.Effect)
@@ -176,7 +243,7 @@ public sealed unsafe class PetRenderer : IDisposable
         if (skin.Atlas is not null && skin.AtlasBitmap is not null &&
             skin.Atlas.Frames.ContainsKey(snapshot.State))
         {
-            if (DrawFromAtlas(gp, skin, animSpec, snapshot, anchorX, anchorY, petPx))
+            if (DrawFromAtlas(gp, skin.Atlas, skin.AtlasBitmap, skin.AtlasImageScale, snapshot.State, animSpec, snapshot, anchorX, anchorY, petPx))
                 return true;
         }
 
@@ -193,7 +260,7 @@ public sealed unsafe class PetRenderer : IDisposable
         // Mode 3: Atlas idle fallback
         if (skin.Atlas is not null && skin.AtlasBitmap is not null)
         {
-            if (DrawFromAtlas(gp, skin, animSpec, snapshot, anchorX, anchorY, petPx))
+            if (DrawFromAtlas(gp, skin.Atlas, skin.AtlasBitmap, skin.AtlasImageScale, PetStateIds.Idle, animSpec, snapshot, anchorX, anchorY, petPx))
                 return true;
         }
 
@@ -204,23 +271,20 @@ public sealed unsafe class PetRenderer : IDisposable
         return false;
     }
 
-    private static bool DrawFromAtlas(
+    private bool DrawFromAtlas(
         IntPtr gp,
-        LoadedSkin skin,
+        SkinAtlas atlas,
+        PArgbImage atlasBmp,
+        double imgScale,
+        string clipId,
         AnimationSpec? animSpec,
         StateSnapshot snapshot,
         float anchorX,
         float anchorY,
         float petPx)
     {
-        var atlas = skin.Atlas!;
-        var atlasBmp = skin.AtlasBitmap!;
-
-        if (!atlas.Frames.TryGetValue(snapshot.State, out var dirMap) || dirMap.Count == 0)
-        {
-            if (!atlas.Frames.TryGetValue(PetStateIds.Idle, out dirMap) || dirMap.Count == 0)
-                return false;
-        }
+        if (!atlas.Frames.TryGetValue(clipId, out var dirMap) || dirMap.Count == 0)
+            return false;
 
         List<AtlasFrameRect>? seq = null;
         bool shouldFlipX = false;
@@ -262,15 +326,15 @@ public sealed unsafe class PetRenderer : IDisposable
         int frameIdx = 0;
         if (!snapshot.ReducedMotion && seq.Count > 1)
         {
-            bool loop = animSpec?.Loop ?? (StateMachine.States.TryGetValue(snapshot.State, out var def) ? def.Loop : true);
-            double fps = ResolvePlaybackFps(snapshot.State, animSpec, seq.Count, loop);
-            int rawIdx = (int)Math.Floor(snapshot.StateElapsedMs * fps / 1000.0);
+            bool loop = animSpec?.Loop ?? (StateMachine.States.TryGetValue(clipId, out var def) ? def.Loop : true);
+            double fps = ResolvePlaybackFps(clipId, animSpec, seq.Count, loop);
+            double clockMs = GaitRefDipPerSec(clipId) > 0.0 ? _gaitMs : snapshot.StateElapsedMs;
+            int rawIdx = (int)Math.Floor(clockMs * fps / 1000.0);
             frameIdx = loop ? (rawIdx % seq.Count) : Math.Clamp(rawIdx, 0, seq.Count - 1);
             if (frameIdx < 0) frameIdx = 0;
         }
 
         var frame = seq[frameIdx];
-        double imgScale = skin.AtlasImageScale;
         float srcX = (float)(frame.X * imgScale);
         float srcY = (float)(frame.Y * imgScale);
         float srcW = Math.Max(1f, (float)(frame.W * imgScale));
@@ -291,6 +355,15 @@ public sealed unsafe class PetRenderer : IDisposable
         try
         {
             GdiPlusFlat.GdipTranslateWorldTransform(gp, anchorX, anchorY, GdiPlusFlat.MatrixOrderPrepend);
+            if (clipId == PetStateIds.Roll && !snapshot.ReducedMotion)
+            {
+                // Spin around the middle of the drawn ball; untrimmed frames use the usual body height.
+                float spinX = frame.OffsetX is null ? 0f : (offX - aX + drawW * 0.5f) * (shouldFlipX ? -1f : 1f);
+                float spinY = frame.OffsetY is null ? -petPx * 0.42f : offY - aY + drawH * 0.5f;
+                GdiPlusFlat.GdipTranslateWorldTransform(gp, spinX, spinY, GdiPlusFlat.MatrixOrderPrepend);
+                GdiPlusFlat.GdipRotateWorldTransform(gp, (float)snapshot.RollAngleDeg, GdiPlusFlat.MatrixOrderPrepend);
+                GdiPlusFlat.GdipTranslateWorldTransform(gp, -spinX, -spinY, GdiPlusFlat.MatrixOrderPrepend);
+            }
             if (shouldFlipX)
                 GdiPlusFlat.GdipScaleWorldTransform(gp, -1f, 1f, GdiPlusFlat.MatrixOrderPrepend);
 
@@ -306,6 +379,18 @@ public sealed unsafe class PetRenderer : IDisposable
         finally
         {
             GdiPlusFlat.GdipRestoreGraphics(gp, saved);
+        }
+    }
+
+    private static void DrawGroundShadow(IntPtr gp, float x, float y, float petPx)
+    {
+        for (int ring = 3; ring >= 1; ring--)
+        {
+            float rx = petPx * 0.21f * (0.55f + ring * 0.15f);
+            float ry = rx * 0.26f;
+            if (GdiPlusFlat.GdipCreateSolidFill(GdiPlusFlat.Argb(13, 15, 23, 42), out IntPtr brush) != 0) return;
+            GdiPlusFlat.GdipFillEllipse(gp, brush, x - rx, y - ry, rx * 2f, ry * 2f);
+            GdiPlusFlat.GdipDeleteBrush(brush);
         }
     }
 
@@ -518,9 +603,9 @@ public sealed unsafe class PetRenderer : IDisposable
 
             float padX = (float)(9.0 * dpiScale);
             float padY = (float)(4.0 * dpiScale);
-            float bw = Math.Min(canvasW - 8f, bbox.Width + padX * 2f);
             float bh = bbox.Height + padY * 2f;
-            float bx = Math.Clamp(cx - bw * 0.5f, 4f, canvasW - bw - 4f);
+            float bw = Math.Min(canvasW - 8f, Math.Max(bbox.Width + padX * 2f, (float)(28.0 * dpiScale)));   // room for the tail under a one-letter line
+            float bx = Math.Clamp(cx - bw * 0.5f, 4f, Math.Max(4f, canvasW - bw - 4f));
             float by = Math.Max(4f, bottomY - bh - (float)(6.0 * dpiScale));
             float radius = Math.Min(bh * 0.45f, (float)(9.0 * dpiScale));
 

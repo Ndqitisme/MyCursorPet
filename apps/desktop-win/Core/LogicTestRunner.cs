@@ -38,8 +38,65 @@ public static class LogicTestRunner
 
         using (doc)
         {
-            return RunParsedDocument(doc, testsPath);
+            int code = RunParsedDocument(doc, testsPath);
+            return code != 0 ? code : RunActs(Path.Combine(Path.GetDirectoryName(testsPath)!, "acts.tests.json"));
         }
+    }
+
+    /// <summary>Scenarios for petting, rituals, pounce and startle, shared with the web and macOS engines.</summary>
+    private static int RunActs(string path)
+    {
+        if (!File.Exists(path))
+        {
+            Console.Error.WriteLine($"[MyCursorPet --logictest] ERROR: '{path}' not found.");
+            return 1;
+        }
+        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        var root = doc.RootElement;
+        double frameMs = root.GetProperty("frameMs").GetDouble();
+        double size = root.GetProperty("size").GetDouble();
+        var durations = root.GetProperty("durations").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetDouble());
+        int total = 0, failed = 0;
+        foreach (var sc in root.GetProperty("scenarios").EnumerateArray())
+        {
+            total++;
+            double[] draws = [.. sc.GetProperty("random").EnumerateArray().Select(v => v.GetDouble())];
+            int drawn = 0, frame = 0;
+            var director = new ActDirector(() => draws[drawn++ % draws.Length]);
+            bool companion = !sc.TryGetProperty("companion", out var c) || c.GetBoolean();
+            var events = new List<string>();
+            (string?, bool) last = (null, false);
+            ActLeap? leap = null;
+            foreach (var leg in sc.GetProperty("legs").EnumerateArray())
+            {
+                double At(string name, int axis) => leg.GetProperty(name)[axis].GetDouble();
+                double n = leg.GetProperty("ms").GetDouble() / frameMs;
+                for (int k = 1; k <= n; k++, frame++)
+                {
+                    var o = director.Update(
+                        new ActInput(
+                            frameMs, leg.GetProperty("state").GetString()!, leg.GetProperty("stateElapsedMs").GetDouble() + k * frameMs, companion, size,
+                            At("from", 0) + (At("to", 0) - At("from", 0)) * k / n, At("from", 1) + (At("to", 1) - At("from", 1)) * k / n,
+                            At("pet", 0), At("pet", 1), At("petVelocity", 0), At("petVelocity", 1), At("target", 0), At("target", 1)),
+                        durations);
+                    if ((o.Act, o.Hold) != last) events.Add($"{frame}:{o.Act}:{o.Hold}");
+                    last = (o.Act, o.Hold);
+                    leap = o.Leap ?? leap;
+                }
+            }
+            var expect = sc.GetProperty("expect");
+            string wanted = string.Join(' ', expect.GetProperty("events").EnumerateArray().Select(e =>
+                $"{e.GetProperty("frame").GetInt32()}:{e.GetProperty("act").GetString()}:{e.GetProperty("hold").GetBoolean()}"));
+            var wantLeap = expect.GetProperty("leap");
+            bool leapOk = wantLeap.ValueKind == JsonValueKind.Null
+                ? leap is null
+                : leap is { } l && Math.Abs(l.X - wantLeap.GetProperty("x").GetDouble()) < 0.011 && Math.Abs(l.Y - wantLeap.GetProperty("y").GetDouble()) < 0.011;
+            if (string.Join(' ', events) == wanted && leapOk) continue;
+            failed++;
+            Console.Error.WriteLine($"  - {sc.GetProperty("id").GetString()}: expected [{wanted}] {wantLeap}, got [{string.Join(' ', events)}] {leap}");
+        }
+        Console.WriteLine($"[MyCursorPet --logictest] ACTS {(failed == 0 && total > 0 ? "PASS" : "FAILED")}: {total - failed}/{total} scenarios");
+        return failed == 0 && total > 0 ? 0 : 1;
     }
 
     private static int RunParsedDocument(JsonDocument doc, string testsPath)

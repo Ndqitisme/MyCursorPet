@@ -7,10 +7,18 @@ public sealed class AppSettings
     public string SkinId { get; set; } = "snowball";
     public bool Enabled { get; set; } = true;
     public string CursorMode { get; set; } = "companion"; // "companion" | "replace"
-    public int DisplaySizePx { get; set; } = 64;          // 48 | 64 | 96
+    public int DisplaySizePx { get; set; } = 64;          // 48 | 64 | 96 | 128
     public bool SoundEnabled { get; set; } = true;
     public double Volume { get; set; } = 0.8;             // 0.0 .. 1.0
     public string Language { get; set; } = "vi";          // "vi" | "en"
+    public string Pointer { get; set; } = "default";      // CursorManager.Pointers
+    public double Opacity { get; set; } = 1.0;            // 0.3 .. 1.0
+    public bool HideFromCapture { get; set; }
+    public bool HideOnFullscreen { get; set; } = true;
+    public bool FadeWhileTyping { get; set; } = true;
+    public bool ReactToSystem { get; set; } = true;       // hourglass -> loading, volume keys -> voice
+
+    public bool ReducedMotion { get; set; } = Native.DesktopSense.SystemReducedMotion();
 
     public static string SettingsFilePath
     {
@@ -59,9 +67,12 @@ public sealed class AppSettings
             SkinId = "snowball";
         if (CursorMode is not ("companion" or "replace"))
             CursorMode = "companion";
-        if (DisplaySizePx is not (48 or 64 or 96))
+        if (DisplaySizePx is not (48 or 64 or 96 or 128))
             DisplaySizePx = 64;
         Volume = Math.Clamp(Volume, 0.0, 1.0);
+        Opacity = Math.Clamp(Opacity, 0.3, 1.0);
+        if (Array.IndexOf(Native.CursorManager.Pointers, Pointer) < 0)
+            Pointer = "default";
         Language = string.Equals(Language, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "vi";
     }
 }

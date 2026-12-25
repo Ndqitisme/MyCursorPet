@@ -24,6 +24,9 @@ public static class SmokeTestRunner
         int durationMs = 3000;
         string? requestedSkinId = null;
         string? dumpFramePath = null;
+        string? act = null;
+        int dumpAfterMs = 200;
+        int sizeDip = 64;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -40,6 +43,20 @@ public static class SmokeTestRunner
             {
                 dumpFramePath = args[++i];
             }
+            else if (args[i] == "--act" && i + 1 < args.Length)
+            {
+                act = args[++i];
+            }
+            else if (args[i] == "--dump-after-ms" && i + 1 < args.Length && int.TryParse(args[i + 1], out int after))
+            {
+                dumpAfterMs = Math.Clamp(after, 50, 5000);
+                i++;
+            }
+            else if (args[i] == "--size" && i + 1 < args.Length && int.TryParse(args[i + 1], out int size))
+            {
+                sizeDip = Math.Clamp(size, 32, 160);
+                i++;
+            }
         }
 
         static double CurWsMb()
@@ -49,7 +66,7 @@ public static class SmokeTestRunner
         }
 
         double ws0 = CurWsMb();
-        var loader = new SkinLoader();
+        var loader = new SkinLoader { TargetPetPx = sizeDip * Math.Max(1.0, Win32Interop.GetDpiForSystem() / 96.0) };
         var skins = loader.DiscoverSkins();
         double ws1 = CurWsMb();
         SkinDescriptor? chosenDesc = null;
@@ -70,7 +87,7 @@ public static class SmokeTestRunner
             SkinId = skin.Manifest.Id,
             Enabled = true,
             CursorMode = "companion",
-            DisplaySizePx = 64,
+            DisplaySizePx = sizeDip,
             SoundEnabled = false, // Keep smoke test silent on host machine
             Volume = 0.0,
             Language = "vi"
@@ -102,10 +119,13 @@ public static class SmokeTestRunner
         var sw = Stopwatch.StartNew();
 
         // Exercise visual states cleanly (including speech bubble + particles + atlas/rig frames)
-        overlay.EnqueueStateEvent(StateMachineEvent.ForceState(PetStateIds.Voice, 16, PetDirections.S, 900));
+        if (act is null)
+            overlay.EnqueueStateEvent(StateMachineEvent.ForceState(PetStateIds.Voice, 16, PetDirections.S, 900));
+        else
+            overlay.PlayAct(act);
         if (!string.IsNullOrWhiteSpace(dumpFramePath))
         {
-            Thread.Sleep(200);
+            Thread.Sleep(dumpAfterMs);
             overlay.RequestFrameDump(dumpFramePath);
         }
 
@@ -113,8 +133,8 @@ public static class SmokeTestRunner
         long finalWorkingSet = 0;
         long finalPrivateBytes = 0;
 
-        bool triggeredPurr = false;
-        bool triggeredSpin = false;
+        bool triggeredPurr = act is not null;   // an act plays alone
+        bool triggeredSpin = act is not null;
 
         using var proc = Process.GetCurrentProcess();
         while (sw.ElapsedMilliseconds < durationMs)

@@ -11,6 +11,7 @@ namespace MyCursorPet.Skin;
 internal static class StreamingPngLoader
 {
     private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    private const int MaxSidePx = 8192;
 
     public static (PArgbImage Image, double Scale) LoadPremultiplied(string filePath, long maxPixels)
     {
@@ -56,6 +57,9 @@ internal static class StreamingPngLoader
         if (srcW <= 0 || srcH <= 0 || bitDepth != 8 || (colorType != 6 && colorType != 2) ||
             compression != 0 || filterMethod != 0 || interlace != 0)
             return false;
+
+        if (srcW > MaxSidePx || srcH > MaxSidePx)
+            throw new InvalidDataException($"Image {srcW}x{srcH} exceeds the {MaxSidePx} px side limit.");
 
         long srcPixels = (long)srcW * srcH;
         double scale = srcPixels > maxPixels
@@ -199,10 +203,10 @@ internal static class StreamingPngLoader
             result = new PArgbImage(dstW, dstH, dstPixels);
             return true;
         }
-        catch
+        catch (Exception ex) when (ex is EndOfStreamException or InvalidDataException)
         {
-            result = null;
-            return false;
+            // This format is fully supported here, so the file is damaged: GDI+ would return a half-empty picture.
+            throw new InvalidDataException("Damaged PNG: " + ex.Message, ex);
         }
     }
 

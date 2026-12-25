@@ -103,6 +103,9 @@ public sealed class SkinManifest
     [JsonPropertyName("volumeScale")] public double VolumeScale { get; set; } = 1.0;
     [JsonPropertyName("sounds")] public Dictionary<string, string> Sounds { get; set; } = new();
     [JsonPropertyName("animations")] public Dictionary<string, AnimationSpec> Animations { get; set; } = new();
+    /// <summary>Optional extra movements (petting, washing...) and the atlas that holds them.</summary>
+    [JsonPropertyName("acts")] public Dictionary<string, AnimationSpec> Acts { get; set; } = new();
+    [JsonPropertyName("actsAtlasPath")] public string? ActsAtlasPath { get; set; }
 }
 
 // --- Atlas Schema ---
@@ -262,6 +265,12 @@ public sealed class LoadedSkin : IDisposable
     public PArgbImage? AtlasBitmap { get; init; }
     public double AtlasImageScale { get; init; } = 1.0;
 
+    public SkinAtlas? ActsAtlas { get; init; }
+    public PArgbImage? ActsBitmap { get; init; }
+    public double ActsImageScale { get; init; } = 1.0;
+    /// <summary>Length in ms of each act this skin can really draw.</summary>
+    public Dictionary<string, double> ActDurations { get; init; } = new(StringComparer.Ordinal);
+
     public SkinRig? Rig { get; init; }
     public Dictionary<string, PArgbImage> RigImages { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -272,6 +281,7 @@ public sealed class LoadedSkin : IDisposable
     public void Dispose()
     {
         AtlasBitmap?.Dispose();
+        ActsBitmap?.Dispose();
         PropBitmap?.Dispose();
         foreach (var bmp in RigImages.Values) bmp.Dispose();
         RigImages.Clear();

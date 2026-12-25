@@ -23,6 +23,9 @@ public sealed class FollowerPhysics
         _initialized = true;
     }
 
+    /// <summary>Put the pet somewhere, at rest (used while it jumps).</summary>
+    public void PlaceAt(double x, double y) => Reset(x, y);
+
     public void Update(
         double cursorPhysX,
         double cursorPhysY,

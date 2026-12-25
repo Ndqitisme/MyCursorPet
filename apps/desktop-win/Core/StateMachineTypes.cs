@@ -42,6 +42,17 @@ public static class PetDirections
     public static readonly string[] Canonical5 = [S, SW, W, NW, N];
     public static readonly string[] AngleSectorsClockwiseFromEast = [E, SE, S, SW, W, NW, N, NE];
 
+    /// <summary>After a short rest the idle pet turns, one view at a time, until its face is visible.</summary>
+    public static string TurnTowardViewer(string direction, double idleMs)
+    {
+        int steps = (int)Math.Floor((idleMs - 350.0) / 90.0) + 1;
+        int i = Array.IndexOf(Ordered8, direction);
+        int away = i > 4 ? 8 - i : i;
+        if (steps <= 0 || away <= 1) return direction;
+        int now = Math.Max(1, away - steps);
+        return Ordered8[i > 4 ? 8 - now : now];
+    }
+
     public static (string CanonicalView, bool FlipX) ResolveCanonical(string direction) => direction switch
     {
         S => (S, false),

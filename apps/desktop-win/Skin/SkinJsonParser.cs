@@ -81,32 +81,48 @@ internal static class SkinJsonParser
             {
                 var a = p.Value;
                 if (a.ValueKind != JsonValueKind.Object) continue;
-                var spec = new AnimationSpec
-                {
-                    Mode = GetStr(a, "mode", "sheet"),
-                    Fps = GetDouble(a, "fps", 16),
-                    Loop = GetBool(a, "loop", true),
-                    FrameCount = GetInt(a, "frameCount", 1),
-                    Directional = GetBool(a, "directional", false),
-                    Expression = GetStrOrNull(a, "expression"),
-                    Effect = GetStrOrNull(a, "effect"),
-                    Sound = GetStrOrNull(a, "sound"),
-                    SheetPath = GetStrOrNull(a, "sheetPath")
-                };
-                if (a.TryGetProperty("mirrorMap", out var mmEl) && mmEl.ValueKind == JsonValueKind.Object)
-                {
-                    spec.MirrorMap = new Dictionary<string, string>(StringComparer.Ordinal);
-                    foreach (var mp in mmEl.EnumerateObject())
-                    {
-                        if (mp.Value.ValueKind == JsonValueKind.String)
-                            spec.MirrorMap[mp.Name] = mp.Value.GetString() ?? "";
-                    }
-                }
-                m.Animations[p.Name] = spec;
+                m.Animations[p.Name] = ParseAnimationSpec(a);
+            }
+        }
+
+        if (r.TryGetProperty("acts", out var actsEl) && actsEl.ValueKind == JsonValueKind.Object &&
+            actsEl.TryGetProperty("clips", out var clipsEl) && clipsEl.ValueKind == JsonValueKind.Object)
+        {
+            m.ActsAtlasPath = GetStrOrNull(actsEl, "atlasPath");
+            foreach (var p in clipsEl.EnumerateObject())
+            {
+                if (p.Value.ValueKind == JsonValueKind.Object && Array.IndexOf(Core.PetActIds.All, p.Name) >= 0)
+                    m.Acts[p.Name] = ParseAnimationSpec(p.Value);
             }
         }
 
         return m;
+    }
+
+    private static AnimationSpec ParseAnimationSpec(JsonElement a)
+    {
+        var spec = new AnimationSpec
+        {
+            Mode = GetStr(a, "mode", "sheet"),
+            Fps = GetDouble(a, "fps", 16),
+            Loop = GetBool(a, "loop", true),
+            FrameCount = GetInt(a, "frameCount", 1),
+            Directional = GetBool(a, "directional", false),
+            Expression = GetStrOrNull(a, "expression"),
+            Effect = GetStrOrNull(a, "effect"),
+            Sound = GetStrOrNull(a, "sound"),
+            SheetPath = GetStrOrNull(a, "sheetPath")
+        };
+        if (a.TryGetProperty("mirrorMap", out var mmEl) && mmEl.ValueKind == JsonValueKind.Object)
+        {
+            spec.MirrorMap = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var mp in mmEl.EnumerateObject())
+            {
+                if (mp.Value.ValueKind == JsonValueKind.String)
+                    spec.MirrorMap[mp.Name] = mp.Value.GetString() ?? "";
+            }
+        }
+        return spec;
     }
 
     public static SkinDescriptor? ParseManifestSummary(string manifestPath, string dirPath)
@@ -228,8 +244,8 @@ internal static class SkinJsonParser
                     Mass = GetDouble(s, "mass", 1.0),
                     GravityScale = GetDouble(s, "gravityScale", 0.3),
                     VelocityInfluence = GetDouble(s, "velocityInfluence", 0.25),
-                    MinAngleDeg = GetDouble(s, "minAngleDeg", -45),
-                    MaxAngleDeg = GetDouble(s, "maxAngleDeg", 45)
+                    MinAngleDeg = Math.Min(GetDouble(s, "minAngleDeg", -45), GetDouble(s, "maxAngleDeg", 45)),
+                    MaxAngleDeg = Math.Max(GetDouble(s, "minAngleDeg", -45), GetDouble(s, "maxAngleDeg", 45))
                 });
             }
         }
@@ -370,7 +386,14 @@ internal static class SkinJsonParser
             DisplaySizePx = GetInt(r, "displaySizePx", 64),
             SoundEnabled = GetBool(r, "soundEnabled", true),
             Volume = GetDouble(r, "volume", 0.8),
-            Language = GetStr(r, "language", "vi")
+            Language = GetStr(r, "language", "vi"),
+            Pointer = GetStr(r, "pointer", "default"),
+            Opacity = GetDouble(r, "opacity", 1.0),
+            HideFromCapture = GetBool(r, "hideFromCapture", false),
+            HideOnFullscreen = GetBool(r, "hideOnFullscreen", true),
+            FadeWhileTyping = GetBool(r, "fadeWhileTyping", true),
+            ReactToSystem = GetBool(r, "reactToSystem", true),
+            ReducedMotion = GetBool(r, "reducedMotion", Native.DesktopSense.SystemReducedMotion())
         };
         s.Normalize();
         return s;
@@ -389,6 +412,13 @@ internal static class SkinJsonParser
             w.WriteBoolean("soundEnabled", s.SoundEnabled);
             w.WriteNumber("volume", s.Volume);
             w.WriteString("language", s.Language);
+            w.WriteString("pointer", s.Pointer);
+            w.WriteNumber("opacity", s.Opacity);
+            w.WriteBoolean("hideFromCapture", s.HideFromCapture);
+            w.WriteBoolean("hideOnFullscreen", s.HideOnFullscreen);
+            w.WriteBoolean("fadeWhileTyping", s.FadeWhileTyping);
+            w.WriteBoolean("reactToSystem", s.ReactToSystem);
+            w.WriteBoolean("reducedMotion", s.ReducedMotion);
             w.WriteEndObject();
         }
         return Encoding.UTF8.GetString(ms.ToArray());

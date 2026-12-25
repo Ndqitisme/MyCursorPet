@@ -35,6 +35,16 @@ public sealed class TrayAppContext : IDisposable
     private const uint CmdImportPetPack = 140;
     private const uint CmdOpenStudio = 141;
     private const uint CmdReloadSkins = 142;
+    private const uint CmdSize128 = 113;
+    private const uint CmdOpacityBase = 150;    // + percent
+    private const uint CmdHideFullscreen = 300;
+    private const uint CmdFadeTyping = 301;
+    private const uint CmdReactSystem = 302;
+    private const uint CmdHideCapture = 303;
+    private const uint CmdReducedMotion = 304;
+    private const uint CmdAutostart = 305;
+    private const uint CmdPointerBase = 320;
+    private const uint CmdActBase = 340;
     private const uint CmdExit = 199;
     private const uint CmdSkinBase = 1000;
 
@@ -46,6 +56,7 @@ public sealed class TrayAppContext : IDisposable
     private readonly OverlayWindow _overlay;
 
     private List<SkinDescriptor> _availableSkins = new();
+    private HashSet<string> _activeActs = new();
     private string _activeSkinDisplayName = "Snowball";
     private LocalStudioServer? _studioServer;
     private IntPtr _trayHIcon;
@@ -60,10 +71,12 @@ public sealed class TrayAppContext : IDisposable
         _soundEngine.MasterVolume = _settings.Volume;
 
         _availableSkins = _skinLoader.DiscoverSkins();
+        _skinLoader.TargetPetPx = TargetPetPx();
         var initialSkin = LoadRequestedOrFallbackSkin(_settings.SkinId);
         _settings.SkinId = initialSkin.Manifest.Id;
         _activeSkinDisplayName = initialSkin.Manifest.Name.Resolve(_settings.Language, initialSkin.Manifest.Id);
         _soundEngine.LoadFromSkin(initialSkin);
+        _activeActs = [.. initialSkin.ActDurations.Keys];
 
         _inputTracker = new RawInputMouseTracker();
         _inputTracker.EmergencyHotkeyPressed += OnEmergencyHotkey;
@@ -80,19 +93,27 @@ public sealed class TrayAppContext : IDisposable
         _overlay.SetPaused(!_settings.Enabled);
         _overlay.Start();
 
-        if (_settings.Enabled && _settings.CursorMode == "replace")
-        {
-            if (!_cursorManager.EnableReplaceMode())
-            {
-                _settings.CursorMode = "companion";
-                _overlay.ApplySettings(_settings);
-            }
-        }
+        if (_settings.Enabled)
+            ApplyPointer();
 
         if (recoveredStaleCursor)
         {
             ShowBalloon(Localization.Get(_settings.Language, "notify_cursor_recovered"), Win32Interop.NIIF_INFO);
         }
+    }
+
+    /// <summary>Pet size in physical pixels on the primary screen: decides how sharp the atlas is kept.</summary>
+    private double TargetPetPx() => _settings.DisplaySizePx * Math.Max(1.0, Win32Interop.GetDpiForSystem() / 96.0);
+
+    /// <summary>Put on the pointer the settings ask for; a pointer that cannot be applied falls back to the user's own.</summary>
+    private bool ApplyPointer()
+    {
+        if (_cursorManager.Apply(_settings.CursorMode == "replace", _settings.Pointer))
+            return true;
+        _settings.CursorMode = "companion";
+        _settings.Pointer = "default";
+        _overlay.ApplySettings(_settings);
+        return false;
     }
 
     public void Run()
@@ -126,6 +147,10 @@ public sealed class TrayAppContext : IDisposable
         IntPtr modeMenu = Win32Interop.CreatePopupMenu();
         IntPtr sizeMenu = Win32Interop.CreatePopupMenu();
         IntPtr soundMenu = Win32Interop.CreatePopupMenu();
+        IntPtr opacityMenu = Win32Interop.CreatePopupMenu();
+        IntPtr pointerMenu = Win32Interop.CreatePopupMenu();
+        IntPtr actMenu = Win32Interop.CreatePopupMenu();
+        IntPtr behaviorMenu = Win32Interop.CreatePopupMenu();
         IntPtr langMenu = Win32Interop.CreatePopupMenu();
 
         if (rootMenu == IntPtr.Zero) return;
@@ -176,7 +201,34 @@ public sealed class TrayAppContext : IDisposable
             Win32Interop.AppendMenuW(sizeMenu, Win32Interop.MF_STRING | (_settings.DisplaySizePx == 48 ? Win32Interop.MF_CHECKED : 0u), (UIntPtr)CmdSize48, "48px");
             Win32Interop.AppendMenuW(sizeMenu, Win32Interop.MF_STRING | (_settings.DisplaySizePx == 64 ? Win32Interop.MF_CHECKED : 0u), (UIntPtr)CmdSize64, "64px");
             Win32Interop.AppendMenuW(sizeMenu, Win32Interop.MF_STRING | (_settings.DisplaySizePx == 96 ? Win32Interop.MF_CHECKED : 0u), (UIntPtr)CmdSize96, "96px");
+            AddItem(sizeMenu, CmdSize128, "128px", _settings.DisplaySizePx == 128);
             Win32Interop.AppendMenuW(rootMenu, Win32Interop.MF_POPUP, (UIntPtr)(ulong)sizeMenu, Localization.Get(lang, "menu_size"));
+
+            foreach (uint pct in new uint[] { 100, 80, 60, 40 })
+                AddItem(opacityMenu, CmdOpacityBase + pct, $"{pct}%", Math.Abs(_settings.Opacity * 100.0 - pct) < 5.0);
+            Win32Interop.AppendMenuW(rootMenu, Win32Interop.MF_POPUP, (UIntPtr)(ulong)opacityMenu, Localization.Get(lang, "menu_opacity"));
+
+            for (int i = 0; i < CursorManager.Pointers.Length; i++)
+                AddItem(pointerMenu, CmdPointerBase + (uint)i, Localization.Get(lang, "pointer_" + CursorManager.Pointers[i]), _settings.Pointer == CursorManager.Pointers[i]);
+            Win32Interop.AppendMenuW(rootMenu, Win32Interop.MF_POPUP | (_settings.CursorMode == "replace" ? Win32Interop.MF_GRAYED : 0u),
+                (UIntPtr)(ulong)pointerMenu, Localization.Get(lang, "menu_pointer"));
+
+            for (int i = 0; i < PetActIds.All.Length; i++)
+            {
+                if (_activeActs.Contains(PetActIds.All[i]))
+                    AddItem(actMenu, CmdActBase + (uint)i, Localization.Get(lang, "act_" + PetActIds.All[i]), false);
+            }
+            if (_activeActs.Count == 0)
+                Win32Interop.AppendMenuW(actMenu, Win32Interop.MF_STRING | Win32Interop.MF_GRAYED, UIntPtr.Zero, Localization.Get(lang, "menu_act_none"));
+            Win32Interop.AppendMenuW(rootMenu, Win32Interop.MF_POPUP, (UIntPtr)(ulong)actMenu, Localization.Get(lang, "menu_act"));
+
+            AddItem(behaviorMenu, CmdHideFullscreen, Localization.Get(lang, "menu_hide_fullscreen"), _settings.HideOnFullscreen);
+            AddItem(behaviorMenu, CmdFadeTyping, Localization.Get(lang, "menu_fade_typing"), _settings.FadeWhileTyping);
+            AddItem(behaviorMenu, CmdReactSystem, Localization.Get(lang, "menu_react_system"), _settings.ReactToSystem);
+            AddItem(behaviorMenu, CmdHideCapture, Localization.Get(lang, "menu_hide_capture"), _settings.HideFromCapture);
+            AddItem(behaviorMenu, CmdReducedMotion, Localization.Get(lang, "menu_reduced_motion"), _settings.ReducedMotion);
+            AddItem(behaviorMenu, CmdAutostart, Localization.Get(lang, "menu_autostart"), Autostart.IsEnabled);
+            Win32Interop.AppendMenuW(rootMenu, Win32Interop.MF_POPUP, (UIntPtr)(ulong)behaviorMenu, Localization.Get(lang, "menu_behavior"));
 
             // 5. Sound submenu
             Win32Interop.AppendMenuW(soundMenu,
@@ -227,6 +279,9 @@ public sealed class TrayAppContext : IDisposable
         }
     }
 
+    private static void AddItem(IntPtr menu, uint cmdId, string text, bool isChecked) =>
+        Win32Interop.AppendMenuW(menu, Win32Interop.MF_STRING | (isChecked ? Win32Interop.MF_CHECKED : 0u), (UIntPtr)cmdId, text);
+
     private void AddVolumeItem(IntPtr soundMenu, uint cmdId, int pct, string lang)
     {
         double vol = pct / 100.0;
@@ -242,8 +297,40 @@ public sealed class TrayAppContext : IDisposable
             return;
         }
 
+        if (cmd >= CmdActBase && cmd < CmdActBase + PetActIds.All.Length)
+        {
+            _overlay.PlayAct(PetActIds.All[cmd - CmdActBase]);
+            return;
+        }
+        if (cmd >= CmdPointerBase && cmd < CmdPointerBase + CursorManager.Pointers.Length)
+        {
+            _settings.Pointer = CursorManager.Pointers[cmd - CmdPointerBase];
+            if (_settings.Enabled && !ApplyPointer())
+                ShowBalloon(Localization.Get(_settings.Language, "notify_pointer_failed"), Win32Interop.NIIF_WARNING);
+            _settings.Save();
+            return;
+        }
+        if (cmd is >= CmdOpacityBase + 40 and <= CmdOpacityBase + 100)
+        {
+            _settings.Opacity = (cmd - CmdOpacityBase) / 100.0;
+            _settings.Save();
+            return;
+        }
+
         switch (cmd)
         {
+            case CmdHideFullscreen: _settings.HideOnFullscreen = !_settings.HideOnFullscreen; _settings.Save(); break;
+            case CmdFadeTyping: _settings.FadeWhileTyping = !_settings.FadeWhileTyping; _settings.Save(); break;
+            case CmdReactSystem: _settings.ReactToSystem = !_settings.ReactToSystem; _settings.Save(); break;
+            case CmdHideCapture: _settings.HideFromCapture = !_settings.HideFromCapture; _settings.Save(); break;
+            case CmdReducedMotion: _settings.ReducedMotion = !_settings.ReducedMotion; _settings.Save(); break;
+            case CmdAutostart:
+                try { Autostart.Set(!Autostart.IsEnabled); }
+                catch (Exception ex) { ShowBalloon(Localization.Format(_settings.Language, "notify_autostart_failed", ex.Message), Win32Interop.NIIF_WARNING); }
+                break;
+            case CmdSize128:
+                SetDisplaySize(128);
+                break;
             case CmdTogglePet:
                 SetPetEnabled(!_settings.Enabled, fromEmergencyHotkey: false);
                 break;
@@ -318,8 +405,7 @@ public sealed class TrayAppContext : IDisposable
         }
         else
         {
-            if (_settings.CursorMode == "replace")
-                _cursorManager.EnableReplaceMode();
+            ApplyPointer();
             if (fromEmergencyHotkey)
                 ShowBalloon(Localization.Get(_settings.Language, "notify_resumed"), Win32Interop.NIIF_INFO);
         }
@@ -333,18 +419,8 @@ public sealed class TrayAppContext : IDisposable
         _settings.CursorMode = mode == "replace" ? "replace" : "companion";
         _overlay.ApplySettings(_settings);
 
-        if (_settings.CursorMode == "replace" && _settings.Enabled)
-        {
-            if (!_cursorManager.EnableReplaceMode())
-            {
-                _settings.CursorMode = "companion";
-                _overlay.ApplySettings(_settings);
-            }
-        }
-        else
-        {
-            _cursorManager.RestoreSystemCursors(force: false);
-        }
+        if (_settings.Enabled)
+            ApplyPointer();
 
         _settings.Save();
     }
@@ -353,6 +429,8 @@ public sealed class TrayAppContext : IDisposable
     {
         _settings.DisplaySizePx = sizePx;
         _overlay.ApplySettings(_settings);
+        _skinLoader.TargetPetPx = TargetPetPx();
+        SelectSkin(_settings.SkinId);   // the atlas is kept only as sharp as the size needs
         _settings.Save();
     }
 
@@ -398,6 +476,7 @@ public sealed class TrayAppContext : IDisposable
             _settings.SkinId = loaded.Manifest.Id;
             _activeSkinDisplayName = loaded.Manifest.Name.Resolve(_settings.Language, loaded.Manifest.Id);
             _soundEngine.LoadFromSkin(loaded);
+            _activeActs = [.. loaded.ActDurations.Keys];
             _overlay.SwapSkin(loaded);
             UpdateTrayIconBitmap(loaded);
             _settings.Save();
@@ -415,6 +494,7 @@ public sealed class TrayAppContext : IDisposable
         _settings.SkinId = loaded.Manifest.Id;
         _activeSkinDisplayName = loaded.Manifest.Name.Resolve(_settings.Language, loaded.Manifest.Id);
         _soundEngine.LoadFromSkin(loaded);
+            _activeActs = [.. loaded.ActDurations.Keys];
         _overlay.SwapSkin(loaded);
         UpdateTrayIconBitmap(loaded);
         ShowBalloon(Localization.Format(_settings.Language, "notify_reloaded", _availableSkins.Count), Win32Interop.NIIF_INFO);
@@ -501,7 +581,9 @@ public sealed class TrayAppContext : IDisposable
         };
 
         uint msg = (add || !_trayAdded) ? Win32Interop.NIM_ADD : Win32Interop.NIM_MODIFY;
-        if (Win32Interop.Shell_NotifyIconW(msg, ref nid))
+        // Explorer also sends TaskbarCreated on a DPI change, when the icon still exists and ADD fails.
+        if (Win32Interop.Shell_NotifyIconW(msg, ref nid) ||
+            (msg == Win32Interop.NIM_ADD && Win32Interop.Shell_NotifyIconW(Win32Interop.NIM_MODIFY, ref nid)))
             _trayAdded = true;
     }
 

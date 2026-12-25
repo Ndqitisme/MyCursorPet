@@ -14,6 +14,7 @@ public sealed class SoundEngine : IDisposable
     private sealed record WavClip(Win32Interop.WAVEFORMATEX Format, byte[] PcmData, int DurationMs);
 
     private readonly Dictionary<string, WavClip> _clips = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, long> _lastPlayedMs = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _sync = new();
     private int _activeVoices;
     private const int MaxConcurrentVoices = 4;
@@ -62,6 +63,11 @@ public sealed class SoundEngine : IDisposable
         {
             if (!_clips.TryGetValue(cue, out clip))
                 return;
+            // Same 60 ms spacing per cue as the web engine: a double event must not double the sound.
+            long now = Environment.TickCount64;
+            if (_lastPlayedMs.TryGetValue(cue, out long last) && now - last < 60)
+                return;
+            _lastPlayedMs[cue] = now;
         }
 
         if (Interlocked.Increment(ref _activeVoices) > MaxConcurrentVoices)

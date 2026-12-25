@@ -12,9 +12,14 @@ namespace MyCursorPet.Skin;
 /// </summary>
 public sealed class SkinLoader
 {
-    // Stream-downscale large 4K atlases to <= 900k pixels (~3.6 MB) with zero full-size decode spike,
-    // keeping total app WorkingSet64 comfortably below 40 MB while staying sharp at 48/64/96px.
-    private const long MaxAtlasPixels = 900_000L;
+    // Atlases are stream-downscaled to the size the pet is really drawn at, with some spare detail for
+    // the bicubic filter, so a 64 px pet stays under the 40 MB budget and a large one stays sharp.
+    private const double AtlasDetail = 1.0;
+    private const long MinAtlasPixels = 300_000L;
+    private const long MaxAtlasPixels = 4_000_000L;
+
+    /// <summary>Largest side of the pet in physical pixels; set before LoadSkin.</summary>
+    public double TargetPetPx { get; set; } = 64.0;
     private const int MaxManifestBytes = 2 * 1024 * 1024;       // 2 MB hard cap for manifest.json (anti ZIP-bomb)
     private const long MaxSingleFileBytes = 32L * 1024 * 1024;  // 32 MB hard cap per extracted entry
     private const long MaxArchiveBytes = 128L * 1024 * 1024;    // 128 MB total decompressed cap
@@ -290,6 +295,14 @@ public sealed class SkinLoader
                 }
             }
 
+            // A pack whose pictures cannot be read must not replace a working one.
+            using (var probe = LoadSkin(new SkinDescriptor(manifest.Id, stagingDir, manifest.Name, manifest.Description, false)))
+            {
+                bool hasAtlas = TryResolveSafePath(stagingDir, manifest.AtlasPath, out string atlasJson) && File.Exists(atlasJson);
+                if (probe.IsFallbackVectorOnly || (hasAtlas && probe.AtlasBitmap is null))
+                    throw new InvalidDataException("Invalid .petpack: the atlas picture is missing or damaged.");
+            }
+
             // Atomic rollback-safe swap: move old -> .bak, move staging -> dest, only then delete .bak
             string? backupDir = null;
             if (Directory.Exists(destDir))
@@ -339,32 +352,18 @@ public sealed class SkinLoader
         var manifest = SkinJsonParser.ParseManifest(File.ReadAllText(manifestPath));
 
         // 1. Load Atlas (optional if rig-only, or present for sheet/baked animations)
-        SkinAtlas? atlas = null;
-        PArgbImage? atlasBmp = null;
-        double atlasScale = 1.0;
-
         string atlasRel = string.IsNullOrWhiteSpace(manifest.AtlasPath) ? "atlas/atlas.json" : manifest.AtlasPath;
-        if (TryResolveSafePath(descriptor.DirectoryPath, atlasRel, out string atlasJsonPath) && File.Exists(atlasJsonPath))
+        var (atlas, atlasBmp, atlasScale) = LoadAtlas(descriptor.DirectoryPath, atlasRel);
+
+        var (actsAtlas, actsBmp, actsScale) = atlasBmp is not null && !string.IsNullOrWhiteSpace(manifest.ActsAtlasPath)
+            ? LoadAtlas(descriptor.DirectoryPath, manifest.ActsAtlasPath)
+            : (null, null, 1.0);
+        var actDurations = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var (id, clip) in manifest.Acts)
         {
-            try
-            {
-                using (var fs = File.OpenRead(atlasJsonPath))
-                    atlas = SkinJsonParser.ParseAtlas(fs);
-                if (atlas is not null && !string.IsNullOrWhiteSpace(atlas.ImagePng))
-                {
-                    string atlasDir = Path.GetDirectoryName(atlasJsonPath) ?? descriptor.DirectoryPath;
-                    if (TryResolveSafePath(atlasDir, atlas.ImagePng, out string pngPath) && File.Exists(pngPath))
-                    {
-                        (atlasBmp, atlasScale) = LoadPremultipliedBitmap(pngPath, MaxAtlasPixels);
-                    }
-                }
-            }
-            catch
-            {
-                atlas = null;
-                atlasBmp?.Dispose();
-                atlasBmp = null;
-            }
+            if (clip.Fps > 0 && actsBmp is not null && actsAtlas!.Frames.TryGetValue(id, out var views) &&
+                views.TryGetValue(Core.PetDirections.S, out var front) && front.Count > 0)
+                actDurations[id] = clip.FrameCount / clip.Fps * 1000.0;
         }
 
         // 2. Load Rig ONLY if atlas is missing or doesn't cover all manifest animations
@@ -434,6 +433,10 @@ public sealed class SkinLoader
             Atlas = atlas,
             AtlasBitmap = atlasBmp,
             AtlasImageScale = atlasScale,
+            ActsAtlas = actsAtlas,
+            ActsBitmap = actsBmp,
+            ActsImageScale = actsScale,
+            ActDurations = actDurations,
             Rig = rig,
             RigImages = rigImages,
             PropBitmap = propBmp,
@@ -443,6 +446,31 @@ public sealed class SkinLoader
         // Reclaim short-lived PNG decompression & JSON parsing buffers immediately after skin load
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         return loaded;
+    }
+
+    private (SkinAtlas? Atlas, PArgbImage? Image, double Scale) LoadAtlas(string skinDir, string jsonRel)
+    {
+        if (!TryResolveSafePath(skinDir, jsonRel, out string jsonPath) || !File.Exists(jsonPath))
+            return (null, null, 1.0);
+        try
+        {
+            SkinAtlas atlas;
+            using (var fs = File.OpenRead(jsonPath))
+                atlas = SkinJsonParser.ParseAtlas(fs);
+            string atlasDir = Path.GetDirectoryName(jsonPath) ?? skinDir;
+            if (string.IsNullOrWhiteSpace(atlas.ImagePng) ||
+                !TryResolveSafePath(atlasDir, atlas.ImagePng, out string pngPath) || !File.Exists(pngPath))
+                return (atlas, null, 1.0);
+
+            double shrink = TargetPetPx / Math.Max(1, Math.Max(atlas.FrameWidth, atlas.FrameHeight));
+            long wanted = (long)((double)atlas.AtlasWidth * atlas.AtlasHeight * shrink * shrink * AtlasDetail);
+            var (image, scale) = LoadPremultipliedBitmap(pngPath, Math.Clamp(wanted, MinAtlasPixels, MaxAtlasPixels));
+            return (atlas, image, scale);
+        }
+        catch
+        {
+            return (null, null, 1.0);
+        }
     }
 
     public LoadedSkin CreateBuiltInFallbackSkin()

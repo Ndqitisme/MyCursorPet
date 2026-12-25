@@ -17,6 +17,10 @@
   1. Tự khôi phục qua `ProcessExit`, `ApplicationExit`, `UnhandledException`, `ThreadException`, `WM_ENDSESSION`.
   2. Phím tắt khẩn cấp toàn cục **`Ctrl+Alt+Shift+P`** (`RegisterHotKey`).
   3. Tệp khóa `%LOCALAPPDATA%\MyCursorPet\replace-active.lock` + tiến trình giám sát nhẹ `--watchdog <pid>` tự gọi `SystemParametersInfo(SPI_SETCURSORS)` ngay lập tức nếu tiến trình chính bị `taskkill /F`.
+- **Động tác phụ (`Core/ActDirector.cs`):** vuốt ve, rửa mặt, nhồi chân, gãi tai, ngó con bọ, nhảy vồ, giật mình. Chỉ diễn khi skin có `acts` và đang ở Companion Mode; luật và số liệu ở mục `acts` của `state-machine.spec.json`.
+- **Đọc trạng thái máy, không cần Admin (`Native/DesktopSense.cs`):** ứng dụng toàn màn hình, menu đang mở, con trỏ bận, phím âm lượng, đang gõ phím (chỉ đọc thời điểm nhập gần nhất, không đọc nội dung phím), Giảm chuyển động.
+- **Ẩn khỏi ảnh chụp và video quay màn hình:** `SetWindowDisplayAffinity` bị Windows 10 từ chối trên cửa sổ layered, nên cờ layered được tắt trong lúc đặt giá trị.
+- **RAM:** bảng khung hình được giải mã theo cỡ thú cưng đang hiển thị, WorkingSet đo được 33–40 MB tùy skin ở cỡ 64px.
 
 ## Lệnh biên dịch & kiểm chứng
 
@@ -27,7 +31,7 @@ dotnet build apps/desktop-win/MyCursorPet.csproj -c Release
 # Chạy ứng dụng khay hệ thống (mặc định Companion Mode, Tiếng Việt)
 apps/desktop-win/bin/Release/net10.0-windows/MyCursorPet.exe
 
-# Xác thực 35/35 Golden Test Vectors (348 assertions, không mở GUI)
+# Xác thực 39/39 Golden Test Vectors (372 assertions, không mở GUI)
 apps/desktop-win/bin/Release/net10.0-windows/MyCursorPet.exe --logictest packages/core-spec/state-machine.tests.json
 
 # Smoke test 3 giây cửa sổ layered thật & đo RAM WorkingSet64 (< 40 MB)
@@ -43,8 +47,12 @@ apps/desktop-win/bin/Release/net10.0-windows/MyCursorPet.exe --restore-cursor
 apps/desktop-win/bin/Release/net10.0-windows/MyCursorPet.exe --help
 ```
 
+Thêm `--skin <id> --act <pet|wash|knead|ear_scratch|peek_bug|pounce|startle> --dump-frame <tệp.png> --dump-after-ms 300` vào `--smoke-test` để xuất một khung hình của động tác phụ.
+
 ## Cấu hình & Thư mục dữ liệu người dùng
 
 - Cấu hình lưu bền vững tại: `%APPDATA%\MyCursorPet\settings.json`
 - Gói `.petpack` đã nạp lưu tại: `%APPDATA%\MyCursorPet\skins\<id>\`
+- Lỗi vẽ (nếu có) ghi tại `%LOCALAPPDATA%\MyCursorPet\render-error.log`
+- Khởi động cùng Windows: giá trị `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, chỉ ghi hoặc xóa khi bấm mục này trong menu
 - Khóa phiên Replace Mode tại: `%LOCALAPPDATA%\MyCursorPet\replace-active.lock`

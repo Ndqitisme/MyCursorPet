@@ -566,11 +566,19 @@ internal static unsafe class Win32Interop
     [DllImport("winmm.dll")]
     public static extern uint waveOutClose(IntPtr hwo);
 
-    public static double GetDpiScaleForWindow(IntPtr hwnd)
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
+
+    public static double GetDpiScaleForPoint(POINT pt)
     {
         try
         {
-            uint dpi = hwnd != IntPtr.Zero ? GetDpiForWindow(hwnd) : 0;
+            const uint MONITOR_DEFAULTTONEAREST = 2;
+            const int MDT_EFFECTIVE_DPI = 0;
+            if (GetDpiForMonitor(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, out uint dpi, out _) != 0) dpi = 0;
             if (dpi < 72) dpi = GetDpiForSystem();
             if (dpi >= 72) return dpi / 96.0;
         }

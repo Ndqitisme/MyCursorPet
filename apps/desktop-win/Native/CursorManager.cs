@@ -23,7 +23,7 @@ public sealed class CursorManager : IDisposable
 
     private readonly object _sync = new();
     private string _sessionId = "";
-    private bool _replaceActive;
+    private string _applied = "default";   // "default" | "dot" | a toy id
     private Process? _watchdogProcess;
     private bool _disposed;
 
@@ -32,7 +32,7 @@ public sealed class CursorManager : IDisposable
         get
         {
             lock (_sync)
-                return _replaceActive;
+                return _applied == "dot";
         }
     }
 
@@ -74,23 +74,34 @@ public sealed class CursorManager : IDisposable
         }
     }
 
-    public bool EnableReplaceMode()
+    /// <summary>Pointer pictures from PawCursor (MIT), stored as pointers/{id}_{size}_{hotX}_{hotY}.png.</summary>
+    public static readonly string[] Pointers = ["default", "laser", "fish", "yarn", "feather", "mouse"];
+
+    public bool EnableReplaceMode() => Apply(replace: true, "default");
+
+    /// <summary>
+    /// Show the pointer the settings ask for: the small dot in replace mode, a toy beside the pet,
+    /// or the user's own. Session lock and watchdog guard every change of a system cursor.
+    /// </summary>
+    public bool Apply(bool replace, string pointer)
     {
+        string wanted = replace ? "dot" : pointer;
         lock (_sync)
         {
             if (_disposed) return false;
-            if (_replaceActive) return true;
+            RestoreSystemCursors(force: false);
+            if (wanted == "default") return true;
 
             try
             {
-                // Fresh session ID per Replace Mode activation prevents stale/duplicate watchdogs on rapid toggles
+                // Fresh session ID per activation prevents stale/duplicate watchdogs on rapid toggles
                 _sessionId = Guid.NewGuid().ToString("N");
 
                 // Layer (c): Write session lock & start watchdog BEFORE replacing cursors
                 WriteLockFile(Environment.ProcessId, _sessionId);
                 SpawnWatchdog(Environment.ProcessId, _sessionId);
 
-                IntPtr baseCursor = CreatePrecisionDotCursor();
+                IntPtr baseCursor = replace ? CreatePrecisionDotCursor() : CreateToyCursor(wanted);
                 if (baseCursor == IntPtr.Zero)
                 {
                     RemoveOwnLockFile();
@@ -99,17 +110,13 @@ public sealed class CursorManager : IDisposable
 
                 try
                 {
-                    foreach (uint id in ReplacedCursorIds)
+                    // A toy replaces only the arrow: text and link pointers still have to say what they are.
+                    foreach (uint id in replace ? ReplacedCursorIds : [Win32Interop.OCR_NORMAL])
                     {
                         IntPtr copy = Win32Interop.CopyIcon(baseCursor);
-                        if (copy != IntPtr.Zero)
-                        {
-                            // SetSystemCursor destroys the handle passed to it
-                            if (!Win32Interop.SetSystemCursor(copy, id))
-                            {
-                                Win32Interop.DestroyIcon(copy);
-                            }
-                        }
+                        // SetSystemCursor destroys the handle passed to it
+                        if (copy != IntPtr.Zero && !Win32Interop.SetSystemCursor(copy, id))
+                            Win32Interop.DestroyIcon(copy);
                     }
                 }
                 finally
@@ -117,14 +124,14 @@ public sealed class CursorManager : IDisposable
                     Win32Interop.DestroyIcon(baseCursor);
                 }
 
-                _replaceActive = true;
+                _applied = wanted;
                 return true;
             }
             catch
             {
                 ForceSystemCursorRestore();
                 RemoveOwnLockFile();
-                _replaceActive = false;
+                _applied = "default";
                 return false;
             }
         }
@@ -134,11 +141,11 @@ public sealed class CursorManager : IDisposable
     {
         lock (_sync)
         {
-            if (!_replaceActive && !force)
+            if (_applied == "default" && !force)
                 return;
 
             ForceSystemCursorRestore();
-            _replaceActive = false;
+            _applied = "default";
             RemoveOwnLockFile();
             _sessionId = "";
             _watchdogProcess?.Dispose();
@@ -283,9 +290,34 @@ public sealed class CursorManager : IDisposable
     /// Creates a crisp, subtle 32x32 ARGB precision dot cursor (hotspot 3,3) for Replace Mode
     /// using pure Win32 DIBSection + GDI+ Flat API (zero System.Drawing dependency).
     /// </summary>
-    private static IntPtr CreatePrecisionDotCursor()
+    private static IntPtr CreatePrecisionDotCursor() => CreateCursor(32, 3, 3, gp =>
     {
-        const int size = 32;
+        if (GdiPlusFlat.GdipCreateSolidFill(GdiPlusFlat.Argb(220, 255, 255, 255), out IntPtr outerBrush) == 0)
+        {
+            GdiPlusFlat.GdipFillEllipse(gp, outerBrush, 0.5f, 0.5f, 6f, 6f);
+            GdiPlusFlat.GdipDeleteBrush(outerBrush);
+        }
+        if (GdiPlusFlat.GdipCreateSolidFill(GdiPlusFlat.Argb(235, 34, 40, 52), out IntPtr innerBrush) == 0)
+        {
+            GdiPlusFlat.GdipFillEllipse(gp, innerBrush, 1.8f, 1.8f, 3.4f, 3.4f);
+            GdiPlusFlat.GdipDeleteBrush(innerBrush);
+        }
+    });
+
+    private static IntPtr CreateToyCursor(string id)
+    {
+        int system = Win32Interop.GetSystemMetrics(13);   // SM_CXCURSOR
+        int size = system <= 32 ? 32 : system <= 48 ? 48 : 64;
+        string[] files = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "pointers"), $"{id}_{size}_*.png");
+        if (files.Length == 0) return IntPtr.Zero;
+        string[] parts = Path.GetFileNameWithoutExtension(files[0]).Split('_');
+        var (image, _) = StreamingPngLoader.LoadPremultiplied(files[0], 128L * 128L);
+        using (image)
+            return CreateCursor(size, int.Parse(parts[2]), int.Parse(parts[3]), gp => GdiPlusFlat.GdipDrawImageRect(gp, image.NativeBitmap, 0, 0, size, size));
+    }
+
+    private static IntPtr CreateCursor(int size, int hotX, int hotY, Action<IntPtr> draw)
+    {
         GdiPlusFlat.EnsureInitialized();
 
         IntPtr screenDc = Win32Interop.GetDC(IntPtr.Zero);
@@ -319,16 +351,7 @@ public sealed class CursorManager : IDisposable
                 GdiPlusFlat.GdipGraphicsClear(gp, 0);
                 GdiPlusFlat.GdipSetSmoothingMode(gp, GdiPlusFlat.SmoothingModeAntiAlias);
 
-                if (GdiPlusFlat.GdipCreateSolidFill(GdiPlusFlat.Argb(220, 255, 255, 255), out IntPtr outerBrush) == 0)
-                {
-                    GdiPlusFlat.GdipFillEllipse(gp, outerBrush, 0.5f, 0.5f, 6f, 6f);
-                    GdiPlusFlat.GdipDeleteBrush(outerBrush);
-                }
-                if (GdiPlusFlat.GdipCreateSolidFill(GdiPlusFlat.Argb(235, 34, 40, 52), out IntPtr innerBrush) == 0)
-                {
-                    GdiPlusFlat.GdipFillEllipse(gp, innerBrush, 1.8f, 1.8f, 3.4f, 3.4f);
-                    GdiPlusFlat.GdipDeleteBrush(innerBrush);
-                }
+                draw(gp);
                 GdiPlusFlat.GdipFlush(gp, GdiPlusFlat.FlushIntentionSync);
             }
 
@@ -336,8 +359,8 @@ public sealed class CursorManager : IDisposable
             var info = new Win32Interop.ICONINFO
             {
                 fIcon = false,
-                xHotspot = 3,
-                yHotspot = 3,
+                xHotspot = hotX,
+                yHotspot = hotY,
                 hbmMask = hMask,
                 hbmColor = hColor
             };
@@ -371,7 +394,8 @@ public sealed class CursorManager : IDisposable
         try
         {
             using var proc = Process.GetProcessById(pid);
-            return !proc.HasExited;
+            using var self = Process.GetCurrentProcess();
+            return !proc.HasExited && proc.ProcessName == self.ProcessName;   // a recycled PID is not our session
         }
         catch
         {
@@ -383,8 +407,12 @@ public sealed class CursorManager : IDisposable
     {
         try
         {
-            if (File.Exists(path))
-                File.Delete(path);
+            // The watchdog opens this file every 200 ms, so a delete can collide with a read.
+            for (int attempt = 0; attempt < 5 && File.Exists(path); attempt++)
+            {
+                try { File.Delete(path); }
+                catch (IOException) { Thread.Sleep(20); }
+            }
         }
         catch
         {

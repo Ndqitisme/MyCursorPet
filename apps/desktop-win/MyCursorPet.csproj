@@ -13,8 +13,16 @@
     <Product>MyCursorPet</Product>
     <Description>Ultra-lightweight native Windows cursor pet overlay (pure Win32 UpdateLayeredWindow + GDI+ Flat API + RawInput + Shell_NotifyIcon)</Description>
     <ServerGarbageCollection>false</ServerGarbageCollection>
-    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+    <EventSourceSupport>false</EventSourceSupport>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\skins\**\*" Exclude="..\..\skins\*\raw\**;..\..\skins\*\processed\**;..\..\skins\*\preview\**;..\..\skins\**\*.webp;..\..\skins\**\*.petpack" LinkBase="skins" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="assets\pointers\*.png" Link="pointers\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\THIRD_PARTY_NOTICES.md" LinkBase="." CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 
 </Project>
