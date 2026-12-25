@@ -41,22 +41,19 @@ public struct FollowerState: Equatable, Sendable {
     public var vx: Double
     public var vy: Double
     public var speedPxPerSec: Double
-    public var bobOffsetY: Double
 
     public init(
         x: Double = 0,
         y: Double = 0,
         vx: Double = 0,
         vy: Double = 0,
-        speedPxPerSec: Double = 0,
-        bobOffsetY: Double = 0
+        speedPxPerSec: Double = 0
     ) {
         self.x = x
         self.y = y
         self.vx = vx
         self.vy = vy
         self.speedPxPerSec = speedPxPerSec
-        self.bobOffsetY = bobOffsetY
     }
 }
 
@@ -70,7 +67,6 @@ public final class FollowerPhysics {
     private var currentY: Double = 0
     private var velocityX: Double = 0
     private var velocityY: Double = 0
-    private var phaseRad: Double = 0
 
     public init(config: FollowerConfig = FollowerConfig(), mode: CursorMode = .companion) {
         self.config = config
@@ -83,7 +79,19 @@ public final class FollowerPhysics {
         currentY = 0
         velocityX = 0
         velocityY = 0
-        phaseRad = 0
+    }
+
+    public var state: FollowerState {
+        FollowerState(x: currentX, y: currentY, vx: velocityX, vy: velocityY, speedPxPerSec: hypot(velocityX, velocityY))
+    }
+
+    /// Put the pet somewhere at rest (used while a pounce drives it).
+    public func place(atX x: Double, y: Double) -> FollowerState {
+        currentX = x
+        currentY = y
+        velocityX = 0
+        velocityY = 0
+        return state
     }
 
     @discardableResult
@@ -97,7 +105,7 @@ public final class FollowerPhysics {
         return FollowerState(x: currentX, y: currentY)
     }
 
-    private func targetPosition(cursorX: Double, cursorY: Double) -> (x: Double, y: Double) {
+    public func targetPosition(cursorX: Double, cursorY: Double) -> (x: Double, y: Double) {
         switch mode {
         case .companion:
             return (cursorX + config.companionOffsetX, cursorY + config.companionOffsetY)
@@ -141,8 +149,7 @@ public final class FollowerPhysics {
                 y: currentY,
                 vx: velocityX,
                 vy: velocityY,
-                speedPxPerSec: speed,
-                bobOffsetY: 0
+                speedPxPerSec: speed
             )
         }
 
@@ -158,22 +165,12 @@ public final class FollowerPhysics {
         velocityY = stepY / clampedDtSec
 
         let speed = hypot(velocityX, velocityY)
-        var bobOffsetY: Double = 0
-        if speed >= StateMachineConstants.walkSpeedPxPerSec {
-            let hopFreq = speed >= StateMachineConstants.runSpeedPxPerSec ? 18.0 : 12.0
-            phaseRad += hopFreq * clampedDtSec
-            bobOffsetY = -abs(sin(phaseRad)) * (speed >= StateMachineConstants.runSpeedPxPerSec ? 5.0 : 3.0)
-        } else {
-            phaseRad = 0
-        }
-
         return FollowerState(
             x: currentX,
             y: currentY,
             vx: velocityX,
             vy: velocityY,
-            speedPxPerSec: speed,
-            bobOffsetY: bobOffsetY
+            speedPxPerSec: speed
         )
     }
 }

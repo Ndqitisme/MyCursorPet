@@ -33,6 +33,7 @@ public final class PetRendererView: NSView {
     public var anchorPoint: CGPoint = CGPoint(x: 120, y: 158)
 
     private var snapshot: StateSnapshot
+    private var act = ActOutput()
     private var previousState: PetState = .idle
     private var clockSec: Double = 0
     private var speechLineIndex: Int = 0
@@ -64,7 +65,67 @@ public final class PetRendererView: NSView {
         needsDisplay = true
     }
 
-    public func update(snapshot newSnapshot: StateSnapshot, clockSec: Double) {
+    /// Step clock for walk/run/drag_toy: runs faster or slower with the pet's real speed.
+    private var gaitMs: Double = 0
+
+    /// Continuous roll: the state machine restarts its clock and jumps its angle on every wheel event.
+    private var rollMs: Double = 0
+    private var rollVisualDeg: Double = 0
+    private var rollTargetDeg: Double = 0
+    private var rollLastDeg: Double = 0
+
+    /// Pet speed at which each gait plays at its authored fps; nil = not a gait.
+    private static func gaitReferenceSpeed(_ state: PetState) -> Double? {
+        switch state {
+        case .walk, .drag_toy: return 220
+        case .run: return 900
+        default: return nil
+        }
+    }
+
+    public func update(snapshot machineSnapshot: StateSnapshot, clockSec: Double, speedPxPerSec: Double = 0, act: ActOutput = ActOutput()) {
+        self.act = act
+        var newSnapshot = machineSnapshot
+        let dtMs = min(100, max(0, (clockSec - self.clockSec) * 1000))
+        if newSnapshot.state == .roll {
+            rollMs += dtMs
+            // The machine's angle wraps at 360: unwrap it along the wheel's own direction.
+            var turned = (newSnapshot.rollAngleDeg - rollLastDeg).truncatingRemainder(dividingBy: 360)
+            if turned < 0 { turned += 360 }
+            if newSnapshot.rollDirection < 0 && turned > 0 { turned -= 360 }
+            rollTargetDeg += turned
+            rollLastDeg = newSnapshot.rollAngleDeg
+            rollVisualDeg += (rollTargetDeg - rollVisualDeg) * (1 - exp(-dtMs / 70))
+            newSnapshot.stateElapsedMs = rollMs
+            newSnapshot.rollAngleDeg = rollVisualDeg
+        } else {
+            rollMs = 0
+            rollVisualDeg = newSnapshot.rollAngleDeg
+            rollTargetDeg = rollVisualDeg
+            rollLastDeg = rollVisualDeg
+        }
+        if newSnapshot.state == .idle {
+            let facing = newSnapshot.direction.turnedTowardViewer(idleMs: newSnapshot.stateElapsedMs)
+            newSnapshot.direction = facing
+            newSnapshot.canonicalView = facing.canonicalView
+            newSnapshot.flipX = facing.flipX
+        }
+        if let reference = Self.gaitReferenceSpeed(newSnapshot.state) {
+            gaitMs += dtMs * min(1.7, max(0.6, speedPxPerSec / reference))
+        } else {
+            gaitMs = 0
+        }
+        if let id = act.act, let clip = skin.manifest.acts?.clips[id.rawValue] {
+            // A pounce looks where it lands
+            if let leap = act.leap, hypot(leap.dx, leap.dy) > 4 {
+                let facing = PetDirection.fromDelta(dx: leap.dx, dy: leap.dy)
+                newSnapshot.direction = facing
+                newSnapshot.canonicalView = facing.canonicalView
+                newSnapshot.flipX = facing.flipX
+            }
+            newSnapshot.effect = clip.effect.flatMap { PetEffect(rawValue: $0) } ?? PetEffect.none
+            newSnapshot.stateElapsedMs = act.actMs
+        }
         let stateChanged = newSnapshot.state != previousState
         let effectBecameBubble = newSnapshot.effect == .speech_bubble &&
             (stateChanged || snapshot.effect != .speech_bubble || newSnapshot.stateElapsedMs < snapshot.stateElapsedMs)
@@ -109,8 +170,15 @@ public final class PetRendererView: NSView {
         let groundX = anchorPoint.x
         let groundY = anchorPoint.y
 
-        // 1. Soft ground-contact oval shadow
-        drawGroundShadow(in: ctx, groundX: groundX, groundY: groundY, displaySize: size)
+        // 1. Soft ground-contact oval shadow (atlas sprites already carry their own)
+        let elapsedMs = Self.gaitReferenceSpeed(snapshot.state) == nil ? snapshot.stateElapsedMs : gaitMs
+        let actFrame = act.act.flatMap { skin.actFrame($0, direction: snapshot.direction, elapsedMs: act.actMs) }
+        let atlasFrame = actFrame ?? skin.frame(for: snapshot.state, direction: snapshot.direction, elapsedMs: elapsedMs)
+        // The pounce clip has no shadow of its own: the pet leaves the ground.
+        let petY = groundY - CGFloat(act.leap?.lift ?? 0)
+        if atlasFrame == nil || act.leap != nil {
+            drawGroundShadow(in: ctx, groundX: groundX, groundY: groundY, displaySize: size)
+        }
 
         // 2. Behind-character dust puffs during run
         if snapshot.effect == .dust && !snapshot.reducedMotion {
@@ -119,14 +187,14 @@ public final class PetRendererView: NSView {
 
         // 3. Pet sprite from atlas (or crisp vector fallback)
         var spriteTopY = groundY - size
-        if let frame = skin.frame(for: snapshot.state, direction: snapshot.direction, elapsedMs: snapshot.stateElapsedMs) {
-            spriteTopY = drawAtlasFrame(frame, in: ctx, groundX: groundX, groundY: groundY, displaySize: size)
+        if let frame = atlasFrame {
+            spriteTopY = drawAtlasFrame(frame, in: ctx, groundX: groundX, groundY: petY, displaySize: size)
         } else {
             spriteTopY = drawFallbackPet(in: ctx, groundX: groundX, groundY: groundY, displaySize: size)
         }
 
-        // 4. Draggable prop beside paws in drag_toy
-        if snapshot.state == .drag_toy, let propImg = skin.propImage {
+        // 4. Draggable prop beside paws in drag_toy (atlas frames already hold the toy)
+        if atlasFrame == nil, snapshot.state == .drag_toy, let propImg = skin.propImage {
             drawProp(propImg, in: ctx, groundX: groundX, groundY: groundY, displaySize: size)
         }
 
@@ -189,9 +257,9 @@ public final class PetRendererView: NSView {
         let drawW = CGFloat(frame.rect.w) * scale
         let drawH = CGFloat(frame.rect.h) * scale
 
-        let rawAnchorX = CGFloat(frame.rect.anchorX) * scale
+        let rawAnchorX = CGFloat(frame.rect.anchorX - Double(frame.rect.offsetX ?? 0)) * scale
         let anchorX = frame.flipX ? (drawW - rawAnchorX) : rawAnchorX
-        let anchorY = CGFloat(frame.rect.anchorY) * scale
+        let anchorY = CGFloat(frame.rect.anchorY - Double(frame.rect.offsetY ?? 0)) * scale
 
         let destRect = CGRect(
             x: groundX - anchorX,
@@ -205,11 +273,16 @@ public final class PetRendererView: NSView {
             : 0.0
 
         ctx.saveGState()
+        if rollRad != 0 {
+            // Spin around the middle of the drawn ball; untrimmed frames use the usual body height.
+            let pivotX = frame.rect.offsetX == nil ? groundX : destRect.midX
+            let pivotY = frame.rect.offsetY == nil ? groundY - displaySize * 0.42 : destRect.midY
+            ctx.translateBy(x: pivotX, y: pivotY)
+            ctx.rotate(by: rollRad)
+            ctx.translateBy(x: -pivotX, y: -pivotY)
+        }
         // Move to center of destination rect
         ctx.translateBy(x: destRect.midX, y: destRect.midY)
-        if rollRad != 0 {
-            ctx.rotate(by: rollRad)
-        }
         // Un-flip Y so CGContext.draw renders CGImage upright inside flipped NSView;
         // mirror X when flipX is true (SE/E/NE views).
         ctx.scaleBy(x: frame.flipX ? -1.0 : 1.0, y: -1.0)

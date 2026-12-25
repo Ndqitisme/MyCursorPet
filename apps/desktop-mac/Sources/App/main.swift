@@ -37,15 +37,22 @@ if cliArgs.contains("--validate-skins") {
     let loader = SkinLoader()
     let skins = loader.discoverSkins()
     if skins.isEmpty {
-        fputs("[MyCursorPet macOS --validate-skins] WARNING: No skin packs discovered in search paths.\n", stderr)
-        exit(0)
+        fputs("[MyCursorPet macOS --validate-skins] ERROR: No skin packs discovered in search paths.\n", stderr)
+        exit(1)
     }
     var ok = 0
     for summary in skins {
         do {
             let loaded = try loader.loadSkin(at: summary.rootURL)
-            let atlasStatus = loaded.atlasImage != nil ? "atlas OK" : "no atlas image"
-            print("  • \(loaded.id) (\(loaded.manifest.name.en)): \(atlasStatus), \(loaded.soundURLs.count) sound(s)")
+            guard loaded.atlasImage != nil else {
+                fputs("  x \(summary.id) FAILED: atlas image could not be loaded\n", stderr)
+                exit(1)
+            }
+            guard loaded.manifest.acts?.clips.count ?? 0 == loaded.actDurations.count else {
+                fputs("  x \(summary.id) FAILED: extra movements could not be loaded\n", stderr)
+                exit(1)
+            }
+            print("  • \(loaded.id) (\(loaded.manifest.name.en)): atlas OK, \(loaded.soundURLs.count) sound(s)")
             ok += 1
         } catch {
             fputs("  x \(summary.id) FAILED: \(error.localizedDescription)\n", stderr)
@@ -90,8 +97,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-let app = NSApplication.shared
-app.setActivationPolicy(.accessory)
-let appDelegate = AppDelegate(lock: instanceLock)
-app.delegate = appDelegate
-app.run()
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let appDelegate = AppDelegate(lock: instanceLock)
+    app.delegate = appDelegate
+    // NSApplication keeps only a weak reference to its delegate.
+    withExtendedLifetime(appDelegate) { app.run() }
+}

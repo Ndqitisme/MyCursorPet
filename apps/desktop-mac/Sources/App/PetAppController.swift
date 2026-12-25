@@ -43,6 +43,8 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
     private let soundEngine = SoundEngine()
     private let stateMachine = CursorStateMachine()
     private let followerPhysics = FollowerPhysics()
+    private let actDirector = ActDirector()
+    private var act = ActOutput()
     private let menuBarController = MenuBarController()
     private let notificationTokens = NotificationTokenBag()
 
@@ -63,6 +65,12 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
     private var lastTickUptime: TimeInterval = 0
     private var lastMouseYDown: (x: Double, y: Double)? = nil
     private var previousPressedButtons: Int = 0
+    /// Pointer motion not yet reported to the state machine, and the time it covers. One event per
+    /// frame would hide slow motion and make every threshold depend on refresh rate.
+    private var sampledPointer: (x: Double, y: Double)?
+    private var sampleMs: Double = 0
+    /// Pointer position the pet follows; frozen while it lies dizzy.
+    private var followPointer: (x: Double, y: Double)?
     private var pendingScrollDeltaY: Double = 0
     private var pendingScrollDeltaX: Double = 0
 
@@ -218,17 +226,52 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
             moveDy = 0
         }
         let moveDist = hypot(moveDx, moveDy)
-        let pointerMoved = abs(moveDx) > 0.01 || abs(moveDy) > 0.01
+
+        var latestSnapshot = stateMachine.snapshot()
+
+        // Extra movements: petting, idle rituals, pounce, startle. They work with the pet's middle, not its feet.
+        let size = Double(currentSettings.displaySizePx)
+        let feet = size * 0.38
+        let wasHeld = act.hold
+        let resting = followerPhysics.state
+        let heading = followerPhysics.targetPosition(cursorX: followPointer?.x ?? mouseYDown.x, cursorY: followPointer?.y ?? mouseYDown.y)
+        act = actDirector.update(
+            ActInput(
+                dtMs: rawDtMs, state: latestSnapshot.state, stateElapsedMs: latestSnapshot.stateElapsedMs,
+                companion: currentSettings.mode == .companion && !latestSnapshot.reducedMotion, size: size,
+                pointerX: mouseYDown.x, pointerY: mouseYDown.y,
+                petX: resting.x, petY: resting.y - feet, petVx: resting.vx, petVy: resting.vy,
+                targetX: heading.x, targetY: heading.y - feet
+            ),
+            durations: currentSkin.actDurations
+        )
+        if act.started, let id = act.act, let cue = currentSkin.manifest.acts?.clips[id.rawValue]?.sound {
+            soundEngine.play(cue: cue)
+        }
+        if act.hold {
+            // The pointer is reaching over to the pet: it stays, and the machine sees no motion.
+            sampledPointer = mouseYDown
+            stateMachine.syncPointer(x: mouseYDown.x, y: mouseYDown.y)
+        }
 
         // 2. Advance deterministic StateMachine clock ONCE via pointerMove or tick
-        var latestSnapshot: StateSnapshot
-        if pointerMoved {
-            latestSnapshot = stateMachine.step(.pointerMove(x: mouseYDown.x, y: mouseYDown.y, dtMs: rawDtMs))
+        let sampled = sampledPointer ?? (x: Double(mouseYDown.x), y: Double(mouseYDown.y))
+        sampledPointer = sampled
+        let pending = hypot(mouseYDown.x - sampled.x, mouseYDown.y - sampled.y)
+        sampleMs += rawDtMs
+        if pending > 0.01 {
+            if sampleMs >= 100 || (sampleMs >= 32 && pending >= 4) {
+                latestSnapshot = stateMachine.step(.pointerMove(x: mouseYDown.x, y: mouseYDown.y, dtMs: sampleMs))
+                sampledPointer = (x: Double(mouseYDown.x), y: Double(mouseYDown.y))
+                sampleMs = 0
+                playSnapshotSoundIfNeeded(latestSnapshot)
+            }
         } else {
-            latestSnapshot = stateMachine.step(.tick(dtMs: rawDtMs))
+            latestSnapshot = stateMachine.step(.tick(dtMs: sampleMs))
+            sampleMs = 0
+            playSnapshotSoundIfNeeded(latestSnapshot)
         }
         lastMouseYDown = mouseYDown
-        playSnapshotSoundIfNeeded(latestSnapshot)
 
         // 3. Rising-edge click detection (dtMs: 0 — clock already advanced in step 2)
         let newlyPressed = buttons & ~previousPressedButtons
@@ -283,18 +326,51 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
         }
 
         // 6. Smooth follower physics & overlay update
-        let physicsState = followerPhysics.update(
-            cursorX: mouseYDown.x,
-            cursorY: mouseYDown.y,
-            dtMs: rawDtMs,
-            reducedMotion: latestSnapshot.reducedMotion
-        )
+        // A dizzy pet stays where it fell unless the pointer has gone far away.
+        var follow = followPointer ?? (x: Double(mouseYDown.x), y: Double(mouseYDown.y))
+        let isFarAway = hypot(mouseYDown.x - follow.x, mouseYDown.y - follow.y) > size * 4
+        if !act.hold && (currentSettings.mode == .replace || latestSnapshot.state != .spin_fall || isFarAway) {
+            follow = (x: Double(mouseYDown.x), y: Double(mouseYDown.y))
+            if wasHeld { latestSnapshot = stepAfterHold(latestSnapshot, pointer: follow, size: size) }
+        }
+        followPointer = follow
+        let physicsState: FollowerState
+        if let leap = act.leap {
+            physicsState = followerPhysics.place(atX: leap.x, y: leap.y + feet)
+        } else {
+            physicsState = followerPhysics.update(
+                cursorX: follow.x,
+                cursorY: follow.y,
+                dtMs: rawDtMs,
+                reducedMotion: latestSnapshot.reducedMotion
+            )
+        }
         overlayPanel.updatePosition(
             petYDownX: physicsState.x,
-            petYDownY: physicsState.y,
-            bobOffsetY: (latestSnapshot.state == .walk || latestSnapshot.state == .run) ? physicsState.bobOffsetY : 0
+            petYDownY: physicsState.y
         )
-        overlayPanel.petView.update(snapshot: latestSnapshot, clockSec: now)
+
+        // Waking up and stretching give way as soon as the pointer leaves the pet behind.
+        if latestSnapshot.state == .wake_up || latestSnapshot.state == .stretch {
+            let target = followerPhysics.targetPosition(cursorX: follow.x, cursorY: follow.y)
+            if hypot(target.x - physicsState.x, target.y - physicsState.y) > size {
+                latestSnapshot = stateMachine.step(.forceState(state: .idle, dtMs: 0))
+            }
+        }
+        overlayPanel.petView.update(snapshot: latestSnapshot, clockSec: now, speedPxPerSec: physicsState.speedPxPerSec, act: act)
+    }
+
+    /// Let go after a hold with the pointer barely moving: the pet walks over instead of sliding.
+    private func stepAfterHold(_ snapshot: StateSnapshot, pointer: (x: Double, y: Double), size: Double) -> StateSnapshot {
+        let target = followerPhysics.targetPosition(cursorX: pointer.x, cursorY: pointer.y)
+        let dx = target.x - followerPhysics.state.x
+        let dy = target.y - followerPhysics.state.y
+        let gap = hypot(dx, dy) / size
+        let isUp = snapshot.state == .idle || snapshot.state == .sit || snapshot.state == .lie_down
+        guard gap >= 0.25, act.speed <= 60, isUp else { return snapshot }
+        let moved = stateMachine.step(.forceState(state: gap > 3 ? .run : .walk, direction: PetDirection.fromDelta(dx: dx, dy: dy), durationMs: 260, dtMs: 0))
+        playSnapshotSoundIfNeeded(moved)
+        return moved
     }
 
     private func resetDragTracking(emitDragEnd: Bool) {
@@ -337,8 +413,10 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
                 : Double(event.scrollingDeltaX) * 12.0
             guard abs(rawDeltaY) > 0.01 else { return }
             Task { @MainActor [weak self] in
-                self?.pendingScrollDeltaY += rawDeltaY
-                self?.pendingScrollDeltaX += rawDeltaX
+                guard let self, self.currentSettings.enabled else { return }
+                // AppKit reports scroll-up as positive; the state machine follows the DOM (down is positive).
+                self.pendingScrollDeltaY -= rawDeltaY
+                self.pendingScrollDeltaX -= rawDeltaX
             }
         }
     }
@@ -420,8 +498,10 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
 
     private func configureSkinRuntime(_ skin: LoadedSkin) {
         let offset = skin.manifest.resolvedCompanionOffset
-        followerPhysics.config.companionOffsetX = offset.x
-        followerPhysics.config.companionOffsetY = offset.y
+        // The offset addresses the pet's middle and grows with its size, so it stays clear of the arrow.
+        let size = Double(currentSettings.displaySizePx)
+        followerPhysics.config.companionOffsetX = offset.x * size / 64.0
+        followerPhysics.config.companionOffsetY = offset.y * size / 64.0 + size * 0.38
         followerPhysics.mode = currentSettings.mode
         soundEngine.configure(for: skin)
     }
@@ -525,6 +605,7 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
         currentSettings.displaySizePx = max(24, min(256, sizePx))
         settingsStore.save(currentSettings)
         overlayPanel.resize(forDisplaySizePx: currentSettings.displaySizePx)
+        configureSkinRuntime(currentSkin)
         menuBarController.rebuildMenu()
     }
 

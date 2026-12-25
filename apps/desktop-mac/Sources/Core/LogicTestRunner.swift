@@ -197,7 +197,85 @@ public enum LogicTestRunner {
         print("  • Directions covered:  \(coveredDirections.count)/\(PetDirection.allCases.count)")
         print("  • Negative trap check: 1/1 caught")
         print("  • FollowerPhysics:     OK")
-        return 0
+        return runActs(fileURL.deletingLastPathComponent().appendingPathComponent("acts.tests.json"))
+    }
+
+    /// Scenarios for petting, rituals, pounce and startle, shared with the web and Windows engines.
+    private static func runActs(_ url: URL) -> Int32 {
+        guard let data = try? Data(contentsOf: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let frameMs = numberValue(root["frameMs"]),
+              let size = numberValue(root["size"]),
+              let rawDurations = root["durations"] as? [String: Any],
+              let scenarios = root["scenarios"] as? [[String: Any]], !scenarios.isEmpty else {
+            fputs("[MyCursorPet macOS --logictest] ERROR: Cannot read \(url.path)\n", stderr)
+            return 1
+        }
+        var durations: [PetAct: Double] = [:]
+        for (name, value) in rawDurations {
+            if let act = PetAct(rawValue: name) { durations[act] = numberValue(value) }
+        }
+
+        var failed = 0
+        for scenario in scenarios {
+            let draws = scenario["random"] as? [Double] ?? [0]
+            var drawn = 0
+            let director = ActDirector(random: {
+                defer { drawn += 1 }
+                return draws[drawn % draws.count]
+            })
+            let companion = boolValue(scenario["companion"]) ?? true
+            var frame = 0
+            var events: [String] = []
+            var lastSeen = "none:false"
+            var leap: ActLeap?
+            for leg in scenario["legs"] as? [[String: Any]] ?? [] {
+                func at(_ name: String, _ axis: Int) -> Double { (leg[name] as? [Double])?[axis] ?? 0 }
+                let state = PetState(rawValue: leg["state"] as? String ?? "") ?? .idle
+                let startMs = numberValue(leg["stateElapsedMs"]) ?? 0
+                let n = (numberValue(leg["ms"]) ?? 0) / frameMs
+                var k: Double = 1
+                while k <= n {
+                    let part = k / n
+                    let out = director.update(
+                        ActInput(
+                            dtMs: frameMs, state: state, stateElapsedMs: startMs + k * frameMs, companion: companion, size: size,
+                            pointerX: at("from", 0) + (at("to", 0) - at("from", 0)) * part,
+                            pointerY: at("from", 1) + (at("to", 1) - at("from", 1)) * part,
+                            petX: at("pet", 0), petY: at("pet", 1),
+                            petVx: at("petVelocity", 0), petVy: at("petVelocity", 1),
+                            targetX: at("target", 0), targetY: at("target", 1)
+                        ),
+                        durations: durations
+                    )
+                    let seen = "\(out.act?.rawValue ?? "none"):\(out.hold)"
+                    if seen != lastSeen { events.append("\(frame):\(seen)") }
+                    lastSeen = seen
+                    leap = out.leap ?? leap
+                    k += 1
+                    frame += 1
+                }
+            }
+
+            let expect = scenario["expect"] as? [String: Any] ?? [:]
+            let wanted = (expect["events"] as? [[String: Any]] ?? []).map { event -> String in
+                let at = Int(numberValue(event["frame"]) ?? -1)
+                return "\(at):\(event["act"] as? String ?? "none"):\(boolValue(event["hold"]) ?? false)"
+            }
+            var leapMatches = leap == nil
+            if let point = expect["leap"] as? [String: Any] {
+                leapMatches = false
+                if let leap, let x = numberValue(point["x"]), let y = numberValue(point["y"]) {
+                    leapMatches = abs(leap.x - x) < 0.011 && abs(leap.y - y) < 0.011
+                }
+            }
+            if events != wanted || !leapMatches {
+                failed += 1
+                fputs("  x \(scenario["id"] as? String ?? "?"): expected \(wanted), got \(events), leap match \(leapMatches)\n", stderr)
+            }
+        }
+        print("[MyCursorPet macOS --logictest] ACTS \(failed == 0 ? "PASS" : "FAILED"): \(scenarios.count - failed)/\(scenarios.count) scenarios")
+        return failed == 0 ? 0 : 1
     }
 
     // MARK: - JSON Parsing Helpers

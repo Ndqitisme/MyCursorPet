@@ -43,7 +43,7 @@
 ```bash
 cd apps/desktop-mac
 
-# 1. Chạy bộ kiểm định 35 Golden Test Vectors (348 assertions, không cần GUI)
+# 1. Chạy bộ kiểm định 39 Golden Test Vectors (372 assertions, không cần GUI)
 swift run MyCursorPet --logictest ../../packages/core-spec/state-machine.tests.json
 
 # 2. Kiểm tra nạp gói skin cục bộ không cần GUI
@@ -71,8 +71,9 @@ apps/desktop-mac/
 └── Sources/
     ├── Core/
     │   ├── StateMachine.swift           # Khớp 100% packages/core-spec/state-machine.spec.json (17 trạng thái)
+    │   ├── ActDirector.swift            # Quyết định động tác phụ (vuốt ve, rửa mặt, nhảy vồ, giật mình...)
     │   ├── FollowerPhysics.swift        # Bám chuột mượt không phụ thuộc FPS
-    │   └── LogicTestRunner.swift        # Chế độ CLI --logictest kiểm 35/35 vector (348 assertions)
+    │   └── LogicTestRunner.swift        # Chế độ CLI --logictest kiểm 39/39 vector (372 assertions) và 13 kịch bản động tác phụ
     ├── Skin/
     │   ├── SkinLoader.swift             # Nạp manifest/atlas/prop/sounds + nạp .petpack ZIP an toàn
     │   └── SoundEngine.swift            # AVAudioPlayer + dự phòng NSSound
@@ -92,5 +93,5 @@ apps/desktop-mac/
 
 ## CI tự động & Phạm vi kiểm chứng
 
-- Quy trình CI [`.github/workflows/ci-macos.yml`](../../.github/workflows/ci-macos.yml) chạy trên **`macos-14`**: biên dịch Swift Release, chạy `--logictest` (35/35 vector, 348 assertions), chạy `--validate-skins`, đóng gói Universal `MyCursorPet.app` + `MyCursorPet-macOS.zip` và tải lên artifact.
-- *Minh bạch môi trường:* Bộ mã này được viết trên máy Windows (không có trình biên dịch `swiftc` cục bộ và không có phần cứng Mac để mở giao diện kiểm trực tiếp). Toàn bộ logic máy trạng thái, kiểu dữ liệu Swift/AppKit và cấu hình CI đã được rà soát tĩnh chặt chẽ; bước biên dịch Swift và kiểm mắt GUI thực tế trên Spaces/Full-Screen/Retina cần thực hiện trên runner GitHub Actions `macos-14` hoặc máy Mac thật.
+- Quy trình CI [`.github/workflows/ci-macos.yml`](../../.github/workflows/ci-macos.yml) chạy trên **`macos-15`**: biên dịch Swift Release, chạy `--logictest` (39/39 vector, 372 assertions, 13 kịch bản động tác phụ), chạy `--validate-skins`, đóng gói Universal `MyCursorPet.app` + `MyCursorPet-macOS.zip` và tải lên artifact.
+- *Minh bạch môi trường:* Bộ mã này được viết trên máy Windows (không có trình biên dịch `swiftc` cục bộ và không có phần cứng Mac để mở giao diện kiểm trực tiếp). Toàn bộ logic máy trạng thái, kiểu dữ liệu Swift/AppKit và cấu hình CI đã được rà soát tĩnh chặt chẽ; bước biên dịch Swift và kiểm mắt GUI thực tế trên Spaces/Full-Screen/Retina cần thực hiện trên runner GitHub Actions `macos-15` hoặc máy Mac thật.

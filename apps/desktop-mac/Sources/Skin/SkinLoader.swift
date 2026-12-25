@@ -99,6 +99,20 @@ public struct AnimationSpec: Codable, Equatable, Sendable {
     public let sheetPath: String?
 }
 
+public struct ActClip: Codable, Equatable, Sendable {
+    public let fps: Double
+    public let loop: Bool
+    public let frameCount: Int
+    public let directional: Bool
+    public let effect: String?
+    public let sound: String?
+}
+
+public struct ActsSpec: Codable, Equatable, Sendable {
+    public let atlasPath: String
+    public let clips: [String: ActClip]
+}
+
 public struct SkinManifest: Codable, Equatable, Sendable {
     public let schemaVersion: String
     public let id: String
@@ -126,6 +140,8 @@ public struct SkinManifest: Codable, Equatable, Sendable {
     public let volumeScale: Double?
     public let sounds: [String: String]
     public let animations: [String: AnimationSpec]
+    /// Optional extra movements played on top of the 17 states.
+    public let acts: ActsSpec?
 
     public var resolvedCompanionOffset: Point2D {
         companionOffsetPx ?? Point2D(x: 28.0, y: 24.0)
@@ -231,6 +247,10 @@ public final class LoadedSkin {
     public let propImage: CGImage?
     public let avatarImage: CGImage?
     public let soundURLs: [String: URL]
+    /// Length in ms of each extra movement this skin can really draw.
+    public let actDurations: [PetAct: Double]
+    private let actsAtlas: AtlasData?
+    private let actsImage: CGImage?
 
     private var croppedFrameCache: [String: CGImage] = [:]
 
@@ -241,7 +261,9 @@ public final class LoadedSkin {
         atlasImage: CGImage?,
         propImage: CGImage?,
         avatarImage: CGImage?,
-        soundURLs: [String: URL]
+        soundURLs: [String: URL],
+        actsAtlas: AtlasData? = nil,
+        actsImage: CGImage? = nil
     ) {
         self.id = manifest.id
         self.rootURL = rootURL
@@ -251,6 +273,34 @@ public final class LoadedSkin {
         self.propImage = propImage
         self.avatarImage = avatarImage
         self.soundURLs = soundURLs
+        self.actsAtlas = actsAtlas
+        self.actsImage = actsImage
+        var durations: [PetAct: Double] = [:]
+        if let actsAtlas, actsImage != nil {
+            for (name, clip) in manifest.acts?.clips ?? [:] {
+                guard let act = PetAct(rawValue: name), clip.fps > 0, actsAtlas.frames[name]?["S"]?.isEmpty == false else { continue }
+                durations[act] = Double(clip.frameCount) / clip.fps * 1000
+            }
+        }
+        self.actDurations = durations
+    }
+
+    public func actFrame(_ act: PetAct, direction: PetDirection, elapsedMs: Double) -> ResolvedSpriteFrame? {
+        guard let actsAtlas, let actsImage,
+              let clip = manifest.acts?.clips[act.rawValue],
+              let views = actsAtlas.frames[act.rawValue],
+              let frames = views[clip.directional ? direction.canonicalView.rawValue : "S"] ?? views["S"],
+              !frames.isEmpty else { return nil }
+        let rect = frames[resolveFrameIndex(frames: frames, elapsedMs: elapsedMs, fps: clip.fps, loop: clip.loop)]
+        guard let cropped = croppedImage(from: actsImage, rect: rect, sheet: "acts") else { return nil }
+        return ResolvedSpriteFrame(
+            image: cropped,
+            rect: rect,
+            frameWidth: actsAtlas.frameWidth,
+            frameHeight: actsAtlas.frameHeight,
+            baselineY: actsAtlas.baselineY,
+            flipX: clip.directional && direction.flipX
+        )
     }
 
     public func frame(
@@ -294,7 +344,7 @@ public final class LoadedSkin {
         let frameIndex = resolveFrameIndex(frames: frames, elapsedMs: elapsedMs, fps: fps, loop: shouldLoop)
         let rect = frames[frameIndex]
 
-        guard let cropped = croppedImage(from: atlasImage, rect: rect) else {
+        guard let cropped = croppedImage(from: atlasImage, rect: rect, sheet: "atlas") else {
             return nil
         }
 
@@ -373,14 +423,14 @@ public final class LoadedSkin {
         return min(rawIdx, frames.count - 1)
     }
 
-    private func croppedImage(from image: CGImage, rect: AtlasFrameRect) -> CGImage? {
+    private func croppedImage(from image: CGImage, rect: AtlasFrameRect, sheet: String) -> CGImage? {
         guard rect.w > 0, rect.h > 0,
               rect.x >= 0, rect.y >= 0,
               rect.x + rect.w <= image.width,
               rect.y + rect.h <= image.height else {
             return nil
         }
-        let cacheKey = "\(rect.x)_\(rect.y)_\(rect.w)_\(rect.h)"
+        let cacheKey = "\(sheet)_\(rect.x)_\(rect.y)_\(rect.w)_\(rect.h)"
         if let cached = croppedFrameCache[cacheKey] {
             return cached
         }
@@ -448,7 +498,8 @@ public final class LoadedSkin {
             soundSynthPreset: "bunny",
             volumeScale: 0.85,
             sounds: [:],
-            animations: animations
+            animations: animations,
+            acts: nil
         )
         return LoadedSkin(
             rootURL: SkinLoader.userSkinsDirectory,
@@ -472,6 +523,7 @@ public enum SkinLoaderError: LocalizedError {
     case archiveInspectFailed(String)
     case archiveUnsafeEntry(String)
     case archiveExtractFailed(String)
+    case atlasImageUnreadable
 
     public var errorDescription: String? {
         switch self {
@@ -489,6 +541,8 @@ public enum SkinLoaderError: LocalizedError {
             return "Blocked unsafe archive entry (zip-slip protection): \(entry)"
         case .archiveExtractFailed(let msg):
             return "Failed to extract .petpack archive: \(msg)"
+        case .atlasImageUnreadable:
+            return "The atlas image in this .petpack could not be read"
         }
     }
 }
@@ -620,23 +674,8 @@ public final class SkinLoader {
         }
 
         // Load atlas JSON + PNG/WebP sprite sheet
-        var loadedAtlas: AtlasData? = nil
-        var loadedAtlasImage: CGImage? = nil
-        let atlasRel = manifest.resolvedAtlasPath
-        if Self.isSafeRelativePath(atlasRel) {
-            let atlasURL = rootURL.appendingPathComponent(atlasRel)
-            if let atlasData = try? Data(contentsOf: atlasURL),
-               let parsedAtlas = try? decoder.decode(AtlasData.self, from: atlasData) {
-                loadedAtlas = parsedAtlas
-                let atlasDir = atlasURL.deletingLastPathComponent()
-                if Self.isSafeRelativePath(parsedAtlas.imagePng) {
-                    loadedAtlasImage = Self.loadCGImage(from: atlasDir.appendingPathComponent(parsedAtlas.imagePng))
-                }
-                if loadedAtlasImage == nil && Self.isSafeRelativePath(parsedAtlas.imageWebp) {
-                    loadedAtlasImage = Self.loadCGImage(from: atlasDir.appendingPathComponent(parsedAtlas.imageWebp))
-                }
-            }
-        }
+        let (loadedAtlas, loadedAtlasImage) = loadAtlas(manifest.resolvedAtlasPath, in: rootURL)
+        let (actsAtlas, actsImage) = manifest.acts.map { loadAtlas($0.atlasPath, in: rootURL) } ?? (nil, nil)
 
         // Load prop sprite & optional avatar
         var propImage: CGImage? = nil
@@ -666,8 +705,22 @@ public final class SkinLoader {
             atlasImage: loadedAtlasImage,
             propImage: propImage,
             avatarImage: avatarImage,
-            soundURLs: soundURLs
+            soundURLs: soundURLs,
+            actsAtlas: actsAtlas,
+            actsImage: actsImage
         )
+    }
+
+    private func loadAtlas(_ relativePath: String, in rootURL: URL) -> (AtlasData?, CGImage?) {
+        guard Self.isSafeRelativePath(relativePath) else { return (nil, nil) }
+        let atlasURL = rootURL.appendingPathComponent(relativePath)
+        guard let data = try? Data(contentsOf: atlasURL),
+              let atlas = try? decoder.decode(AtlasData.self, from: data) else { return (nil, nil) }
+        let directory = atlasURL.deletingLastPathComponent()
+        for name in [atlas.imagePng, atlas.imageWebp] where Self.isSafeRelativePath(name) {
+            if let image = Self.loadCGImage(from: directory.appendingPathComponent(name)) { return (atlas, image) }
+        }
+        return (atlas, nil)
     }
 
     /// Safely validates and installs a `.petpack` (ZIP) into `~/Library/Application Support/MyCursorPet/skins/<id>/`.
@@ -836,6 +889,9 @@ public final class SkinLoader {
 
         // 5. Validate manifest before atomically replacing destination in user skins directory
         let validated = try loadSkin(at: candidateSkinRoot)
+        guard validated.atlasImage != nil else {
+            throw SkinLoaderError.atlasImageUnreadable
+        }
         let destination = Self.userSkinsDirectory.appendingPathComponent(validated.id, isDirectory: true)
         let backup = Self.userAppSupportDirectory
             .appendingPathComponent(".staging", isDirectory: true)

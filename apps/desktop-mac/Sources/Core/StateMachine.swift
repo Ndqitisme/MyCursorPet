@@ -157,6 +157,17 @@ public enum PetDirection: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// After a short rest the idle pet turns, one view at a time, until its face is visible.
+    public func turnedTowardViewer(idleMs: Double) -> PetDirection {
+        let ring = PetDirection.allCases
+        let steps = Int(((idleMs - 350.0) / 90.0).rounded(.down)) + 1
+        guard let i = ring.firstIndex(of: self) else { return self }
+        let away = i > 4 ? 8 - i : i
+        if steps <= 0 || away <= 1 { return self }
+        let now = max(1, away - steps)
+        return ring[i > 4 ? 8 - now : now]
+    }
+
     /// Computes 8-way compass direction from Y-down logical delta `(dx, dy)`.
     /// Formula matches `state-machine.spec.json`: E = 0 deg, S = 90 deg, W = 180 deg, N = 270 deg.
     public static func fromDelta(dx: Double, dy: Double) -> PetDirection {
@@ -222,6 +233,8 @@ public enum StateMachineConstants {
 
     // Movement thresholds
     public static let directionMinDeltaPx: Double = 2.0
+    public static let directionLeashPx: Double = 10.0
+    public static let directionHysteresisDeg: Double = 6.0
     public static let movementActiveThresholdPx: Double = 2.0
     public static let wakeMovementThresholdPx: Double = 4.0
     public static let walkSpeedPxPerSec: Double = 40.0
@@ -231,6 +244,7 @@ public enum StateMachineConstants {
 
     // Shake detection
     public static let shakeWindowMs: Double = 600.0
+    public static let shakeHardWindowMs: Double = 900.0
     public static let shakeMinSegmentPx: Double = 18.0
     public static let gentleMinReversals: Int = 3
     public static let gentleMinDistancePx: Double = 120.0
@@ -293,16 +307,16 @@ public enum StateEvent: Sendable {
 
 public struct StateSnapshot: Equatable, Sendable {
     public let state: PetState
-    public let direction: PetDirection
-    public let canonicalView: PetDirection
-    public let flipX: Bool
+    public var direction: PetDirection
+    public var canonicalView: PetDirection
+    public var flipX: Bool
     public let expression: PetExpression
-    public let effect: PetEffect
+    public var effect: PetEffect
     public let sound: String?
-    public let rollAngleDeg: Double
+    public var rollAngleDeg: Double
     public let rollDirection: Int
     public let rollSpeedDegPerSec: Double
-    public let stateElapsedMs: Double
+    public var stateElapsedMs: Double
     public let stillMs: Double
     public let loadingActive: Bool
     public let dragging: Bool
@@ -381,6 +395,9 @@ public final class CursorStateMachine {
     private var hasPointer: Bool = false
     private var pointerX: Double = 0
     private var pointerY: Double = 0
+    /// Trails the pointer on a short leash, so hand jitter does not flip the facing direction.
+    private var anchorX: Double = 0
+    private var anchorY: Double = 0
 
     private var shakeSamples: [ShakeSample] = []
     private var purrCooldownUntilMs: Double = 0
@@ -413,6 +430,8 @@ public final class CursorStateMachine {
         hasPointer = false
         pointerX = 0
         pointerY = 0
+        anchorX = 0
+        anchorY = 0
         shakeSamples.removeAll(keepingCapacity: true)
         purrCooldownUntilMs = 0
         rollAngleDeg = 0
@@ -516,8 +535,18 @@ public final class CursorStateMachine {
         }
     }
 
-    private func evaluateShake() -> (reversals: Int, totalDistancePx: Double) {
-        let cutoff = nowMs - StateMachineConstants.shakeWindowMs
+    /// Faces along (dx, dy), but on a step shorter than the leash keeps the current view until the angle is clearly past the sector edge.
+    private func turn(dx: Double, dy: Double, dist: Double) {
+        let center = Double(PetDirection.angleSectorsClockwiseFromEast.firstIndex(of: direction) ?? 0) * 45.0
+        let off = abs((atan2(dy, dx) * 180.0 / Double.pi - center).remainder(dividingBy: 360.0))
+        if dist >= StateMachineConstants.directionLeashPx || off > 22.5 + StateMachineConstants.directionHysteresisDeg {
+            setDirection(PetDirection.fromDelta(dx: dx, dy: dy))
+        }
+    }
+
+    private func evaluateShake(windowMs: Double) -> (reversals: Int, totalDistancePx: Double) {
+        let cutoff = nowMs - StateMachineConstants.shakeHardWindowMs
+        let from = nowMs - windowMs
         shakeSamples.removeAll { $0.timeMs < cutoff }
 
         var totalDistancePx: Double = 0
@@ -530,7 +559,7 @@ public final class CursorStateMachine {
 
         let minSeg = StateMachineConstants.shakeMinSegmentPx
 
-        for sample in shakeSamples {
+        for sample in shakeSamples where sample.timeMs >= from {
             totalDistancePx += sample.dist
 
             accX += sample.dx
@@ -555,6 +584,14 @@ public final class CursorStateMachine {
         }
 
         return (max(reversalsX, reversalsY), totalDistancePx)
+    }
+
+    /// The pointer moved without the pet reacting to it: later motion is measured from here.
+    public func syncPointer(x: Double, y: Double) {
+        pointerX = x
+        pointerY = y
+        anchorX = x
+        anchorY = y
     }
 
     @discardableResult
@@ -604,7 +641,8 @@ public final class CursorStateMachine {
             if let dir = optDirection {
                 setDirection(dir)
             }
-            dragging = (targetState == .drag_toy)
+            // A timed drag ends by itself; only an open-ended one waits for drag_end.
+            dragging = targetState == .drag_toy && (optDurationMs ?? 0) <= 0
             if targetState == .loading {
                 loadingActive = true
                 if let dur = optDurationMs, dur > 0 {
@@ -744,6 +782,8 @@ public final class CursorStateMachine {
                 hasPointer = true
                 pointerX = x
                 pointerY = y
+                anchorX = x
+                anchorY = y
             } else {
                 dx = x - pointerX
                 dy = y - pointerY
@@ -753,18 +793,27 @@ public final class CursorStateMachine {
                 speedPxPerSec = moveDtMs > 0 ? (dist / moveDtMs) * 1000.0 : 0
             }
 
-            if dist >= StateMachineConstants.directionMinDeltaPx {
-                setDirection(PetDirection.fromDelta(dx: dx, dy: dy))
+            let leashX = x - anchorX
+            let leashY = y - anchorY
+            let leash = hypot(leashX, leashY)
+            let taut = leash > StateMachineConstants.directionLeashPx
+            if (dist >= StateMachineConstants.directionMinDeltaPx || taut) && leash >= StateMachineConstants.directionMinDeltaPx {
+                turn(dx: leashX, dy: leashY, dist: dist)
+            }
+            if taut {
+                anchorX = x - leashX / leash * StateMachineConstants.directionLeashPx
+                anchorY = y - leashY / leash * StateMachineConstants.directionLeashPx
             }
 
             if dist > 0 && state != .spin_fall {
                 shakeSamples.append(ShakeSample(timeMs: nowMs, dx: dx, dy: dy, dist: dist))
-                let shakeResult = evaluateShake()
-                if shakeResult.reversals >= StateMachineConstants.hardMinReversals &&
-                    shakeResult.totalDistancePx >= StateMachineConstants.hardMinDistancePx {
+                let hardShake = evaluateShake(windowMs: StateMachineConstants.shakeHardWindowMs)
+                if hardShake.reversals >= StateMachineConstants.hardMinReversals &&
+                    hardShake.totalDistancePx >= StateMachineConstants.hardMinDistancePx {
                     enterState(.spin_fall, duration: .useDefault, sound: .automatic(emitSound: true))
                     return snapshot()
                 }
+                let shakeResult = evaluateShake(windowMs: StateMachineConstants.shakeWindowMs)
                 if shakeResult.reversals >= StateMachineConstants.gentleMinReversals &&
                     shakeResult.totalDistancePx >= StateMachineConstants.gentleMinDistancePx &&
                     nowMs >= purrCooldownUntilMs &&
@@ -817,7 +866,7 @@ public final class CursorStateMachine {
         if isStationary && !transitionedByExpiry {
             if state == .walk || state == .run {
                 noMoveMs += dtMs
-                if noMoveMs >= StateMachineConstants.locomotionStopGraceMs {
+                if stateDurationMs == nil && noMoveMs >= StateMachineConstants.locomotionStopGraceMs {
                     returnToRestingState()
                 }
             } else if state.isPassive {

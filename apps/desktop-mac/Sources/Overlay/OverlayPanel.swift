@@ -112,9 +112,9 @@ public final class OverlayPanel: NSPanel {
         petView.needsDisplay = true
     }
 
-    /// Moves the overlay so the pet's ground-contact hotspot sits precisely at `(petYDownX, petYDownY + bobOffsetY)`.
-    public func updatePosition(petYDownX: Double, petYDownY: Double, bobOffsetY: Double = 0) {
-        let cocoaTarget = ScreenCoordinates.yDownToCocoa(x: petYDownX, y: petYDownY + bobOffsetY)
+    /// Moves the overlay so the pet's ground-contact hotspot sits precisely at `(petYDownX, petYDownY)`.
+    public func updatePosition(petYDownX: Double, petYDownY: Double) {
+        let cocoaTarget = ScreenCoordinates.yDownToCocoa(x: petYDownX, y: petYDownY)
         let anchor = petView.anchorPoint
         let panelHeight = frame.height
 
