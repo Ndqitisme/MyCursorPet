@@ -37,7 +37,14 @@ jobs:
 
       - name: Build native Release binary
         working-directory: apps/desktop-mac
-        run: swift build -c release
+        # Compiler errors go into one annotation, so they can be read without opening the log
+        run: |
+          set -o pipefail
+          if ! swift build -c release 2>&1 | tee build.log; then
+            errors="$(grep -E 'error:' build.log | sort -u | sed "s#${PWD}/##" | head -60)"
+            echo "::error title=swift build::${errors//$'\n'/%0A}"
+            exit 1
+          fi
 
       - name: Run headless Golden Test Vectors (--logictest 39/39)
         working-directory: apps/desktop-mac
