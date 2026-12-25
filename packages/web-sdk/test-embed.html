@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>MyCursorPet Web SDK — Hostile CSS & Click-Through Embed Verification</title>
+    <style>
+      /* =====================================================================
+         HOSTILE HOST-PAGE CSS RESET (deliberately tries to break overlays!)
+         ===================================================================== */
+      * {
+        all: unset;
+        box-sizing: content-box;
+      }
+      head,
+      head *,
+      script {
+        display: none !important;
+      }
+      div,
+      canvas {
+        pointer-events: auto !important;
+      }
+
+      /* Scoped test UI styling restored after hostile reset */
+      html {
+        display: block;
+        font-family: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif;
+        background: #f2f2f4;
+        color: #181a1f;
+        line-height: 1.5;
+      }
+      body {
+        display: block;
+        min-height: 100vh;
+        padding: 32px 24px 80px;
+      }
+      .shell {
+        display: block;
+        max-width: 920px;
+        margin: 0 auto;
+      }
+      .card {
+        display: block;
+        background: #ffffff;
+        border: 1px solid #e2e4e9;
+        border-radius: 16px;
+        padding: 20px 24px;
+        margin-bottom: 16px;
+        box-sizing: border-box;
+      }
+      h1 {
+        display: block;
+        font-size: 22px;
+        font-weight: 700;
+        margin-bottom: 6px;
+      }
+      h2 {
+        display: block;
+        font-size: 15px;
+        font-weight: 700;
+        margin-bottom: 10px;
+      }
+      p {
+        display: block;
+        font-size: 14px;
+        color: #525866;
+        margin-bottom: 10px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        margin-top: 8px;
+      }
+      button,
+      .btn-label {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 8px 14px;
+        border-radius: 10px;
+        border: 1px solid #d4d7df;
+        background: #ffffff;
+        color: #181a1f;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        user-select: none;
+      }
+      button:hover,
+      .btn-label:hover {
+        background: #f6f7f9;
+        border-color: #b7bcc8;
+      }
+      button.primary {
+        background: #f5b731;
+        border-color: #d99b18;
+        color: #181a1f;
+      }
+      input[type="text"],
+      select,
+      textarea {
+        display: inline-block;
+        padding: 8px 12px;
+        border: 1px solid #cfd4dd;
+        border-radius: 10px;
+        background: #ffffff;
+        color: #181a1f;
+        font-size: 14px;
+        min-width: 220px;
+      }
+      input[type="file"] {
+        display: none;
+      }
+      .badge {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: #fef3c7;
+        color: #92400e;
+        font-size: 12px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+      .hud {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .hud-item {
+        display: block;
+        background: #f7f8fa;
+        border: 1px solid #e6e8ee;
+        border-radius: 10px;
+        padding: 8px 12px;
+        font-size: 12px;
+      }
+      .hud-key {
+        display: block;
+        color: #6b7280;
+        font-size: 11px;
+      }
+      .hud-val {
+        display: block;
+        font-weight: 700;
+        color: #181a1f;
+        font-variant-numeric: tabular-nums;
+      }
+      .bg-strip {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .bg-tile {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 84px;
+        border-radius: 12px;
+        border: 1px solid #d4d7df;
+        font-size: 12px;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <div class="card">
+        <h1>MyCursorPet Web SDK — Kiểm chứng nhúng 1 dòng &amp; CSS phá vỡ</h1>
+        <p>
+          Trang này áp dụng <code>* { all: unset; }</code> và <code>div, canvas { pointer-events: auto !important; }</code>
+          để kiểm chứng lớp phủ Shadow DOM không cản cú nhấp chuột hay thao tác nhập liệu nào.
+          Phím tắt khẩn cấp: <strong>Ctrl + Alt + Shift + P</strong>.
+        </p>
+        <div class="row">
+          <button id="btn-click-test" class="primary" type="button">Nhấp thử ngay dưới con trỏ</button>
+          <span class="badge">Số lần nhận click: <span id="click-count">0</span></span>
+          <input id="input-test" type="text" placeholder="Gõ tiếng Việt: ệ ộ ữ ẳ..." />
+          <select id="select-test">
+            <option value="snowball">Snowball (Thỏ Đại Ca)</option>
+            <option value="mochi-cat">Mochi Cat (Mèo Tam Thể)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Điều khiển trực tiếp SDK (<code>window.MyCursorPet.instance</code>)</h2>
+        <div class="row">
+          <button id="btn-mode" type="button">Chế độ: Đồng hành (Companion)</button>
+          <button id="btn-bones" type="button">Hiện xương (Show bones): Tắt</button>
+          <button id="btn-mute" type="button">Âm thanh: Bật</button>
+          <button id="btn-lang" type="button">Ngôn ngữ: VI</button>
+          <button id="btn-scale" type="button">Cỡ: 64px</button>
+          <label class="btn-label" for="petpack-file">Nạp gói .petpack</label>
+          <input id="petpack-file" type="file" accept=".petpack,.zip" />
+        </div>
+        <div class="row" id="state-buttons"></div>
+      </div>
+
+      <div class="card">
+        <h2>4 nền kiểm định độ rõ nét nhân vật (rê thú cưng qua từng ô)</h2>
+        <div class="bg-strip">
+          <div class="bg-tile" style="background:#FFFFFF;color:#181A1F">#FFFFFF</div>
+          <div class="bg-tile" style="background:#EDEDED;color:#181A1F">#EDEDED</div>
+          <div class="bg-tile" style="background:#1E1E1E;color:#F2F2F4">#1E1E1E</div>
+          <div class="bg-tile" style="background:#000000;color:#F2F2F4">#000000</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Trạng thái sống (Snapshot)</h2>
+        <div class="hud">
+          <div class="hud-item"><span class="hud-key">Skin</span><span class="hud-val" id="hud-skin">-</span></div>
+          <div class="hud-item"><span class="hud-key">Trạng thái</span><span class="hud-val" id="hud-state">-</span></div>
+          <div class="hud-item"><span class="hud-key">Hướng / FlipX</span><span class="hud-val" id="hud-dir">-</span></div>
+          <div class="hud-item"><span class="hud-key">Biểu cảm</span><span class="hud-val" id="hud-expr">-</span></div>
+          <div class="hud-item"><span class="hud-key">Chế độ</span><span class="hud-val" id="hud-mode">-</span></div>
+          <div class="hud-item"><span class="hud-key">FPS</span><span class="hud-val" id="hud-fps">-</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1-LINE EMBED UNDER TEST -->
+    <script
+      src="./dist/mycursorpet.iife.js"
+      data-skin="snowball"
+      data-skin-base="../../skins"
+      data-mode="companion"
+      data-size="64"
+      data-sound="true"
+      data-lang="vi"
+    ></script>
+
+    <script>
+      window.addEventListener("DOMContentLoaded", () => {
+        const api = window.MyCursorPet;
+        const pet = api && api.instance;
+        if (!pet) return;
+
+        let clicks = 0;
+        const clickCountEl = document.getElementById("click-count");
+        document.getElementById("btn-click-test").addEventListener("click", () => {
+          clicks++;
+          clickCountEl.textContent = String(clicks);
+        });
+
+        document.getElementById("select-test").addEventListener("change", (e) => {
+          pet.setSkin(e.target.value);
+        });
+
+        let isReplace = false;
+        const btnMode = document.getElementById("btn-mode");
+        btnMode.addEventListener("click", () => {
+          isReplace = !isReplace;
+          pet.setMode(isReplace ? "replace" : "companion");
+          btnMode.textContent = isReplace
+            ? "Chế độ: Thay con trỏ (Replace)"
+            : "Chế độ: Đồng hành (Companion)";
+        });
+
+        let showBones = false;
+        const btnBones = document.getElementById("btn-bones");
+        btnBones.addEventListener("click", () => {
+          showBones = !showBones;
+          pet.setShowBones(showBones);
+          btnBones.textContent = `Hiện xương (Show bones): ${showBones ? "Bật" : "Tắt"}`;
+        });
+
+        let muted = false;
+        const btnMute = document.getElementById("btn-mute");
+        btnMute.addEventListener("click", () => {
+          muted = !muted;
+          pet.setMuted(muted);
+          btnMute.textContent = `Âm thanh: ${muted ? "Tắt" : "Bật"}`;
+        });
+
+        let lang = "vi";
+        const btnLang = document.getElementById("btn-lang");
+        btnLang.addEventListener("click", () => {
+          lang = lang === "vi" ? "en" : "vi";
+          pet.setLanguage(lang);
+          btnLang.textContent = `Ngôn ngữ: ${lang.toUpperCase()}`;
+        });
+
+        const sizes = [48, 64, 96];
+        let sizeIdx = 1;
+        const btnScale = document.getElementById("btn-scale");
+        btnScale.addEventListener("click", () => {
+          sizeIdx = (sizeIdx + 1) % sizes.length;
+          pet.setScale(sizes[sizeIdx]);
+          btnScale.textContent = `Cỡ: ${sizes[sizeIdx]}px`;
+        });
+
+        document.getElementById("petpack-file").addEventListener("change", async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          try {
+            await pet.setSkin(file);
+          } catch (err) {
+            alert("Không đọc được gói .petpack: " + err.message);
+          }
+        });
+
+        const quickStates = [
+          "idle",
+          "walk",
+          "run",
+          "sit",
+          "loading",
+          "sleep",
+          "left_paw",
+          "both_paws",
+          "drag_toy",
+          "roll",
+          "voice",
+          "purr_turn",
+          "spin_fall",
+        ];
+        const stateBox = document.getElementById("state-buttons");
+        for (const st of quickStates) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = st;
+          b.addEventListener("click", () => pet.triggerState(st));
+          stateBox.appendChild(b);
+        }
+
+        const updateHud = () => {
+          const s = pet.getSnapshot();
+          document.getElementById("hud-skin").textContent = s.skinId;
+          document.getElementById("hud-state").textContent = s.state;
+          document.getElementById("hud-dir").textContent = `${s.direction} (${s.canonicalView}, flipX=${s.flipX})`;
+          document.getElementById("hud-expr").textContent = s.expression;
+          document.getElementById("hud-mode").textContent = `${s.mode}${s.enabled ? "" : " (tạm ẩn)"}`;
+          document.getElementById("hud-fps").textContent = String(s.fps);
+        };
+        pet.onStateChange(updateHud);
+        setInterval(updateHud, 250);
+        updateHud();
+      });
+    </script>
+  </body>
+</html>

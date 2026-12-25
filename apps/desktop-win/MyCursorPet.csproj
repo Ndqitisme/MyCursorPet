@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>MyCursorPet</AssemblyName>
+    <RootNamespace>MyCursorPet</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>MyCursorPet</Product>
+    <Description>Ultra-lightweight native Windows cursor pet overlay (pure Win32 UpdateLayeredWindow + GDI+ Flat API + RawInput + Shell_NotifyIcon)</Description>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+</Project>

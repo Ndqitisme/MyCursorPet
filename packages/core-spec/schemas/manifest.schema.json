@@ -1,0 +1,496 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mycursorpet.dev/schemas/manifest.schema.json",
+  "title": "MyCursorPet Skin Pack Manifest",
+  "description": "Standard contract for .petpack / skins/<id>/manifest.json shared across Web SDK, Studio, Browser Extension, Windows, and macOS runtimes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "version",
+    "name",
+    "description",
+    "actionLabels",
+    "speechLines",
+    "defaultMode",
+    "hotspotAnchor",
+    "displaySizePx",
+    "outlineTheme",
+    "prop",
+    "sounds",
+    "animations"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema reference."
+    },
+    "schemaVersion": {
+      "const": "1.0.0",
+      "description": "Core spec schema version."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "minLength": 2,
+      "maxLength": 48,
+      "description": "Unique kebab-case skin identifier matching folder name skins/<id>/."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$",
+      "description": "Semantic version of the skin pack."
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "Creator name or handle."
+    },
+    "license": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "License identifier or usage notice (e.g. MIT, Personal-Use-Only)."
+    },
+    "homepage": {
+      "type": "string",
+      "pattern": "^https?://",
+      "description": "Optional homepage or documentation URL."
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 32
+      },
+      "uniqueItems": true,
+      "description": "Search/category tags."
+    },
+    "name": {
+      "$ref": "#/$defs/localizedText",
+      "description": "Display name of the skin in Vietnamese and English."
+    },
+    "description": {
+      "$ref": "#/$defs/localizedText",
+      "description": "Short character summary in Vietnamese and English."
+    },
+    "accentColorHex": {
+      "$ref": "#/$defs/hexColor",
+      "description": "Optional skin accent color for Studio badges and highlights."
+    },
+    "avatar": {
+      "$ref": "#/$defs/relativePath",
+      "description": "Optional relative path to square avatar icon for the skin switcher."
+    },
+    "defaultMode": {
+      "type": "string",
+      "enum": ["companion", "replace"],
+      "default": "companion",
+      "description": "Default cursor behavior: companion keeps native OS pointer beside the pet; replace substitutes pointer."
+    },
+    "companionOffsetPx": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number", "minimum": -128, "maximum": 128 },
+        "y": { "type": "number", "minimum": -128, "maximum": 128 }
+      },
+      "default": { "x": 28, "y": 24 },
+      "description": "Logical pixel offset from cursor tip in companion mode."
+    },
+    "hotspotAnchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1 }
+      },
+      "description": "Normalized [0..1] anchor point within display box (0,0 top-left; 1,1 bottom-right)."
+    },
+    "displaySizePx": {
+      "type": "integer",
+      "minimum": 24,
+      "maximum": 256,
+      "default": 64,
+      "description": "Default logical render size in DIP/CSS pixels."
+    },
+    "outlineTheme": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["innerHex", "outerHex", "shadowRgba"],
+      "properties": {
+        "innerHex": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Dark inner contour hex (critical for white/light fur readability on white backgrounds)."
+        },
+        "outerHex": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Outer vinyl die-cut sticker border hex (typically #FFFFFF)."
+        },
+        "innerWidthPx": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 8,
+          "default": 1.5
+        },
+        "outerWidthPx": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 12,
+          "default": 3
+        },
+        "shadowRgba": {
+          "type": "string",
+          "pattern": "^rgba\\(\\s*\\d{1,3}\\s*,\\s*\\d{1,3}\\s*,\\s*\\d{1,3}\\s*,\\s*(?:0|1|0?\\.\\d+)\\s*\\)$",
+          "description": "Soft ground-contact oval shadow CSS rgba(...) value."
+        }
+      }
+    },
+    "atlasPath": {
+      "$ref": "#/$defs/relativePath",
+      "default": "atlas/atlas.json",
+      "description": "Relative path to atlas.json within the skin pack."
+    },
+    "rigPath": {
+      "$ref": "#/$defs/relativePath",
+      "default": "rig/rig.json",
+      "description": "Relative path to rig.json within the skin pack."
+    },
+    "prop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "icon", "sprite"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "minLength": 2,
+          "maxLength": 32
+        },
+        "label": { "$ref": "#/$defs/localizedText" },
+        "icon": { "$ref": "#/$defs/relativePath" },
+        "sprite": { "$ref": "#/$defs/relativePath" },
+        "displaySizePx": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 128,
+          "default": 36
+        },
+        "anchor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x", "y"],
+          "properties": {
+            "x": { "type": "number", "minimum": 0, "maximum": 1 },
+            "y": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        }
+      },
+      "description": "Draggable signature toy/prop (e.g. carrot for Snowball, yarn ball for cat)."
+    },
+    "actionLabels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "idle",
+        "walk",
+        "run",
+        "sit",
+        "loading",
+        "lie_down",
+        "sleep",
+        "wake_up",
+        "stretch",
+        "left_paw",
+        "right_paw",
+        "both_paws",
+        "drag_toy",
+        "roll",
+        "voice",
+        "purr_turn",
+        "spin_fall"
+      ],
+      "properties": {
+        "idle": { "$ref": "#/$defs/localizedText" },
+        "walk": { "$ref": "#/$defs/localizedText" },
+        "run": { "$ref": "#/$defs/localizedText" },
+        "sit": { "$ref": "#/$defs/localizedText" },
+        "loading": { "$ref": "#/$defs/localizedText" },
+        "lie_down": { "$ref": "#/$defs/localizedText" },
+        "sleep": { "$ref": "#/$defs/localizedText" },
+        "wake_up": { "$ref": "#/$defs/localizedText" },
+        "stretch": { "$ref": "#/$defs/localizedText" },
+        "left_paw": { "$ref": "#/$defs/localizedText" },
+        "right_paw": { "$ref": "#/$defs/localizedText" },
+        "both_paws": { "$ref": "#/$defs/localizedText" },
+        "drag_toy": { "$ref": "#/$defs/localizedText" },
+        "roll": { "$ref": "#/$defs/localizedText" },
+        "voice": { "$ref": "#/$defs/localizedText" },
+        "purr_turn": { "$ref": "#/$defs/localizedText" },
+        "spin_fall": { "$ref": "#/$defs/localizedText" }
+      },
+      "description": "Localized character-specific labels for all 17 animation states."
+    },
+    "speechLines": {
+      "$ref": "#/$defs/localizedLines",
+      "description": "Default comic speech-bubble lines per language when voice/meow is triggered."
+    },
+    "stateSpeechLines": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "idle": { "$ref": "#/$defs/localizedLines" },
+        "walk": { "$ref": "#/$defs/localizedLines" },
+        "run": { "$ref": "#/$defs/localizedLines" },
+        "sit": { "$ref": "#/$defs/localizedLines" },
+        "loading": { "$ref": "#/$defs/localizedLines" },
+        "lie_down": { "$ref": "#/$defs/localizedLines" },
+        "sleep": { "$ref": "#/$defs/localizedLines" },
+        "wake_up": { "$ref": "#/$defs/localizedLines" },
+        "stretch": { "$ref": "#/$defs/localizedLines" },
+        "left_paw": { "$ref": "#/$defs/localizedLines" },
+        "right_paw": { "$ref": "#/$defs/localizedLines" },
+        "both_paws": { "$ref": "#/$defs/localizedLines" },
+        "drag_toy": { "$ref": "#/$defs/localizedLines" },
+        "roll": { "$ref": "#/$defs/localizedLines" },
+        "voice": { "$ref": "#/$defs/localizedLines" },
+        "purr_turn": { "$ref": "#/$defs/localizedLines" },
+        "spin_fall": { "$ref": "#/$defs/localizedLines" }
+      },
+      "description": "Optional per-state speech-bubble overrides."
+    },
+    "soundSynthPreset": {
+      "type": "string",
+      "enum": ["bunny", "cat", "sheep", "dog", "custom"],
+      "default": "bunny",
+      "description": "Fallback Web Audio synthesizer profile if an audio asset fails to load."
+    },
+    "volumeScale": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 1,
+      "description": "Default gain multiplier applied to all skin sounds."
+    },
+    "sounds": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "$ref": "#/$defs/audioPath"
+      },
+      "properties": {
+        "voice": { "$ref": "#/$defs/audioPath" },
+        "left_paw": { "$ref": "#/$defs/audioPath" },
+        "right_paw": { "$ref": "#/$defs/audioPath" },
+        "both_paws": { "$ref": "#/$defs/audioPath" },
+        "purr_turn": { "$ref": "#/$defs/audioPath" },
+        "spin_fall": { "$ref": "#/$defs/audioPath" },
+        "roll": { "$ref": "#/$defs/audioPath" },
+        "sleep": { "$ref": "#/$defs/audioPath" },
+        "wake_up": { "$ref": "#/$defs/audioPath" },
+        "drag_toy": { "$ref": "#/$defs/audioPath" },
+        "loading": { "$ref": "#/$defs/audioPath" },
+        "step": { "$ref": "#/$defs/audioPath" }
+      },
+      "description": "Map from sound cue IDs to relative audio file paths inside the skin pack."
+    },
+    "animations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "idle",
+        "walk",
+        "run",
+        "sit",
+        "loading",
+        "lie_down",
+        "sleep",
+        "wake_up",
+        "stretch",
+        "left_paw",
+        "right_paw",
+        "both_paws",
+        "drag_toy",
+        "roll",
+        "voice",
+        "purr_turn",
+        "spin_fall"
+      ],
+      "properties": {
+        "idle": { "$ref": "#/$defs/animationSpec" },
+        "walk": { "$ref": "#/$defs/animationSpec" },
+        "run": { "$ref": "#/$defs/animationSpec" },
+        "sit": { "$ref": "#/$defs/animationSpec" },
+        "loading": { "$ref": "#/$defs/animationSpec" },
+        "lie_down": { "$ref": "#/$defs/animationSpec" },
+        "sleep": { "$ref": "#/$defs/animationSpec" },
+        "wake_up": { "$ref": "#/$defs/animationSpec" },
+        "stretch": { "$ref": "#/$defs/animationSpec" },
+        "left_paw": { "$ref": "#/$defs/animationSpec" },
+        "right_paw": { "$ref": "#/$defs/animationSpec" },
+        "both_paws": { "$ref": "#/$defs/animationSpec" },
+        "drag_toy": { "$ref": "#/$defs/animationSpec" },
+        "roll": { "$ref": "#/$defs/animationSpec" },
+        "voice": { "$ref": "#/$defs/animationSpec" },
+        "purr_turn": { "$ref": "#/$defs/animationSpec" },
+        "spin_fall": { "$ref": "#/$defs/animationSpec" }
+      },
+      "description": "Configuration for all 17 canonical animations."
+    }
+  },
+  "$defs": {
+    "localizedText": {
+      "type": "object",
+      "required": ["vi", "en"],
+      "properties": {
+        "vi": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "en": { "type": "string", "minLength": 1, "maxLength": 240 }
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
+      }
+    },
+    "localizedLines": {
+      "type": "object",
+      "required": ["vi", "en"],
+      "properties": {
+        "vi": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1, "maxLength": 80 }
+        },
+        "en": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1, "maxLength": 80 }
+        }
+      },
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "items": { "type": "string", "minLength": 1, "maxLength": 80 }
+      }
+    },
+    "hexColor": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/|[A-Za-z]:)(?!.*(?:^|/)\\.\\.(?:/|$))[A-Za-z0-9._/-]+$"
+    },
+    "audioPath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/|[A-Za-z]:)(?!.*(?:^|/)\\.\\.(?:/|$))[A-Za-z0-9._/-]+\\.(?:wav|ogg|mp3|m4a)$"
+    },
+    "direction8": {
+      "type": "string",
+      "enum": ["S", "SW", "W", "NW", "N", "NE", "E", "SE"]
+    },
+    "expressionId": {
+      "type": "string",
+      "enum": [
+        "neutral",
+        "happy_purr",
+        "puppy_plead",
+        "cheeky",
+        "chaotic_rage",
+        "sleepy",
+        "surprised",
+        "dizzy"
+      ]
+    },
+    "effectId": {
+      "type": "string",
+      "enum": [
+        "none",
+        "zzz",
+        "hearts",
+        "stars",
+        "speech_bubble",
+        "impact_left",
+        "impact_right",
+        "impact_both",
+        "sweat",
+        "dust"
+      ]
+    },
+    "animationSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "fps", "loop", "frameCount", "directional"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["rig", "sheet"],
+          "description": "rig renders 2.5D layered skeleton at 60+ FPS; sheet renders pre-baked atlas keyframes."
+        },
+        "fps": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 120
+        },
+        "loop": {
+          "type": "boolean"
+        },
+        "frameCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 240,
+          "description": "Logical frame count for scrubbing in Studio Mechanism and duration reference."
+        },
+        "directional": {
+          "type": "boolean",
+          "description": "True if animation varies across 8 compass directions (S/SW/W/NW/N/NE/E/SE)."
+        },
+        "directions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/direction8" },
+          "description": "Authored base directions present in atlas/rig (typically 5 canonical views S/SW/W/NW/N)."
+        },
+        "mirrorMap": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "S": { "$ref": "#/$defs/direction8" },
+            "SW": { "$ref": "#/$defs/direction8" },
+            "W": { "$ref": "#/$defs/direction8" },
+            "NW": { "$ref": "#/$defs/direction8" },
+            "N": { "$ref": "#/$defs/direction8" },
+            "NE": { "$ref": "#/$defs/direction8" },
+            "E": { "$ref": "#/$defs/direction8" },
+            "SE": { "$ref": "#/$defs/direction8" }
+          },
+          "description": "Horizontal-flip mapping from mirrored directions to canonical source views (e.g. SE->SW, E->W, NE->NW)."
+        },
+        "expression": {
+          "$ref": "#/$defs/expressionId"
+        },
+        "effect": {
+          "$ref": "#/$defs/effectId"
+        },
+        "sound": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Sound cue key matching manifest.sounds."
+        },
+        "sheetPath": {
+          "$ref": "#/$defs/relativePath",
+          "description": "Optional per-animation sprite sheet override."
+        }
+      }
+    }
+  }
+}

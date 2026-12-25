@@ -1,0 +1,53 @@
+{
+  "name": "@mycursorpet/web",
+  "version": "0.1.0",
+  "description": "Cross-platform cursor pet Web SDK: Shadow DOM HiDPI Canvas, deterministic 17-state machine, 20-bone 2.5D rig renderer, atlas renderer, Web Audio engine, .petpack ZIP loader, <cursor-pet>, React/Vue wrappers, and 1-line IIFE embed.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./react": {
+      "types": "./dist/adapters/react.d.ts",
+      "import": "./dist/adapters/react.js"
+    },
+    "./vue": {
+      "types": "./dist/adapters/vue.d.ts",
+      "import": "./dist/adapters/vue.js"
+    },
+    "./iife": "./dist/mycursorpet.iife.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": [
+    "./dist/mycursorpet.iife.js"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node tests/golden.test.mjs",
+    "size": "node scripts/build.mjs --size-only"
+  },
+  "peerDependencies": {
+    "react": ">=18.0.0",
+    "vue": ">=3.3.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.2"
+  }
+}

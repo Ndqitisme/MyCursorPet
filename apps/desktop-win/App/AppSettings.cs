@@ -1,0 +1,67 @@
+using MyCursorPet.Skin;
+
+namespace MyCursorPet.App;
+
+public sealed class AppSettings
+{
+    public string SkinId { get; set; } = "snowball";
+    public bool Enabled { get; set; } = true;
+    public string CursorMode { get; set; } = "companion"; // "companion" | "replace"
+    public int DisplaySizePx { get; set; } = 64;          // 48 | 64 | 96
+    public bool SoundEnabled { get; set; } = true;
+    public double Volume { get; set; } = 0.8;             // 0.0 .. 1.0
+    public string Language { get; set; } = "vi";          // "vi" | "en"
+
+    public static string SettingsFilePath
+    {
+        get
+        {
+            string appData = Environment.GetEnvironmentVariable("APPDATA")
+                ?? Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE") ?? AppContext.BaseDirectory, "AppData", "Roaming");
+            string dir = Path.Combine(appData, "MyCursorPet");
+            Directory.CreateDirectory(dir);
+            return Path.Combine(dir, "settings.json");
+        }
+    }
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            string path = SettingsFilePath;
+            if (!File.Exists(path))
+                return new AppSettings();
+
+            return SkinJsonParser.ParseSettings(File.ReadAllText(path));
+        }
+        catch
+        {
+            return new AppSettings();
+        }
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Normalize();
+            string path = SettingsFilePath;
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, SkinJsonParser.WriteSettings(this));
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch { }
+    }
+
+    public void Normalize()
+    {
+        if (string.IsNullOrWhiteSpace(SkinId))
+            SkinId = "snowball";
+        if (CursorMode is not ("companion" or "replace"))
+            CursorMode = "companion";
+        if (DisplaySizePx is not (48 or 64 or 96))
+            DisplaySizePx = 64;
+        Volume = Math.Clamp(Volume, 0.0, 1.0);
+        Language = string.Equals(Language, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "vi";
+    }
+}

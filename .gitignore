@@ -1,0 +1,67 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Node / pnpm / Web builds
+node_modules/
+dist/
+build/
+out/
+coverage/
+.vite/
+.turbo/
+.cache/
+.parcel-cache/
+*.tsbuildinfo
+
+# .NET / Windows desktop builds
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.pdb
+*.nupkg
+TestResults/
+
+# Swift / macOS desktop builds
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcworkspace/
+*.xcodeproj/project.xcworkspace/
+*.dSYM/
+
+# Python / pet-forge
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# Logs & temporary files
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+*.tmp
+*.temp
+*.bak
+*.swp
+*~
+tmp/
+temp/
+
+# OS metadata
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+ehthumbs.db

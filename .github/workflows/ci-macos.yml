@@ -1,0 +1,75 @@
+name: CI — macOS Native App (Swift/AppKit)
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "apps/desktop-mac/**"
+      - "packages/core-spec/**"
+      - "skins/**"
+      - ".github/workflows/ci-macos.yml"
+  pull_request:
+    paths:
+      - "apps/desktop-mac/**"
+      - "packages/core-spec/**"
+      - "skins/**"
+      - ".github/workflows/ci-macos.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test-macos:
+    name: Build, LogicTest & Package MyCursorPet.app (macos-14)
+    runs-on: macos-14
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Print Swift & Xcode toolchain versions
+        run: |
+          swift --version
+          xcodebuild -version || true
+
+      - name: Build native Release binary
+        working-directory: apps/desktop-mac
+        run: swift build -c release
+
+      - name: Run headless Golden Test Vectors (--logictest 35/35)
+        working-directory: apps/desktop-mac
+        run: |
+          BIN_DIR="$(swift build -c release --show-bin-path)"
+          "${BIN_DIR}/MyCursorPet" --logictest ../../packages/core-spec/state-machine.tests.json
+
+      - name: Validate discovered skins headlessly (--validate-skins)
+        working-directory: apps/desktop-mac
+        run: |
+          BIN_DIR="$(swift build -c release --show-bin-path)"
+          "${BIN_DIR}/MyCursorPet" --validate-skins
+
+      - name: Build Universal .app bundle (arm64 + x86_64) & .zip
+        working-directory: apps/desktop-mac
+        run: |
+          chmod +x build.sh
+          ./build.sh --universal
+
+      - name: Verify Universal binary slices
+        working-directory: apps/desktop-mac
+        run: |
+          ARCHS="$(lipo -archs build/MyCursorPet.app/Contents/MacOS/MyCursorPet)"
+          echo "Architectures: ${ARCHS}"
+          echo "${ARCHS}" | grep -q "arm64"
+          echo "${ARCHS}" | grep -q "x86_64"
+          test -f build/MyCursorPet-macOS.zip
+
+      - name: Upload MyCursorPet-macOS.zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyCursorPet-macOS
+          path: apps/desktop-mac/build/MyCursorPet-macOS.zip
+          retention-days: 14
+          if-no-files-found: error

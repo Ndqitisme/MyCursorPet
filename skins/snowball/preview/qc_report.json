@@ -1,0 +1,102 @@
+{
+  "skin": "snowball",
+  "batch_b_present": {
+    "hero_roll_spin": true,
+    "hero_actions": true,
+    "hero_loading_loop": true
+  },
+  "atlas": {
+    "atlasWidth": 3840,
+    "atlasHeight": 3584,
+    "totalFrames": 198,
+    "pngBytes": 7432532,
+    "webpBytes": 1598070,
+    "jsonPath": "skins/snowball/atlas/atlas.json"
+  },
+  "all_frames_qc": {
+    "total_frames_verified": 198,
+    "total_alpha_noise_lt_16": 0,
+    "clipped_frames": 0,
+    "max_baseline_drift_px": 0
+  },
+  "sample_qc": [
+    {
+      "label": "idle_S",
+      "passed": true,
+      "baseline_error_px": 0,
+      "noise_lt_16": 0,
+      "spill": 0,
+      "failures": []
+    },
+    {
+      "label": "walk_W",
+      "passed": true,
+      "baseline_error_px": 0,
+      "noise_lt_16": 0,
+      "spill": 0,
+      "failures": []
+    },
+    {
+      "label": "walk_N",
+      "passed": true,
+      "baseline_error_px": 0,
+      "noise_lt_16": 0,
+      "spill": 0,
+      "failures": []
+    },
+    {
+      "label": "loading",
+      "passed": true,
+      "baseline_error_px": 0,
+      "noise_lt_16": 0,
+      "spill": 0,
+      "failures": []
+    },
+    {
+      "label": "both_paws",
+      "passed": true,
+      "baseline_error_px": 0,
+      "noise_lt_16": 0,
+      "spill": 0,
+      "failures": []
+    },
+    {
+      "label": "sleep",
+      "passed": true,
+      "baseline_error_px": 0,
+      "noise_lt_16": 0,
+      "spill": 0,
+      "failures": []
+    },
+    {
+      "label": "roll",
+      "passed": true,
+      "baseline_error_px": 0,
+      "noise_lt_16": 0,
+      "spill": 0,
+      "failures": []
+    },
+    {
+      "label": "spin_fall",
+      "passed": true,
+      "baseline_error_px": 0,
+      "noise_lt_16": 0,
+      "spill": 0,
+      "failures": []
+    },
+    {
+      "label": "carrot_prop",
+      "passed": true,
+      "noise_lt_16": 0,
+      "failures": []
+    }
+  ],
+  "contact_sheet": "skins/snowball/preview/all17_contact_sheet.png",
+  "qc_4bg": "skins/snowball/preview/qc_4bg.png",
+  "petpack": "skins/snowball/preview/snowball.petpack",
+  "petpack_web": "skins/snowball/preview/snowball-web.petpack",
+  "petpack_bytes": 9977242,
+  "petpack_web_bytes": 2570420,
+  "core_spec_validator_exit": 0,
+  "core_spec_validator_out": "PASS skin validation: skins/snowball"
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@mycursorpet/studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MyCursorPet Studio — 3-tab interactive Mac-grade playground, sprite sheet inspector, and 1:1 skeletal mechanism viewer.",
+  "scripts": {
+    "dev": "vite --port 5173 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/be-vietnam-pro": "^5.2.5",
+    "@fontsource/jetbrains-mono": "^5.2.5",
+    "@fontsource/nunito": "^5.2.5",
+    "@mycursorpet/web": "workspace:*",
+    "lucide": "^0.511.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vite": "^6.3.5"
+  }
+}

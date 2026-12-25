@@ -1,0 +1,444 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "mochi-cat",
+  "version": "1.0.0",
+  "author": "MyCursorPet",
+  "license": "MIT",
+  "tags": [
+    "cat",
+    "calico",
+    "mochi",
+    "chibi",
+    "sticker"
+  ],
+  "name": {
+    "vi": "Mochi Cat (Mèo Tam Thể)",
+    "en": "Mochi Cat"
+  },
+  "description": {
+    "vi": "Mèo tam thể kem-caramel tròn ủm mê vờn cuộn len bạc hà — skin gốc chứng minh nạp đa skin 0 sửa code!",
+    "en": "Plump cream-and-caramel calico kitten obsessed with a mint yarn ball — original zero-code multi-skin pack!"
+  },
+  "accentColorHex": "#F59E0B",
+  "avatar": "preview/avatar.png",
+  "defaultMode": "companion",
+  "companionOffsetPx": {
+    "x": 28,
+    "y": 24
+  },
+  "hotspotAnchor": {
+    "x": 0.5,
+    "y": 0.88
+  },
+  "displaySizePx": 64,
+  "outlineTheme": {
+    "innerHex": "#3B2F2F",
+    "outerHex": "#FFFFFF",
+    "innerWidthPx": 1.5,
+    "outerWidthPx": 3,
+    "shadowRgba": "rgba(15, 23, 42, 0.16)"
+  },
+  "atlasPath": "atlas/atlas.json",
+  "rigPath": "rig/rig.json",
+  "prop": {
+    "id": "yarn-ball",
+    "label": {
+      "vi": "Cuộn len bạc hà",
+      "en": "Mint Yarn Ball"
+    },
+    "icon": "props/yarn_icon.png",
+    "sprite": "props/yarn.png",
+    "displaySizePx": 38,
+    "anchor": {
+      "x": 0.5,
+      "y": 0.5
+    }
+  },
+  "actionLabels": {
+    "idle": {
+      "vi": "Thư giãn",
+      "en": "Lounge"
+    },
+    "walk": {
+      "vi": "Rón rén",
+      "en": "Trot"
+    },
+    "run": {
+      "vi": "Phóng nhanh",
+      "en": "Zoomies"
+    },
+    "sit": {
+      "vi": "Ngồi bánh mì",
+      "en": "Cat loaf"
+    },
+    "loading": {
+      "vi": "Tung cuộn len",
+      "en": "Juggle yarn"
+    },
+    "lie_down": {
+      "vi": "Nằm ườn",
+      "en": "Lie down"
+    },
+    "sleep": {
+      "vi": "Cuộn tròn ngủ",
+      "en": "Cat nap"
+    },
+    "wake_up": {
+      "vi": "Vươn mình dậy",
+      "en": "Wake up"
+    },
+    "stretch": {
+      "vi": "Duỗi lưng mèo",
+      "en": "Big stretch"
+    },
+    "left_paw": {
+      "vi": "Vả tay trái",
+      "en": "Left paw"
+    },
+    "right_paw": {
+      "vi": "Vả tay phải",
+      "en": "Right paw"
+    },
+    "both_paws": {
+      "vi": "Cào hai tay",
+      "en": "Double swipe"
+    },
+    "drag_toy": {
+      "vi": "Đuổi cuộn len",
+      "en": "Chase yarn"
+    },
+    "roll": {
+      "vi": "Cuộn lăn tròn",
+      "en": "Mochi roll"
+    },
+    "voice": {
+      "vi": "Meo meo",
+      "en": "Meow"
+    },
+    "purr_turn": {
+      "vi": "Gừ gừ xoay",
+      "en": "Purr & turn"
+    },
+    "spin_fall": {
+      "vi": "Lăn kềnh choáng",
+      "en": "Dizzy flop"
+    }
+  },
+  "speechLines": {
+    "vi": [
+      "MEO~",
+      "GỪ GỪ~",
+      "CUỘN LEN KÌA!",
+      "NGOAN NÈ!"
+    ],
+    "en": [
+      "MEOW~",
+      "PURR~",
+      "YARN BALL!",
+      "NAP TIME!"
+    ]
+  },
+  "stateSpeechLines": {
+    "voice": {
+      "vi": [
+        "MEO MEO~",
+        "GỪ GỪ~"
+      ],
+      "en": [
+        "MEOW~",
+        "PURR~"
+      ]
+    },
+    "drag_toy": {
+      "vi": [
+        "BẮT CUỘN LEN!",
+        "MEO!"
+      ],
+      "en": [
+        "GOT THE YARN!",
+        "MEOW!"
+      ]
+    },
+    "sleep": {
+      "vi": [
+        "Khò khò...",
+        "Zzz~"
+      ],
+      "en": [
+        "Purr...",
+        "Zzz~"
+      ]
+    }
+  },
+  "soundSynthPreset": "cat",
+  "volumeScale": 0.85,
+  "sounds": {
+    "voice": "sounds/voice.wav",
+    "left_paw": "sounds/left_paw.wav",
+    "right_paw": "sounds/right_paw.wav",
+    "both_paws": "sounds/both_paws.wav",
+    "purr_turn": "sounds/purr_turn.wav",
+    "spin_fall": "sounds/spin_fall.wav",
+    "roll": "sounds/roll.wav",
+    "sleep": "sounds/sleep.wav",
+    "wake_up": "sounds/wake_up.wav",
+    "drag_toy": "sounds/drag_toy.wav",
+    "loading": "sounds/loading.wav",
+    "step": "sounds/step.wav"
+  },
+  "animations": {
+    "idle": {
+      "mode": "rig",
+      "fps": 60,
+      "loop": true,
+      "frameCount": 4,
+      "directional": true,
+      "directions": [
+        "S",
+        "SW",
+        "W",
+        "NW",
+        "N"
+      ],
+      "expression": "neutral",
+      "effect": "none",
+      "mirrorMap": {
+        "SE": "SW",
+        "E": "W",
+        "NE": "NW"
+      }
+    },
+    "walk": {
+      "mode": "sheet",
+      "fps": 11,
+      "loop": true,
+      "frameCount": 6,
+      "directional": true,
+      "directions": [
+        "S",
+        "SW",
+        "W",
+        "NW",
+        "N"
+      ],
+      "expression": "neutral",
+      "effect": "none",
+      "mirrorMap": {
+        "SE": "SW",
+        "E": "W",
+        "NE": "NW"
+      },
+      "sound": "step"
+    },
+    "run": {
+      "mode": "sheet",
+      "fps": 15,
+      "loop": true,
+      "frameCount": 6,
+      "directional": true,
+      "directions": [
+        "S",
+        "SW",
+        "W",
+        "NW",
+        "N"
+      ],
+      "expression": "cheeky",
+      "effect": "dust",
+      "mirrorMap": {
+        "SE": "SW",
+        "E": "W",
+        "NE": "NW"
+      },
+      "sound": "step"
+    },
+    "sit": {
+      "mode": "rig",
+      "fps": 60,
+      "loop": true,
+      "frameCount": 4,
+      "directional": false,
+      "directions": [
+        "S"
+      ],
+      "expression": "puppy_plead",
+      "effect": "none"
+    },
+    "loading": {
+      "mode": "sheet",
+      "fps": 9,
+      "loop": true,
+      "frameCount": 6,
+      "directional": false,
+      "directions": [
+        "S"
+      ],
+      "expression": "cheeky",
+      "effect": "none",
+      "sound": "loading"
+    },
+    "lie_down": {
+      "mode": "sheet",
+      "fps": 4,
+      "loop": true,
+      "frameCount": 4,
+      "directional": false,
+      "directions": [
+        "S"
+      ],
+      "expression": "sleepy",
+      "effect": "none"
+    },
+    "sleep": {
+      "mode": "sheet",
+      "fps": 4,
+      "loop": true,
+      "frameCount": 4,
+      "directional": false,
+      "directions": [
+        "S"
+      ],
+      "expression": "sleepy",
+      "effect": "zzz",
+      "sound": "sleep"
+    },
+    "wake_up": {
+      "mode": "sheet",
+      "fps": 11,
+      "loop": false,
+      "frameCount": 6,
+      "directional": false,
+      "directions": [
+        "S"
+      ],
+      "expression": "surprised",
+      "effect": "none",
+      "sound": "wake_up"
+    },
+    "stretch": {
+      "mode": "sheet",
+      "fps": 8,
+      "loop": false,
+      "frameCount": 6,
+      "directional": false,
+      "directions": [
+        "S"
+      ],
+      "expression": "happy_purr",
+      "effect": "none"
+    },
+    "left_paw": {
+      "mode": "sheet",
+      "fps": 16,
+      "loop": false,
+      "frameCount": 6,
+      "directional": false,
+      "directions": [
+        "S"
+      ],
+      "expression": "cheeky",
+      "effect": "impact_left",
+      "sound": "left_paw"
+    },
+    "right_paw": {
+      "mode": "sheet",
+      "fps": 16,
+      "loop": false,
+      "frameCount": 6,
+      "directional": false,
+      "directions": [
+        "S"
+      ],
+      "expression": "cheeky",
+      "effect": "impact_right",
+      "sound": "right_paw"
+    },
+    "both_paws": {
+      "mode": "sheet",
+      "fps": 12,
+      "loop": false,
+      "frameCount": 6,
+      "directional": false,
+      "directions": [
+        "S"
+      ],
+      "expression": "chaotic_rage",
+      "effect": "impact_both",
+      "sound": "both_paws"
+    },
+    "drag_toy": {
+      "mode": "sheet",
+      "fps": 11,
+      "loop": true,
+      "frameCount": 6,
+      "directional": true,
+      "directions": [
+        "S",
+        "SW",
+        "W",
+        "NW",
+        "N"
+      ],
+      "expression": "cheeky",
+      "effect": "none",
+      "mirrorMap": {
+        "SE": "SW",
+        "E": "W",
+        "NE": "NW"
+      },
+      "sound": "drag_toy"
+    },
+    "roll": {
+      "mode": "sheet",
+      "fps": 16,
+      "loop": true,
+      "frameCount": 8,
+      "directional": false,
+      "directions": [
+        "S"
+      ],
+      "expression": "happy_purr",
+      "effect": "none",
+      "sound": "roll"
+    },
+    "voice": {
+      "mode": "sheet",
+      "fps": 10,
+      "loop": false,
+      "frameCount": 6,
+      "directional": false,
+      "directions": [
+        "S"
+      ],
+      "expression": "happy_purr",
+      "effect": "speech_bubble",
+      "sound": "voice"
+    },
+    "purr_turn": {
+      "mode": "sheet",
+      "fps": 9,
+      "loop": false,
+      "frameCount": 8,
+      "directional": false,
+      "directions": [
+        "S"
+      ],
+      "expression": "happy_purr",
+      "effect": "hearts",
+      "sound": "purr_turn"
+    },
+    "spin_fall": {
+      "mode": "sheet",
+      "fps": 9,
+      "loop": false,
+      "frameCount": 8,
+      "directional": false,
+      "directions": [
+        "S"
+      ],
+      "expression": "dizzy",
+      "effect": "stars",
+      "sound": "spin_fall"
+    }
+  }
+}

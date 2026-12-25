@@ -1,0 +1,161 @@
+/* MyCursorPet Studio — Design Tokens (mapped 1:1 from docs/DESIGN.md) */
+
+:root {
+  /* Typography */
+  --font-sans: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Nunito', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Type Scale */
+  --text-display: 20px;
+  --text-heading: 16px;
+  --text-body: 15px;
+  --text-control: 13px;
+  --text-caption: 12px;
+
+  /* Spacing (4px grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  /* Concentric Radii: inner = max(0, outer - padding) */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* Motion Curves */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
+
+  /* Layout Metrics */
+  --topbar-height: 58px;
+
+  /* Z-index layers */
+  --z-stage: 1;
+  --z-props: 20;
+  --z-dock: 30;
+  --z-window: 40;
+  --z-topbar: 60;
+  --z-menu: 80;
+  --z-modal: 100;
+  --z-toast: 120;
+  --z-dropzone: 140;
+}
+
+/* Light Theme (Default — Quiet Crisp macOS) */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --bg-canvas: #F2F2F4;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #FFFFFF;
+  --bg-subtle: #E5E6EB;
+  --bg-hover: #DCDDE4;
+  --bg-glass: rgba(255, 255, 255, 0.84);
+  --bg-glass-fallback: #FFFFFF;
+  --bg-scrim: rgba(15, 18, 25, 0.36);
+
+  --text-primary: #181A1F;
+  --text-secondary: #555B68;
+  --text-muted: #6E7585;
+
+  --border-subtle: rgba(24, 26, 31, 0.09);
+  --border-strong: rgba(24, 26, 31, 0.18);
+
+  --accent: #F5B731;
+  --accent-hover: #E5A41F;
+  --accent-ink: #181A1F;
+  --accent-text: #8F5E00;
+  --accent-soft: rgba(245, 183, 49, 0.24);
+
+  --secondary: #F97316;
+  --secondary-ink: #FFFFFF;
+  --secondary-badge-bg: rgba(249, 115, 22, 0.13);
+  --secondary-badge-text: #C2410C;
+
+  --finder-blue: #0A66FF;
+  --finder-blue-ink: #FFFFFF;
+
+  --status-ok: #15803D;
+  --status-ok-bg: rgba(21, 128, 61, 0.12);
+  --status-warn: #B45309;
+  --status-warn-bg: rgba(180, 83, 9, 0.12);
+  --status-err: #B91C1C;
+  --status-err-bg: rgba(185, 28, 28, 0.12);
+
+  --focus-ring: #2563EB;
+
+  --turntable-disc: #E4E5EA;
+  --turntable-disc-ring: rgba(24, 26, 31, 0.08);
+  --turntable-dot: #B6BAC6;
+
+  --code-bg: #181B22;
+  --code-fg: #EEF1F7;
+
+  --shadow-xs: 0 1px 2px rgba(15, 18, 25, 0.06);
+  --shadow-sm: 0 2px 6px rgba(15, 18, 25, 0.07), 0 1px 2px rgba(15, 18, 25, 0.04);
+  --shadow-md: 0 8px 24px rgba(15, 18, 25, 0.11), 0 2px 6px rgba(15, 18, 25, 0.06);
+  --shadow-window: 0 18px 46px rgba(15, 18, 25, 0.18), 0 4px 12px rgba(15, 18, 25, 0.08);
+}
+
+/* Dark Theme (Custom-designed by surface elevation — never inverted) */
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-canvas: #14161B;
+  --bg-surface: #1E2128;
+  --bg-elevated: #262A34;
+  --bg-subtle: #2A2F3A;
+  --bg-hover: #343A48;
+  --bg-glass: rgba(30, 33, 40, 0.88);
+  --bg-glass-fallback: #1E2128;
+  --bg-scrim: rgba(4, 6, 10, 0.62);
+
+  --text-primary: #F2F4F8;
+  --text-secondary: #A2AAB9;
+  --text-muted: #848D9F;
+
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+
+  --accent: #EAB32E;
+  --accent-hover: #F5C44B;
+  --accent-ink: #14161B;
+  --accent-text: #F6C851;
+  --accent-soft: rgba(234, 179, 46, 0.22);
+
+  --secondary: #FB923C;
+  --secondary-ink: #14161B;
+  --secondary-badge-bg: rgba(251, 146, 60, 0.16);
+  --secondary-badge-text: #FDBA74;
+
+  --finder-blue: #2563EB;
+  --finder-blue-ink: #FFFFFF;
+
+  --status-ok: #4ADE80;
+  --status-ok-bg: rgba(74, 222, 128, 0.14);
+  --status-warn: #FBBF24;
+  --status-warn-bg: rgba(251, 191, 36, 0.14);
+  --status-err: #F87171;
+  --status-err-bg: rgba(248, 113, 113, 0.14);
+
+  --focus-ring: #60A5FA;
+
+  --turntable-disc: #232731;
+  --turntable-disc-ring: rgba(255, 255, 255, 0.08);
+  --turntable-dot: #5E6678;
+
+  --code-bg: #101217;
+  --code-fg: #EEF1F7;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.42);
+  --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.55);
+  --shadow-window: 0 22px 54px rgba(0, 0, 0, 0.68);
+}

@@ -1,0 +1,23 @@
+{
+  "name": "mycursorpet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cross-platform cursor pet ecosystem (Web SDK, Studio, Browser Extension, Windows, macOS) with standardized .petpack skins.",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm -r --if-present run dev",
+    "dev:studio": "pnpm --filter @mycursorpet/studio run dev",
+    "build": "pnpm -r --if-present run build",
+    "build:sdk": "pnpm --filter @mycursorpet/web run build",
+    "build:studio": "pnpm --filter @mycursorpet/studio run build",
+    "test": "pnpm -r --if-present run test",
+    "test:spec": "node packages/core-spec/validate.mjs",
+    "test:sdk": "pnpm --filter @mycursorpet/web run test",
+    "test:win": "dotnet run --project apps/desktop-win/MyCursorPet.csproj -- --logictest",
+    "smoke:win": "dotnet run --project apps/desktop-win/MyCursorPet.csproj -- --smoke-test",
+    "validate:spec": "node packages/core-spec/validate.mjs"
+  }
+}
