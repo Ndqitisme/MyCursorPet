@@ -25,24 +25,8 @@
     showBones: false,
   };
 
-  const BUILTIN_SKINS = [
-    {
-      id: "snowball",
-      badge: "SB",
-      accent: "#F97316",
-      avatar: "skins/snowball/preview/avatar.png",
-      name: { vi: "Snowball", en: "Snowball" },
-      tag: { vi: "Thỏ đại ca", en: "Fluffy bunny" },
-    },
-    {
-      id: "mochi-cat",
-      badge: "MC",
-      accent: "#F5B731",
-      avatar: "skins/mochi-cat/preview/avatar.png",
-      name: { vi: "Mochi Cat", en: "Mochi Cat" },
-      tag: { vi: "Mèo tam thể", en: "Calico cat" },
-    },
-  ];
+  /** Bundled skins, from skins/index.json (written by the web SDK build). */
+  let builtinSkins = [];
 
   const I18N = {
     vi: {
@@ -65,6 +49,7 @@
       importSuccess: "Đã nạp skin \"{0}\" thành công.",
       importTooLarge: "Tệp vượt giới hạn 20 MB. Hãy dùng bản -web.petpack hoặc nén atlas WebP.",
       importInvalid: "Không đọc được gói .petpack: {0}",
+      skinListErr: "Không đọc được danh sách skin: {0}. Tải lại tiện ích để thử lại.",
       storageReadErr: "Không đọc được cài đặt đã lưu; đang dùng mặc định ({0}).",
       storageWriteErr: "Không lưu được cài đặt vào trình duyệt: {0}",
       removedSkin: "Đã xoá skin tuỳ chỉnh.",
@@ -89,6 +74,7 @@
       importSuccess: "Imported skin \"{0}\".",
       importTooLarge: "File exceeds the 20 MB limit. Use a -web.petpack or compress atlas to WebP.",
       importInvalid: "Invalid .petpack archive: {0}",
+      skinListErr: "Cannot read the skin list: {0}. Reload the extension to retry.",
       storageReadErr: "Could not load saved settings; using defaults ({0}).",
       storageWriteErr: "Could not save changes to browser storage: {0}",
       removedSkin: "Removed custom skin.",
@@ -203,6 +189,17 @@
       tx.objectStore(IDB_STORE).put(new Uint8Array(arrayBuffer), skinId);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error || new Error("IndexedDB write failed"));
+      // A full disk quota is reported at commit time, through abort only.
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB quota exceeded"));
+    });
+  }
+
+  async function idbGetPetpack(skinId) {
+    const db = await openPetpackDb();
+    return new Promise((resolve, reject) => {
+      const req = db.transaction(IDB_STORE, "readonly").objectStore(IDB_STORE).get(skinId);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error || new Error("IndexedDB read failed"));
     });
   }
 
@@ -240,14 +237,14 @@
     skinListEl.innerHTML = "";
     // V2B4: Deduplicate by skin id — if a custom .petpack overrides a built-in id (e.g. "snowball"),
     // show exactly ONE card (active radiogroup invariant) with remove button reverting to built-in.
-    const builtinIds = new Set(BUILTIN_SKINS.map((s) => s.id));
+    const builtinIds = new Set(builtinSkins.map((s) => s.id));
     const allCards = [
-      ...BUILTIN_SKINS.map((s) => {
+      ...builtinSkins.map((s) => {
         const override = customSkins[s.id];
         if (override) {
           return {
             id: s.id,
-            badge: s.badge,
+            badge: s.id.slice(0, 2).toUpperCase(),
             accent: override.accent || s.accent,
             avatar: s.avatar,
             name: (override.name && (override.name[settings.language] || override.name.en)) || s.name[settings.language] || s.name.en,
@@ -257,7 +254,7 @@
         }
         return {
           id: s.id,
-          badge: s.badge,
+          badge: s.id.slice(0, 2).toUpperCase(),
           accent: s.accent,
           avatar: s.avatar,
           name: s.name[settings.language] || s.name.en,
@@ -295,10 +292,10 @@
         const img = document.createElement("img");
         img.src = card.avatar;
         img.alt = card.name;
-        img.width = 22;
-        img.height = 22;
+        img.width = 30;
+        img.height = 30;
         img.style.borderRadius = "6px";
-        img.style.objectFit = "cover";
+        img.style.objectFit = "contain";
         img.onerror = () => {
           dot.textContent = card.badge;
         };
@@ -466,6 +463,7 @@
     const prevCustom = { ...customSkins };
     const prevSkin = settings.skin;
     let storedId = null;
+    let previousBytes = null;
 
     try {
       const api = window.MyCursorPet;
@@ -480,6 +478,7 @@
       loaded.dispose?.();
 
       // Store full binary in IndexedDB (handles up to 20 MB packs cleanly)
+      previousBytes = await idbGetPetpack(id);
       await idbPutPetpack(id, buf);
       storedId = id;
 
@@ -503,7 +502,8 @@
       customSkins = prevCustom;
       settings.skin = prevSkin;
       if (storedId) {
-        await idbDeletePetpack(storedId);
+        if (previousBytes) await idbPutPetpack(storedId, previousBytes).catch(() => {});
+        else await idbDeletePetpack(storedId);
       }
       renderSkins();
       const msg = err && err.message ? err.message : String(err);
@@ -575,5 +575,11 @@
     }
   }
 
-  bootstrap();
+  fetch("skins/index.json")
+    .then((res) => res.json())
+    .then((list) => {
+      builtinSkins = list;
+    })
+    .catch((err) => showBanner("err", t("skinListErr", err.message)))
+    .finally(bootstrap);
 })();

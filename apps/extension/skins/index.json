@@ -1,0 +1,184 @@
+[
+  {
+    "id": "com",
+    "name": {
+      "vi": "Cốm",
+      "en": "Com"
+    },
+    "tag": {
+      "vi": "Thỏ nâu tai cụp, quàng khăn xanh cốm.",
+      "en": "Brown lop-eared rabbit in a green scarf."
+    },
+    "accent": "#5C7A46",
+    "avatar": "skins/com/preview/avatar.png"
+  },
+  {
+    "id": "dau",
+    "name": {
+      "vi": "Đậu",
+      "en": "Dau"
+    },
+    "tag": {
+      "vi": "Cún kem đốm nâu, đeo vòng cổ xanh.",
+      "en": "Cream puppy with brown patches and a blue collar."
+    },
+    "accent": "#3A7CA8",
+    "avatar": "skins/dau/preview/avatar.png"
+  },
+  {
+    "id": "khoai",
+    "name": {
+      "vi": "Khoai",
+      "en": "Khoai"
+    },
+    "tag": {
+      "vi": "Gấu tím khoai môn, thắt nơ vàng.",
+      "en": "Taro-purple bear with a yellow bow."
+    },
+    "accent": "#7A6296",
+    "avatar": "skins/khoai/preview/avatar.png"
+  },
+  {
+    "id": "mochi-cat",
+    "name": {
+      "vi": "Mochi Cat (Mèo Tam Thể)",
+      "en": "Mochi Cat"
+    },
+    "tag": {
+      "vi": "Mèo tam thể kem-caramel tròn ủm mê vờn cuộn len bạc hà — skin gốc chứng minh nạp đa skin 0 sửa code!",
+      "en": "Plump cream-and-caramel calico kitten obsessed with a mint yarn ball — original zero-code multi-skin pack!"
+    },
+    "accent": "#F59E0B",
+    "avatar": "skins/mochi-cat/preview/avatar.png"
+  },
+  {
+    "id": "muc",
+    "name": {
+      "vi": "Mực",
+      "en": "Muc"
+    },
+    "tag": {
+      "vi": "Mèo mực đen mắt ngọc, đi một chiếc tất trắng, mê bóng chuông.",
+      "en": "Ink-black cat with jade eyes and one white sock. Loves a bell ball."
+    },
+    "accent": "#14B8A6",
+    "avatar": "skins/muc/preview/avatar.png"
+  },
+  {
+    "id": "paw-black",
+    "name": {
+      "vi": "Mèo đen",
+      "en": "Black cat"
+    },
+    "tag": {
+      "vi": "Mèo đen mềm như nhung, mắt vàng.",
+      "en": "Velvety black cat with golden eyes."
+    },
+    "accent": "#6B4E8E",
+    "avatar": "skins/paw-black/preview/avatar.png"
+  },
+  {
+    "id": "paw-calico",
+    "name": {
+      "vi": "Mèo tam thể",
+      "en": "Calico"
+    },
+    "tag": {
+      "vi": "Mèo tam thể trắng, cam và đen.",
+      "en": "White, orange and black calico."
+    },
+    "accent": "#E08B45",
+    "avatar": "skins/paw-calico/preview/avatar.png"
+  },
+  {
+    "id": "paw-orange",
+    "name": {
+      "vi": "Mèo cam",
+      "en": "Orange tabby"
+    },
+    "tag": {
+      "vi": "Mèo cam vằn nâu.",
+      "en": "Orange cat with brown stripes."
+    },
+    "accent": "#F08A32",
+    "avatar": "skins/paw-orange/preview/avatar.png"
+  },
+  {
+    "id": "paw-siamese",
+    "name": {
+      "vi": "Mèo Xiêm",
+      "en": "Siamese"
+    },
+    "tag": {
+      "vi": "Mèo Xiêm mặt nâu, mắt xanh.",
+      "en": "Siamese cat with a dark mask and blue eyes."
+    },
+    "accent": "#4E8FC4",
+    "avatar": "skins/paw-siamese/preview/avatar.png"
+  },
+  {
+    "id": "paw-silver",
+    "name": {
+      "vi": "Mèo vằn bạc",
+      "en": "Silver tabby"
+    },
+    "tag": {
+      "vi": "Mèo lông ngắn vằn bạc.",
+      "en": "Short-haired silver tabby."
+    },
+    "accent": "#8A93A3",
+    "avatar": "skins/paw-silver/preview/avatar.png"
+  },
+  {
+    "id": "paw-tabby",
+    "name": {
+      "vi": "Mèo mướp",
+      "en": "Brown tabby"
+    },
+    "tag": {
+      "vi": "Mèo mướp vằn nâu đen.",
+      "en": "Brown tabby with dark stripes."
+    },
+    "accent": "#A9793F",
+    "avatar": "skins/paw-tabby/preview/avatar.png"
+  },
+  {
+    "id": "paw-white",
+    "name": {
+      "vi": "Mèo trắng",
+      "en": "White cat"
+    },
+    "tag": {
+      "vi": "Mèo trắng có dấu tim xám trên trán.",
+      "en": "White cat with a grey heart on its forehead."
+    },
+    "accent": "#8C8C99",
+    "avatar": "skins/paw-white/preview/avatar.png"
+  },
+  {
+    "id": "que",
+    "name": {
+      "vi": "Quế",
+      "en": "Que"
+    },
+    "tag": {
+      "vi": "Cáo đỏ mắt hổ phách, đuôi to chót trắng.",
+      "en": "Red fox with amber eyes and a big white-tipped tail."
+    },
+    "accent": "#A83E30",
+    "avatar": "skins/que/preview/avatar.png"
+  },
+  {
+    "id": "snowball",
+    "name": {
+      "vi": "Snowball (Thỏ Đại Ca)",
+      "en": "Snowball"
+    },
+    "tag": {
+      "vi": "Thỏ trắng xù hai mặt: mắt ngây thơ long lanh và cơn điên đại ca nâng tạ hồng!",
+      "en": "Fluffy white bunny with innocent sparkling eyes and chaotic boss-bunny karate energy!"
+    },
+    "accent": "#F97316",
+    "avatar": "skins/snowball/preview/avatar.png"
+  }
+]

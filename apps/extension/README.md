@@ -1,11 +1,11 @@
 # MyCursorPet Browser Extension (Chrome / Edge MV3)
 
-Mang **Snowball**, **Mochi Cat** (đóng gói sẵn trọn bộ 2.5D WebP + Rig + âm thanh) hoặc bất kỳ gói **`.petpack`** nào lên mọi trang web (Google, GitHub, YouTube, Figma...) mà không cản một cú nhấp chuột nào.
+Mang 14 skin đóng gói sẵn hoặc bất kỳ gói **`.petpack`** nào lên mọi trang web (Google, GitHub, YouTube, Figma...) mà không cản một cú nhấp chuột nào.
 
 ## Cài đặt 1 bước (Load Unpacked — Chrome & Edge)
 
 ### Tiếng Việt
-1. Xây dựng gói SDK trước (tự đồng bộ tệp `vendor/mycursorpet.iife.js` và gói skin WebP `skins/snowball/` + `skins/mochi-cat/`):
+1. Xây dựng gói SDK trước (tự đồng bộ tệp `vendor/mycursorpet.iife.js` cùng các gói skin WebP và danh sách `skins/index.json`):
    ```powershell
    pnpm --filter @mycursorpet/web build
    ```
@@ -15,7 +15,7 @@ Mang **Snowball**, **Mochi Cat** (đóng gói sẵn trọn bộ 2.5D WebP + Rig 
    ```text
    apps/extension
    ```
-5. Ghim biểu tượng **MyCursorPet** lên thanh công cụ trình duyệt để đổi Skin (`Snowball`, `Mochi Cat`), chế độ **Đồng hành / Thay con trỏ**, cỡ `48/64/96px`, âm lượng, bật/tắt theo từng trang web, bật **Show bones**, hoặc nạp tệp **`.petpack`** tùy chỉnh (hỗ trợ tới `20 MB` qua IndexedDB).
+5. Ghim biểu tượng **MyCursorPet** lên thanh công cụ trình duyệt để đổi skin, chế độ **Đồng hành / Thay con trỏ**, cỡ `48/64/96px`, âm lượng, bật/tắt theo từng trang web, bật **Show bones**, hoặc nạp tệp **`.petpack`** tùy chỉnh (hỗ trợ tới `20 MB` qua IndexedDB).
 
 > **Lưu ý thông minh:** Tiện ích tự phát hiện nếu trang web (như MyCursorPet Studio) đã nhúng sẵn SDK và tự tránh chồng 2 thú cưng.  
 > **Phím tắt khẩn cấp:** Nhấn **`Ctrl + Alt + Shift + P`** bất kỳ lúc nào để ẩn/hiện thú cưng và khôi phục ngay con trỏ hệ thống nếu đang bật chế độ Thay con trỏ.

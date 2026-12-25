@@ -112,6 +112,7 @@
           typeof custom.base64 === "string"
             ? custom.base64
             : await fetchCustomSkinBase64FromWorker(skinId);
+        if (appliedSkinKey !== cacheTag) return; // another skin was chosen while this one loaded
         if (b64) {
           const buf = base64ToArrayBuffer(b64);
           await ctrl.setSkin(buf);

@@ -1,0 +1,1219 @@
+{
+  "schemaVersion": "1.0.0",
+  "skinId": "paw-calico",
+  "canvasSize": {
+    "width": 192,
+    "height": 192,
+    "baselineY": 150
+  },
+  "bones": [
+    {
+      "id": "root",
+      "parent": null,
+      "x": 96.0,
+      "y": 150,
+      "length": 0.0,
+      "rotationDeg": 0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#FBBF24"
+    },
+    {
+      "id": "pelvis",
+      "parent": "root",
+      "x": 0.0,
+      "y": -57.06,
+      "length": 13.09,
+      "rotationDeg": -90.0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#FBBF24"
+    },
+    {
+      "id": "spine",
+      "parent": "pelvis",
+      "x": 0.0,
+      "y": 5.89,
+      "length": 5.89,
+      "rotationDeg": 90.0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#FBBF24"
+    },
+    {
+      "id": "chest",
+      "parent": "spine",
+      "x": 0.0,
+      "y": 5.89,
+      "length": 12.88,
+      "rotationDeg": 28.8,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#FBBF24"
+    },
+    {
+      "id": "neck",
+      "parent": "chest",
+      "x": 0.0,
+      "y": -14.89,
+      "length": 14.89,
+      "rotationDeg": -90.0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#FBBF24"
+    },
+    {
+      "id": "head",
+      "parent": "neck",
+      "x": 0.0,
+      "y": -14.89,
+      "length": 22.49,
+      "rotationDeg": -42.1,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#FBBF24"
+    },
+    {
+      "id": "ear_l_base",
+      "parent": "head",
+      "x": -16.68,
+      "y": -15.1,
+      "length": 21.84,
+      "rotationDeg": -107.0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#5EEAD4"
+    },
+    {
+      "id": "ear_l_tip",
+      "parent": "ear_l_base",
+      "x": -6.38,
+      "y": -20.89,
+      "length": 7.36,
+      "rotationDeg": -90.0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#5EEAD4"
+    },
+    {
+      "id": "ear_r_base",
+      "parent": "head",
+      "x": 16.68,
+      "y": -15.1,
+      "length": 21.84,
+      "rotationDeg": -73.0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#5EEAD4"
+    },
+    {
+      "id": "ear_r_tip",
+      "parent": "ear_r_base",
+      "x": 6.38,
+      "y": -20.89,
+      "length": 7.36,
+      "rotationDeg": -90.0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#5EEAD4"
+    },
+    {
+      "id": "arm_l_shoulder",
+      "parent": "chest",
+      "x": -11.29,
+      "y": 6.2,
+      "length": 30.35,
+      "rotationDeg": 94.6,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#F472B6"
+    },
+    {
+      "id": "arm_l_paw",
+      "parent": "arm_l_shoulder",
+      "x": -2.46,
+      "y": 30.26,
+      "length": 7.36,
+      "rotationDeg": -90.0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#F472B6"
+    },
+    {
+      "id": "arm_r_shoulder",
+      "parent": "chest",
+      "x": 11.29,
+      "y": 6.2,
+      "length": 30.35,
+      "rotationDeg": 85.4,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#F472B6"
+    },
+    {
+      "id": "arm_r_paw",
+      "parent": "arm_r_shoulder",
+      "x": 2.46,
+      "y": 30.26,
+      "length": 7.36,
+      "rotationDeg": -90.0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#F472B6"
+    },
+    {
+      "id": "leg_l_hip",
+      "parent": "pelvis",
+      "x": -11.29,
+      "y": 5.12,
+      "length": 28.44,
+      "rotationDeg": 96.9,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#38BDF8"
+    },
+    {
+      "id": "leg_l_foot",
+      "parent": "leg_l_hip",
+      "x": -3.43,
+      "y": 28.23,
+      "length": 7.36,
+      "rotationDeg": -90.0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#38BDF8"
+    },
+    {
+      "id": "leg_r_hip",
+      "parent": "pelvis",
+      "x": 11.29,
+      "y": 5.12,
+      "length": 28.44,
+      "rotationDeg": 83.1,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#38BDF8"
+    },
+    {
+      "id": "leg_r_foot",
+      "parent": "leg_r_hip",
+      "x": 3.43,
+      "y": 28.23,
+      "length": 7.36,
+      "rotationDeg": -90.0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#38BDF8"
+    },
+    {
+      "id": "tail_base",
+      "parent": "pelvis",
+      "x": 0.0,
+      "y": -13.09,
+      "length": 59.05,
+      "rotationDeg": -90.0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#A78BFA"
+    },
+    {
+      "id": "tail_tip",
+      "parent": "tail_base",
+      "x": 0.0,
+      "y": -59.05,
+      "length": 7.36,
+      "rotationDeg": -90.0,
+      "scaleX": 1,
+      "scaleY": 1,
+      "colorHex": "#A78BFA"
+    }
+  ],
+  "springs": [
+    {
+      "boneId": "ear_l_base",
+      "stiffness": 240,
+      "damping": 18,
+      "mass": 0.8,
+      "gravityScale": 0.15,
+      "velocityInfluence": 0.18,
+      "minAngleDeg": -22,
+      "maxAngleDeg": 22
+    },
+    {
+      "boneId": "ear_r_base",
+      "stiffness": 240,
+      "damping": 18,
+      "mass": 0.8,
+      "gravityScale": 0.15,
+      "velocityInfluence": 0.18,
+      "minAngleDeg": -22,
+      "maxAngleDeg": 22
+    },
+    {
+      "boneId": "tail_base",
+      "stiffness": 150,
+      "damping": 11,
+      "mass": 0.9,
+      "gravityScale": 0.25,
+      "velocityInfluence": 0.36,
+      "minAngleDeg": -45,
+      "maxAngleDeg": 45
+    },
+    {
+      "boneId": "tail_tip",
+      "stiffness": 120,
+      "damping": 9,
+      "mass": 0.6,
+      "gravityScale": 0.3,
+      "velocityInfluence": 0.45,
+      "minAngleDeg": -60,
+      "maxAngleDeg": 60
+    }
+  ],
+  "expressions": {
+    "neutral": {
+      "label": {
+        "vi": "Êm dịu",
+        "en": "Cozy"
+      },
+      "overlayImage": null,
+      "eyeScaleY": 1.0,
+      "browAngleDeg": 0,
+      "mouthShape": "smile",
+      "blinkEnabled": true,
+      "blushAlpha": 0.25
+    },
+    "happy_purr": {
+      "label": {
+        "vi": "Gừ gừ vui",
+        "en": "Happy Purr"
+      },
+      "overlayImage": null,
+      "eyeScaleY": 0.22,
+      "browAngleDeg": -4,
+      "mouthShape": "open_happy",
+      "blinkEnabled": false,
+      "blushAlpha": 0.55
+    },
+    "puppy_plead": {
+      "label": {
+        "vi": "Nũng nịu",
+        "en": "Pleading"
+      },
+      "overlayImage": null,
+      "eyeScaleY": 1.25,
+      "browAngleDeg": -10,
+      "mouthShape": "plead",
+      "blinkEnabled": true,
+      "blushAlpha": 0.3
+    },
+    "cheeky": {
+      "label": {
+        "vi": "Tinh ranh",
+        "en": "Playful"
+      },
+      "overlayImage": null,
+      "eyeScaleY": 0.92,
+      "browAngleDeg": 8,
+      "mouthShape": "smirk_teeth",
+      "blinkEnabled": true,
+      "blushAlpha": 0.2
+    },
+    "chaotic_rage": {
+      "label": {
+        "vi": "Xù lông",
+        "en": "Spicy Cat"
+      },
+      "overlayImage": null,
+      "eyeScaleY": 0.85,
+      "browAngleDeg": 22,
+      "mouthShape": "shout",
+      "blinkEnabled": false,
+      "blushAlpha": 0.0
+    },
+    "sleepy": {
+      "label": {
+        "vi": "Lim dim",
+        "en": "Sleepy"
+      },
+      "overlayImage": null,
+      "eyeScaleY": 0.1,
+      "browAngleDeg": -4,
+      "mouthShape": "sleep",
+      "blinkEnabled": false,
+      "blushAlpha": 0.3
+    },
+    "surprised": {
+      "label": {
+        "vi": "Giật nảy",
+        "en": "Startled"
+      },
+      "overlayImage": null,
+      "eyeScaleY": 1.35,
+      "browAngleDeg": -14,
+      "mouthShape": "o_surprise",
+      "blinkEnabled": false,
+      "blushAlpha": 0.0
+    },
+    "dizzy": {
+      "label": {
+        "vi": "Quay mòng",
+        "en": "Dizzy"
+      },
+      "overlayImage": null,
+      "eyeScaleY": 1.0,
+      "browAngleDeg": 8,
+      "mouthShape": "wobbly",
+      "blinkEnabled": false,
+      "blushAlpha": 0.25
+    }
+  },
+  "parts": [
+    {
+      "id": "body",
+      "boneId": "root",
+      "image": "parts/body.png",
+      "width": 192,
+      "height": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.7812,
+      "offsetX": 0,
+      "offsetY": 0
+    }
+  ],
+  "zOrderByView": {
+    "S": [
+      "body"
+    ],
+    "SW": [
+      "body"
+    ],
+    "W": [
+      "body"
+    ],
+    "NW": [
+      "body"
+    ],
+    "N": [
+      "body"
+    ]
+  },
+  "animations": {
+    "idle": {
+      "fps": 60,
+      "loop": true,
+      "durationMs": 900,
+      "expression": "neutral",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -2,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    },
+    "walk": {
+      "fps": 60,
+      "loop": true,
+      "durationMs": 520,
+      "expression": "neutral",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -5,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    },
+    "run": {
+      "fps": 60,
+      "loop": true,
+      "durationMs": 520,
+      "expression": "neutral",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -5,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    },
+    "sit": {
+      "fps": 60,
+      "loop": true,
+      "durationMs": 900,
+      "expression": "neutral",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -2,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    },
+    "loading": {
+      "fps": 60,
+      "loop": true,
+      "durationMs": 900,
+      "expression": "neutral",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -2,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    },
+    "lie_down": {
+      "fps": 60,
+      "loop": true,
+      "durationMs": 900,
+      "expression": "sleepy",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -2,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    },
+    "sleep": {
+      "fps": 60,
+      "loop": true,
+      "durationMs": 900,
+      "expression": "sleepy",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -2,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    },
+    "wake_up": {
+      "fps": 60,
+      "loop": false,
+      "durationMs": 900,
+      "expression": "neutral",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -2,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    },
+    "stretch": {
+      "fps": 60,
+      "loop": false,
+      "durationMs": 900,
+      "expression": "happy_purr",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -2,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    },
+    "left_paw": {
+      "fps": 60,
+      "loop": false,
+      "durationMs": 900,
+      "expression": "neutral",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -2,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    },
+    "right_paw": {
+      "fps": 60,
+      "loop": false,
+      "durationMs": 900,
+      "expression": "neutral",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -2,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    },
+    "both_paws": {
+      "fps": 60,
+      "loop": false,
+      "durationMs": 900,
+      "expression": "neutral",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -2,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    },
+    "drag_toy": {
+      "fps": 60,
+      "loop": true,
+      "durationMs": 520,
+      "expression": "neutral",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -2,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    },
+    "roll": {
+      "fps": 60,
+      "loop": true,
+      "durationMs": 900,
+      "expression": "happy_purr",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -2,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    },
+    "voice": {
+      "fps": 60,
+      "loop": false,
+      "durationMs": 900,
+      "expression": "neutral",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -2,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    },
+    "purr_turn": {
+      "fps": 60,
+      "loop": false,
+      "durationMs": 900,
+      "expression": "happy_purr",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -2,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    },
+    "spin_fall": {
+      "fps": 60,
+      "loop": false,
+      "durationMs": 900,
+      "expression": "dizzy",
+      "interpolation": "easeInOut",
+      "keyframes": [
+        {
+          "t": 0.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        },
+        {
+          "t": 0.5,
+          "bones": {
+            "spine": {
+              "y": -2,
+              "scaleX": 0.97,
+              "scaleY": 1.04
+            },
+            "tail_base": {
+              "rotationDeg": 16
+            }
+          }
+        },
+        {
+          "t": 1.0,
+          "bones": {
+            "spine": {
+              "y": 0,
+              "scaleX": 1.0,
+              "scaleY": 1.0
+            },
+            "tail_base": {
+              "rotationDeg": -10
+            }
+          }
+        }
+      ]
+    }
+  }
+}

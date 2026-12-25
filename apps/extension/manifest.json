@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "MyCursorPet — Snowball & .petpack",
+  "name": "MyCursorPet — thú cưng con trỏ",
   "short_name": "MyCursorPet",
   "version": "0.1.0",
-  "description": "Thú cưng con trỏ 2.5D đa skin (Snowball, Mochi Cat, .petpack) không cản nhấp chuột trên mọi trang web.",
+  "description": "Thú cưng con trỏ 2.5D đa skin (mèo, thỏ, cáo, gấu, chó và gói .petpack) không cản nhấp chuột trên mọi trang web.",
   "permissions": [
     "storage",
     "activeTab"
