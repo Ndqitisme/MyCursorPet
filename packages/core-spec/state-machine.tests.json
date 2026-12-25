@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
   "specId": "mycursorpet-state-machine",
-  "description": "35 deterministic Golden Test Vectors covering all 17 states, 8 compass directions & 5-view mirroring, stillness timers, velocity hysteresis, slow-drift stop grace, gentle/hard shake detection & cooldown, scroll roll, mouse clicks, drag_toy, voice, loading, reduced motion, and reset. Web SDK (TS), Windows (C#), and macOS (Swift) runtimes must pass 100%.",
+  "description": "39 deterministic Golden Test Vectors covering all 17 states, 8 compass directions & 5-view mirroring, stillness timers, velocity hysteresis, slow-drift stop grace, gentle/hard shake detection & cooldown, scroll roll, mouse clicks, drag_toy, voice, loading, reduced motion, and reset. Web SDK (TS), Windows (C#), and macOS (Swift) runtimes must pass 100%.",
   "vectors": [
     {
       "id": "V01_initial_idle",
@@ -746,6 +746,61 @@
         { "event": { "type": "pointer_move", "x": 30, "y": 0, "dtMs": 200 }, "expect": { "state": "walk" } },
         { "event": { "type": "pointer_move", "x": 32, "y": 0, "dtMs": 100 }, "expect": { "state": "walk", "direction": "E" } },
         { "event": { "type": "pointer_move", "x": 34, "y": 0, "dtMs": 100 }, "expect": { "state": "idle", "stillMs": 0 } }
+      ]
+    },
+    {
+      "id": "V36_slow_crawl_turns_the_pet",
+      "description": "One-pixel moves are each too small to turn the pet, but once they add up beyond the 10px leash the pet faces that way.",
+      "steps": [
+        { "event": {"type": "pointer_move", "x": 0, "y": 0, "dtMs": 0} },
+        { "event": {"type": "pointer_move", "x": 1, "y": 0, "dtMs": 50} },
+        { "event": {"type": "pointer_move", "x": 2, "y": 0, "dtMs": 50} },
+        { "event": {"type": "pointer_move", "x": 3, "y": 0, "dtMs": 50} },
+        { "event": {"type": "pointer_move", "x": 4, "y": 0, "dtMs": 50} },
+        { "event": {"type": "pointer_move", "x": 5, "y": 0, "dtMs": 50}, "expect": {"direction": "S"} },
+        { "event": {"type": "pointer_move", "x": 6, "y": 0, "dtMs": 50} },
+        { "event": {"type": "pointer_move", "x": 7, "y": 0, "dtMs": 50} },
+        { "event": {"type": "pointer_move", "x": 8, "y": 0, "dtMs": 50} },
+        { "event": {"type": "pointer_move", "x": 9, "y": 0, "dtMs": 50} },
+        { "event": {"type": "pointer_move", "x": 10, "y": 0, "dtMs": 50}, "expect": {"direction": "S"} },
+        { "event": {"type": "pointer_move", "x": 11, "y": 0, "dtMs": 50}, "expect": {"direction": "E", "flipX": true} },
+        { "event": {"type": "pointer_move", "x": 12, "y": 0, "dtMs": 50}, "expect": {"direction": "E", "flipX": true} }
+      ]
+    },
+    {
+      "id": "V37_small_motion_needs_a_margin_to_turn",
+      "description": "Facing E, short moves drifting 26 degrees off stay E (inside the 22.5 + 6 degree margin); 35 degrees off turns to SE. A long move turns at once, without the margin.",
+      "steps": [
+        { "event": {"type": "pointer_move", "x": 0, "y": 0, "dtMs": 0} },
+        { "event": {"type": "pointer_move", "x": 100, "y": 0, "dtMs": 200}, "expect": {"direction": "E"} },
+        { "event": {"type": "pointer_move", "x": 100, "y": 4.8, "dtMs": 50}, "expect": {"direction": "E"} },
+        { "event": {"type": "pointer_move", "x": 100, "y": 6.9, "dtMs": 50}, "expect": {"direction": "SE"} },
+        { "event": {"type": "pointer_move", "x": 126, "y": 13.5, "dtMs": 100}, "expect": {"direction": "E"} }
+      ]
+    },
+    {
+      "id": "V38_hard_shake_spread_over_900ms",
+      "description": "Five reversals and more than 420px spread over 780ms are a hard shake: the hard window is 900ms, the gentle one 600ms.",
+      "steps": [
+        { "event": {"type": "pointer_move", "x": 0, "y": 0, "dtMs": 0} },
+        { "event": {"type": "pointer_move", "x": 90, "y": 0, "dtMs": 130} },
+        { "event": {"type": "pointer_move", "x": 0, "y": 0, "dtMs": 130} },
+        { "event": {"type": "pointer_move", "x": 90, "y": 0, "dtMs": 130} },
+        { "event": {"type": "pointer_move", "x": 0, "y": 0, "dtMs": 130}, "expect": {"state": "purr_turn"} },
+        { "event": {"type": "pointer_move", "x": 90, "y": 0, "dtMs": 130}, "expect": {"state": "purr_turn"} },
+        { "event": {"type": "pointer_move", "x": 0, "y": 0, "dtMs": 130}, "expect": {"state": "spin_fall", "sound": "spin_fall"} }
+      ]
+    },
+    {
+      "id": "V39_timed_drag_ends_by_itself",
+      "description": "force_state drag_toy with a duration does not wait for drag_end; without one it stays until drag_end.",
+      "steps": [
+        { "event": {"type": "force_state", "state": "drag_toy", "durationMs": 300, "dtMs": 0}, "expect": {"state": "drag_toy", "dragging": false} },
+        { "event": {"type": "tick", "dtMs": 299}, "expect": {"state": "drag_toy"} },
+        { "event": {"type": "tick", "dtMs": 1}, "expect": {"state": "idle", "dragging": false} },
+        { "event": {"type": "force_state", "state": "drag_toy", "durationMs": -1, "dtMs": 0}, "expect": {"state": "drag_toy", "dragging": true} },
+        { "event": {"type": "tick", "dtMs": 5000}, "expect": {"state": "drag_toy"} },
+        { "event": {"type": "drag_end", "dtMs": 0}, "expect": {"state": "idle", "dragging": false} }
       ]
     }
   ]

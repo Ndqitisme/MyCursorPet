@@ -3,7 +3,7 @@
  * @mycursorpet/web Comprehensive Test Suite
  *
  * Covers:
- * 1. 35/35 Golden Test Vectors (348 assertions) from packages/core-spec/state-machine.tests.json
+ * 1. 39/39 Golden Test Vectors (372 assertions) from packages/core-spec/state-machine.tests.json
  *    plus deliberate negative assertion trap.
  * 2. Locked Public API exports & IIFE bundle gzip size (< 30 KB).
  * 3. Direction 8-way solver & 5-view horizontal mirror map (SE/E/NE -> flipX: true).
@@ -176,7 +176,7 @@ function createMockCanvasContext() {
 }
 
 // ---------------------------------------------------------------------------
-// 1. 35/35 Golden Test Vectors (348 assertions)
+// 1. 39/39 Golden Test Vectors (372 assertions)
 // ---------------------------------------------------------------------------
 
 const goldenSuite = JSON.parse(fs.readFileSync(coreTestsPath, "utf8"));
@@ -215,9 +215,9 @@ for (const vec of goldenSuite.vectors) {
   }
 }
 
-assertEq("Golden vectors count", goldenSuite.vectors.length, 35);
-assertEq("Golden vectors passed", goldenVectorsPassed, 35);
-assertEq("Golden assertions count", goldenAssertions, 348);
+assertEq("Golden vectors count", goldenSuite.vectors.length, 39);
+assertEq("Golden vectors passed", goldenVectorsPassed, 39);
+assertEq("Golden assertions count", goldenAssertions, 372);
 assertEq("Golden state coverage", coveredStates.size, 17);
 assertEq("Golden direction coverage", coveredDirections.size, 8);
 

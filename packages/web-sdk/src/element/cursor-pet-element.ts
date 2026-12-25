@@ -138,7 +138,8 @@ export class CursorPetElement extends BaseHTMLElement {
 }
 
 export function registerCursorPetElement(tagName = "cursor-pet"): void {
-  if (typeof customElements === "undefined") return;
+  // null, not undefined, inside an extension content script
+  if (!globalThis.customElements) return;
   if (!customElements.get(tagName)) {
     customElements.define(tagName, CursorPetElement);
   }

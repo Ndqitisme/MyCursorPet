@@ -1,6 +1,6 @@
 /**
  * Deterministic 17-State Machine for MyCursorPet
- * 100% parity with packages/core-spec/state-machine.spec.json (35/35 Golden Test Vectors).
+ * 100% parity with packages/core-spec/state-machine.spec.json (39/39 Golden Test Vectors).
  */
 
 import {
@@ -53,6 +53,9 @@ export class CursorStateMachine {
   private hasPointer = false;
   private pointerX = 0;
   private pointerY = 0;
+  /** Trails the pointer on a short leash, so hand jitter does not flip the facing direction. */
+  private anchorX = 0;
+  private anchorY = 0;
 
   private shakeSamples: ShakeSample[] = [];
   private purrCooldownUntilMs = 0;
@@ -100,6 +103,8 @@ export class CursorStateMachine {
     this.hasPointer = false;
     this.pointerX = 0;
     this.pointerY = 0;
+    this.anchorX = 0;
+    this.anchorY = 0;
     this.shakeSamples = [];
     this.purrCooldownUntilMs = 0;
     this.rollAngleDeg = 0;
@@ -188,6 +193,16 @@ export class CursorStateMachine {
     }
   }
 
+  /** Faces along (dx, dy), but on a step shorter than the leash keeps the current view until the angle is clearly past the sector edge. */
+  private turnTo(dx: number, dy: number, dist: number): void {
+    const center = ANGLE_SECTORS_CLOCKWISE_FROM_EAST.indexOf(this.direction) * 45;
+    const off = Math.abs(((((Math.atan2(dy, dx) * 180) / Math.PI - center + 540) % 360) + 360) % 360 - 180);
+    const mv = STATE_MACHINE_CONSTANTS.movement;
+    if (dist >= mv.directionLeashPx || off > 22.5 + mv.directionHysteresisDeg) {
+      this.setDirection(CursorStateMachine.resolveDirection(dx, dy));
+    }
+  }
+
   private returnToRestingState(): void {
     const def = STATE_DEFS[this.state];
     if (def.nextState && this.stateDurationMs !== null && this.stateElapsedMs >= this.stateDurationMs) {
@@ -204,9 +219,10 @@ export class CursorStateMachine {
     }
   }
 
-  private evaluateShake(): { reversals: number; totalDistancePx: number } {
+  private evaluateShake(windowMs: number): { reversals: number; totalDistancePx: number } {
     const cfg = STATE_MACHINE_CONSTANTS.shake;
-    const cutoff = this.nowMs - cfg.windowMs;
+    const cutoff = this.nowMs - cfg.hardWindowMs;
+    const from = this.nowMs - windowMs;
     if (this.shakeSamples.length > 0 && this.shakeSamples[0].timeMs < cutoff) {
       this.shakeSamples = this.shakeSamples.filter((s) => s.timeMs >= cutoff);
     }
@@ -221,6 +237,7 @@ export class CursorStateMachine {
 
     for (let i = 0; i < this.shakeSamples.length; i++) {
       const s = this.shakeSamples[i];
+      if (s.timeMs < from) continue;
       totalDistancePx += s.dist;
 
       accX += s.dx;
@@ -244,6 +261,12 @@ export class CursorStateMachine {
       reversals: Math.max(reversalsX, reversalsY),
       totalDistancePx,
     };
+  }
+
+  /** The pointer moved without the pet reacting to it: later motion is measured from here. */
+  syncPointer(x: number, y: number): void {
+    this.pointerX = this.anchorX = x;
+    this.pointerY = this.anchorY = y;
   }
 
   step(event: StateMachineEvent): StateSnapshot {
@@ -287,8 +310,9 @@ export class CursorStateMachine {
 
     if (event.type === "force_state") {
       if (event.direction) this.setDirection(event.direction);
-      this.dragging = event.state === "drag_toy";
       const rawDur = event.durationMs;
+      // A timed drag ends by itself; only an open-ended one waits for drag_end.
+      this.dragging = event.state === "drag_toy" && !(rawDur != null && rawDur > 0);
       let durationOverride: number | null | undefined;
       if (rawDur === undefined || rawDur === null) {
         durationOverride = undefined; // defaultDurationMs (parity with C#/Swift)
@@ -429,6 +453,8 @@ export class CursorStateMachine {
           this.hasPointer = true;
           this.pointerX = event.x;
           this.pointerY = event.y;
+          this.anchorX = event.x;
+          this.anchorY = event.y;
         } else {
           dx = event.x - this.pointerX;
           dy = event.y - this.pointerY;
@@ -438,17 +464,26 @@ export class CursorStateMachine {
           speedPxPerSec = dtMs > 0 ? (dist / dtMs) * 1000 : 0;
         }
 
-        if (dist >= mv.directionMinDeltaPx) {
-          this.setDirection(CursorStateMachine.resolveDirection(dx, dy));
+        const leashX = event.x - this.anchorX;
+        const leashY = event.y - this.anchorY;
+        const leash = Math.hypot(leashX, leashY);
+        const taut = leash > mv.directionLeashPx;
+        if ((dist >= mv.directionMinDeltaPx || taut) && leash >= mv.directionMinDeltaPx) {
+          this.turnTo(leashX, leashY, dist);
+        }
+        if (taut) {
+          this.anchorX = event.x - (leashX / leash) * mv.directionLeashPx;
+          this.anchorY = event.y - (leashY / leash) * mv.directionLeashPx;
         }
 
         if (dist > 0 && this.state !== "spin_fall") {
           this.shakeSamples.push({ timeMs: this.nowMs, dx, dy, dist });
-          const { reversals, totalDistancePx } = this.evaluateShake();
-          if (reversals >= sh.hardMinReversals && totalDistancePx >= sh.hardMinDistancePx) {
+          const hard = this.evaluateShake(sh.hardWindowMs);
+          if (hard.reversals >= sh.hardMinReversals && hard.totalDistancePx >= sh.hardMinDistancePx) {
             this.enterState("spin_fall", { emitSound: true });
             return this.getSnapshot();
           }
+          const { reversals, totalDistancePx } = this.evaluateShake(sh.windowMs);
           if (
             reversals >= sh.gentleMinReversals &&
             totalDistancePx >= sh.gentleMinDistancePx &&
@@ -505,7 +540,7 @@ export class CursorStateMachine {
     if (isStationary && !transitionedByExpiry) {
       if (this.state === "walk" || this.state === "run") {
         this.noMoveMs += dtMs;
-        if (this.noMoveMs >= mv.locomotionStopGraceMs) {
+        if (this.stateDurationMs === null && this.noMoveMs >= mv.locomotionStopGraceMs) {
           this.returnToRestingState();
         }
       } else if (isPassiveState(this.state)) {

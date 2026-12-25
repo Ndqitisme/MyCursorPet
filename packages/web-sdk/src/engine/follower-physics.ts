@@ -13,9 +13,9 @@ import {
 import { CursorStateMachine } from "./state-machine.js";
 
 export interface FollowerPhysicsOptions {
-  /** Spring stiffness (higher = tighter tracking). Default 180 */
+  /** Spring stiffness (higher = tighter tracking). Default 420 */
   stiffness?: number;
-  /** Spring damping (near critical damping = 2*sqrt(stiffness)). Default 26 */
+  /** Spring damping (near critical damping = 2*sqrt(stiffness)). Default 40 */
   damping?: number;
   /** Offset in logical px from cursor tip when in companion mode */
   companionOffsetPx?: Point2D;
@@ -48,8 +48,8 @@ export class FollowerPhysics {
   private maxSpeedPxPerSec: number;
 
   constructor(opts: FollowerPhysicsOptions = {}) {
-    this.stiffness = opts.stiffness ?? 200;
-    this.damping = opts.damping ?? 27;
+    this.stiffness = opts.stiffness ?? 420;
+    this.damping = opts.damping ?? 40;
     this.companionOffsetPx = opts.companionOffsetPx
       ? { x: opts.companionOffsetPx.x, y: opts.companionOffsetPx.y }
       : { x: 28, y: 24 };
@@ -76,6 +76,13 @@ export class FollowerPhysics {
     this.vy = 0;
     this.speedPxPerSec = 0;
     this.initialized = true;
+  }
+
+  /** Put the pet somewhere at rest, keeping its target (used while a pounce drives it). */
+  placeAt(x: number, y: number): void {
+    this.x = x;
+    this.y = y;
+    this.vx = this.vy = this.speedPxPerSec = 0;
   }
 
   setTarget(pointerX: number, pointerY: number): void {

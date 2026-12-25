@@ -6,12 +6,16 @@
  */
 
 import { SoundEngine } from "../audio/sound-engine.js";
+import { ActDirector, type ActOutput } from "../engine/act-director.js";
 import { AtlasRenderer } from "../engine/atlas-renderer.js";
 import { FollowerPhysics } from "../engine/follower-physics.js";
 import { Rig25DRenderer } from "../engine/rig-renderer.js";
 import { CursorStateMachine } from "../engine/state-machine.js";
 import { createFallbackSkin, loadSkinFromUrl, loadSkinFromZip } from "../loader/skin-loader.js";
+import { CANONICAL_DIRECTION_MAP } from "../types.js";
 import type {
+  ActClip,
+  ActId,
   CursorMode,
   CursorPetController,
   CursorPetOptions,
@@ -20,6 +24,7 @@ import type {
   PetSnapshot,
   Point2D,
   PropRenderState,
+  Direction8,
   SkinState,
   StateMachineEvent,
   StateSnapshot,
@@ -28,6 +33,24 @@ import type {
 
 const REPLACE_STYLE_ID = "mycursorpet-replace-cursor-style";
 const REPLACE_HTML_CLASS = "mycursorpet-replace-active";
+/** Pointer motion is reported once it spans SAMPLE_MIN_MS and SAMPLE_MIN_PX, or SAMPLE_MAX_MS at the latest. */
+const SAMPLE_MIN_MS = 32;
+const SAMPLE_MAX_MS = 100;
+const SAMPLE_MIN_PX = 4;
+
+/** After a short rest the idle pet turns, one view at a time, until its face is visible. */
+function turnTowardViewer(direction: Direction8, idleMs: number): Direction8 {
+  const steps = Math.floor((idleMs - 350) / 90) + 1;
+  const ring: Direction8[] = ["S", "SW", "W", "NW", "N", "NE", "E", "SE"];
+  const i = ring.indexOf(direction);
+  const away = i > 4 ? 8 - i : i;
+  if (steps <= 0 || away <= 1) return direction;
+  const now = Math.max(1, away - steps);
+  return ring[i > 4 ? 8 - now : now];
+}
+
+/** Pet speed at which each gait plays at its authored fps. */
+const GAIT_REF_PX_PER_SEC: Partial<Record<SkinState, number>> = { walk: 220, drag_toy: 220, run: 900 };
 const FIXED_STEP_MS = 1000 / 60;
 
 const REPLACE_CURSOR_CSS = `
@@ -44,6 +67,11 @@ html.${REPLACE_HTML_CLASS} textarea,
 html.${REPLACE_HTML_CLASS} [role="button"] {
   cursor: none !important;
 }
+${[":fullscreen", ":modal", ":popover-open"]
+  // The top layer covers the pet, so the real pointer has to come back there. One rule per
+  // selector: a browser that does not know one of them drops only that rule.
+  .map((s) => `html.${REPLACE_HTML_CLASS} body ${s}, html.${REPLACE_HTML_CLASS} body ${s} * { cursor: revert !important; }`)
+  .join("\n")}
 `;
 
 const HOST_SHADOW_CSS = `
@@ -127,6 +155,31 @@ class CursorPetRuntime implements CursorPetController {
 
   private sm = new CursorStateMachine();
   private physics: FollowerPhysics;
+  /** Step clock for walk/run/drag_toy: runs faster or slower with the pet's real speed. */
+  private gaitMs = 0;
+  /** Pointer motion not yet reported to the state machine, and the time it covers. */
+  private sampledX = 0;
+  private sampledY = 0;
+  private sampleMs = 0;
+  private heldPointerX = 0;
+  private heldPointerY = 0;
+  /** Continuous roll: the state machine restarts its clock and jumps its angle on every wheel event. */
+  private rollMs = 0;
+  private rollVisualDeg = 0;
+  private rollTargetDeg = 0;
+  private rollLastDeg = 0;
+  /** Left button held and moving: pushes the toy, as on the desktop apps. */
+  private heldMs = -1;
+  private heldDistPx = 0;
+  private toyDragActive = false;
+  /** Fades while the user types; -1 = pointer moved since the last key. */
+  private typedAtMs = -1;
+  private opacity = 1;
+  /** False until the requested skin is in, so no stand-in animal flashes first. */
+  private skinReady = true;
+  private replaceSheet: CSSStyleSheet | null = null;
+  private acts = new ActDirector();
+  private act: ActOutput = { act: null, actMs: 0, started: false, speed: 0, hold: false, leap: null };
   private rigRenderer = new Rig25DRenderer();
   private atlasRenderer = new AtlasRenderer();
   private soundEngine: SoundEngine;
@@ -225,9 +278,32 @@ class CursorPetRuntime implements CursorPetController {
       this.syncActiveLoop();
     }
 
+    this.applyCompanionOffset();
     if (options.skin) {
+      this.skinReady = false;
+      this.syncReplaceCursorStyle();
       void this.setSkin(options.skin);
     }
+  }
+
+  /** The manifest offset is authored for a 64px pet and grows with it; an explicit option is used as given. */
+  private applyCompanionOffset(): void {
+    const o = this.skin.manifest.companionOffsetPx ?? { x: 28, y: 24 };
+    const k = this.scale / 64;
+    this.physics.setCompanionOffset(this.companionOffsetOverride ?? { x: o.x * k, y: o.y * k });
+    this.physics.setTarget(this.pointerX, this.pointerY);
+  }
+
+  private markSkinReady(): void {
+    this.skinReady = true;
+    this.syncReplaceCursorStyle();
+  }
+
+  private endToyDrag(): void {
+    this.heldMs = -1;
+    if (!this.toyDragActive) return;
+    this.toyDragActive = false;
+    this.handleTransitionSideEffects(this.sm.step({ type: "drag_end", dtMs: 0 }));
   }
 
   private clampScale(px: number): number {
@@ -264,6 +340,10 @@ class CursorPetRuntime implements CursorPetController {
 
     const canvas = document.createElement("canvas");
     canvas.setAttribute("aria-hidden", "true");
+    // Set through CSSOM as well: a strict page CSP blocks the <style> element above.
+    for (const [k, v] of [["position", "absolute"], ["inset", "0"], ["width", "100%"], ["height", "100%"], ["pointer-events", "none"]]) {
+      canvas.style?.setProperty(k, v, "important");
+    }
 
     this.shadow.appendChild(styleEl);
     this.shadow.appendChild(canvas);
@@ -333,29 +413,21 @@ class CursorPetRuntime implements CursorPetController {
     window.addEventListener("resize", onResize, { passive: true });
     this.cleanups.push(() => window.removeEventListener("resize", onResize));
 
-    // 5. Pointer tracking (shares single monotonic smClockMs with RAF — zero dtMs double-counting!)
+    // 5. Pointer tracking (only records the position; advanceStateMachine() samples it)
     const onPointerMove = (e: PointerEvent | MouseEvent) => {
       if (!this.isRunning()) return;
       if ("pointerType" in e && e.pointerType === "touch" && !this.allowTouch) return;
-      const now = performance.now();
-      let dtMs = 0;
-      if (!this.smClockReady) {
-        this.smClockMs = now;
-        this.smClockReady = true;
-      } else {
-        dtMs = Math.max(0, Math.min(100, now - this.smClockMs));
-        this.smClockMs = now;
-      }
+      if (this.heldMs >= 0) this.heldDistPx += Math.hypot(e.clientX - this.pointerX, e.clientY - this.pointerY);
+      this.typedAtMs = -1;
       this.pointerX = e.clientX;
       this.pointerY = e.clientY;
       if (!this.hasSeenPointer) {
         this.hasSeenPointer = true;
+        this.sampledX = e.clientX;
+        this.sampledY = e.clientY;
         this.physics.snapTo(e.clientX, e.clientY);
-      } else {
-        this.physics.setTarget(e.clientX, e.clientY);
+        this.handleTransitionSideEffects(this.sm.step({ type: "pointer_move", x: e.clientX, y: e.clientY, dtMs: 0 }));
       }
-      const snap = this.sm.step({ type: "pointer_move", x: e.clientX, y: e.clientY, dtMs });
-      this.handleTransitionSideEffects(snap);
     };
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     this.cleanups.push(() => window.removeEventListener("pointermove", onPointerMove));
@@ -366,11 +438,22 @@ class CursorPetRuntime implements CursorPetController {
       if ("pointerType" in e && e.pointerType === "touch" && !this.allowTouch) return;
       this.soundEngine.unlock();
       const button = e.button === 2 ? "right" : e.button === 1 ? "middle" : "left";
+      if (button === "left") {
+        this.heldMs = 0;
+        this.heldDistPx = 0;
+      }
       const snap = this.sm.step({ type: "mouse_down", button, dtMs: 0 });
       this.handleTransitionSideEffects(snap);
     };
-    window.addEventListener("pointerdown", onPointerDown, { passive: true });
-    this.cleanups.push(() => window.removeEventListener("pointerdown", onPointerDown));
+    const onRelease = () => this.endToyDrag();
+    // Capture phase, so a page that stops propagation cannot hide the press or the release.
+    const press = { passive: true, capture: true };
+    window.addEventListener("pointerdown", onPointerDown, press);
+    for (const type of ["pointerup", "pointercancel", "blur"]) window.addEventListener(type, onRelease, press);
+    this.cleanups.push(() => {
+      window.removeEventListener("pointerdown", onPointerDown, press);
+      for (const type of ["pointerup", "pointercancel", "blur"]) window.removeEventListener(type, onRelease, press);
+    });
 
     // 7. Wheel -> roll (dtMs: 0 — never double-counts clock; rollSpeed uses minDtMsForSpeed=16)
     const onWheel = (e: WheelEvent) => {
@@ -385,6 +468,13 @@ class CursorPetRuntime implements CursorPetController {
     };
     window.addEventListener("wheel", onWheel, { passive: true });
     this.cleanups.push(() => window.removeEventListener("wheel", onWheel));
+
+    // Typing fades the pet. Only the fact that a key went down is used, never which key.
+    const onTyping = () => {
+      this.typedAtMs = this.elapsedClockMs;
+    };
+    window.addEventListener("keydown", onTyping, { passive: true, capture: true });
+    this.cleanups.push(() => window.removeEventListener("keydown", onTyping, { capture: true }));
 
     // 8. Global emergency hotkey Ctrl+Alt+Shift+P
     if (this.hotkeyEnabled) {
@@ -404,12 +494,14 @@ class CursorPetRuntime implements CursorPetController {
     }
 
     // 9. Restore native cursor unconditionally on page exit
+    // (not beforeunload: the user can cancel that one and stay on the page)
     const restoreCursor = () => this.removeReplaceCursorStyle();
-    window.addEventListener("beforeunload", restoreCursor);
+    const rehideCursor = () => this.syncReplaceCursorStyle();
     window.addEventListener("pagehide", restoreCursor);
+    window.addEventListener("pageshow", rehideCursor);
     this.cleanups.push(() => {
-      window.removeEventListener("beforeunload", restoreCursor);
       window.removeEventListener("pagehide", restoreCursor);
+      window.removeEventListener("pageshow", rehideCursor);
     });
   }
 
@@ -428,6 +520,7 @@ class CursorPetRuntime implements CursorPetController {
     const shouldHideCursor =
       this.mode === "replace" &&
       this.enabled &&
+      this.skinReady &&
       !this.destroyed &&
       !this.reducedMotionActive &&
       !this.touchHidden;
@@ -439,6 +532,12 @@ class CursorPetRuntime implements CursorPetController {
         s.id = REPLACE_STYLE_ID;
         s.textContent = REPLACE_CURSOR_CSS;
         (document.head ?? document.documentElement).appendChild(s);
+        if (s.sheet === null && typeof CSSStyleSheet === "function" && document.adoptedStyleSheets) {
+          // A strict page CSP blocked the element; a constructed sheet is not subject to it.
+          this.replaceSheet = new CSSStyleSheet();
+          this.replaceSheet.replaceSync(REPLACE_CURSOR_CSS);
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, this.replaceSheet];
+        }
       }
     } else {
       this.removeReplaceCursorStyle();
@@ -451,6 +550,10 @@ class CursorPetRuntime implements CursorPetController {
     const existing = document.getElementById(REPLACE_STYLE_ID);
     if (existing && existing.parentNode) {
       existing.parentNode.removeChild(existing);
+    }
+    if (this.replaceSheet) {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== this.replaceSheet);
+      this.replaceSheet = null;
     }
   }
 
@@ -481,8 +584,9 @@ class CursorPetRuntime implements CursorPetController {
             this.rafId = null;
             return;
           }
-          this.onAnimationFrame(frameNow);
+          // Requested first: an error in one frame must not stop the loop for good.
           this.rafId = requestAnimationFrame(loop);
+          this.onAnimationFrame(frameNow);
         };
         this.rafId = requestAnimationFrame(loop);
       }
@@ -506,6 +610,11 @@ class CursorPetRuntime implements CursorPetController {
     this.lastFrameMs = now;
     this.elapsedClockMs += frameDt;
 
+    // A page that replaces <body> (Turbo and similar) drops the host: put it back.
+    if (this.ownsHost && this.hostEl && this.hostEl.isConnected === false && document.body) {
+      document.body.appendChild(this.hostEl);
+    }
+
     // Smooth FPS counter
     this.fpsAccumMs += frameDt;
     this.fpsFrames++;
@@ -513,6 +622,15 @@ class CursorPetRuntime implements CursorPetController {
       this.fps = Math.round((this.fpsFrames * 1000) / this.fpsAccumMs);
       this.fpsAccumMs = 0;
       this.fpsFrames = 0;
+    }
+
+    const wasHeld = this.act.hold;
+    this.act = this.updateActs(frameDt);
+    if (this.act.hold) {
+      // The pointer is reaching over to the pet: it stays, and the machine sees no motion.
+      this.sampledX = this.pointerX;
+      this.sampledY = this.pointerY;
+      this.sm.syncPointer(this.pointerX, this.pointerY);
     }
 
     // Advance state machine ONLY by remaining time not yet consumed by pointermove (single 1x clock!)
@@ -523,7 +641,24 @@ class CursorPetRuntime implements CursorPetController {
       let smRemain = Math.max(0, Math.min(100, now - this.smClockMs));
       this.smClockMs = now;
       let tickSteps = 0;
-      while (smRemain > 0.001 && tickSteps < 6) {
+      this.sampleMs += smRemain;
+      const moved = Math.hypot(this.pointerX - this.sampledX, this.pointerY - this.sampledY);
+      if (this.hasSeenPointer && moved > 0) {
+        // One event per frame gives false speed spikes on fast displays and hides slow motion,
+        // so motion is reported over a span long enough to measure.
+        smRemain = 0;
+        if (this.sampleMs >= SAMPLE_MAX_MS || (this.sampleMs >= SAMPLE_MIN_MS && moved >= SAMPLE_MIN_PX)) {
+          const snap = this.sm.step({ type: "pointer_move", x: this.pointerX, y: this.pointerY, dtMs: this.sampleMs });
+          this.sampledX = this.pointerX;
+          this.sampledY = this.pointerY;
+          this.sampleMs = 0;
+          this.handleTransitionSideEffects(snap);
+        }
+      } else {
+        smRemain = this.sampleMs;
+        this.sampleMs = 0;
+      }
+      while (smRemain > 0.001 && tickSteps < 13) {
         const stepMs = Math.min(smRemain, FIXED_STEP_MS);
         const snap = this.sm.step({ type: "tick", dtMs: stepMs });
         this.handleTransitionSideEffects(snap);
@@ -532,11 +667,44 @@ class CursorPetRuntime implements CursorPetController {
       }
     }
 
+    if (this.heldMs >= 0 && !this.toyDragActive) {
+      this.heldMs += frameDt;
+      if (this.heldMs >= 280 && this.heldDistPx >= 40) {
+        this.toyDragActive = true;
+        this.handleTransitionSideEffects(
+          this.sm.step({ type: "drag_start", propId: this.skin.manifest.prop?.id, dtMs: 0 })
+        );
+      }
+    }
+
+    const typing = this.mode !== "replace" && this.typedAtMs >= 0 && this.elapsedClockMs - this.typedAtMs < 1500;
+    const opacity = this.opacity + ((typing ? 0.2 : 1) - this.opacity) * (1 - Math.exp(-frameDt / 90));
+    if (Math.abs(opacity - this.opacity) > 0.002) {
+      this.opacity = opacity;
+      this.canvas?.style?.setProperty("opacity", opacity > 0.99 ? "1" : opacity.toFixed(3), "important");
+    }
+
     // Integrate visual follower physics & secondary ear/tail springs at fixed 60Hz substeps
     this.physicsAccumulatorMs += frameDt;
     let substeps = 0;
     const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
     const vh = typeof window !== "undefined" ? window.innerHeight : 720;
+
+    const smState = this.sm.getSnapshot().state;
+    const gapX = this.pointerX - this.heldPointerX;
+    const gapY = this.pointerY - this.heldPointerY;
+    // A dizzy pet stays where it fell unless the pointer has gone far away.
+    if (!this.act.hold && (this.mode === "replace" || smState !== "spin_fall" || Math.hypot(gapX, gapY) > this.scale * 4)) {
+      this.heldPointerX = this.pointerX;
+      this.heldPointerY = this.pointerY;
+      this.physics.setTarget(this.pointerX, this.pointerY);
+      if (wasHeld) this.stepAfterHold();
+    }
+
+    if (this.act.leap) {
+      this.physics.placeAt(this.act.leap.x, this.act.leap.y);
+      this.physicsAccumulatorMs = 0;
+    }
 
     while (this.physicsAccumulatorMs >= FIXED_STEP_MS && substeps < 4) {
       const phys = this.physics.step(FIXED_STEP_MS, {
@@ -548,8 +716,81 @@ class CursorPetRuntime implements CursorPetController {
       this.physicsAccumulatorMs -= FIXED_STEP_MS;
       substeps++;
     }
+    // Time lost to a slow stretch is dropped, not replayed at high speed afterwards.
+    this.physicsAccumulatorMs = Math.min(this.physicsAccumulatorMs, FIXED_STEP_MS);
+
+    const gaitRef = GAIT_REF_PX_PER_SEC[this.sm.getSnapshot().state];
+    if (gaitRef) {
+      const rate = this.physics.getState().speedPxPerSec / gaitRef;
+      this.gaitMs += frameDt * Math.max(0.6, Math.min(1.7, rate));
+    } else {
+      this.gaitMs = 0;
+    }
+
+    const snapNow = this.sm.getSnapshot();
+    if (snapNow.state === "roll") {
+      this.rollMs += frameDt;
+      // The machine's angle wraps at 360: unwrap it along the wheel's own direction.
+      const turned = (((snapNow.rollAngleDeg - this.rollLastDeg) % 360) + 360) % 360;
+      this.rollTargetDeg += snapNow.rollDirection < 0 && turned > 0 ? turned - 360 : turned;
+      this.rollLastDeg = snapNow.rollAngleDeg;
+      this.rollVisualDeg += (this.rollTargetDeg - this.rollVisualDeg) * (1 - Math.exp(-frameDt / 70));
+    } else {
+      this.rollMs = 0;
+      this.rollVisualDeg = this.rollTargetDeg = this.rollLastDeg = snapNow.rollAngleDeg;
+    }
+
+    // Waking up and stretching give way as soon as the pointer leaves the pet behind.
+    if (snapNow.state === "wake_up" || snapNow.state === "stretch") {
+      const p = this.physics.getState();
+      if (Math.hypot(p.targetX - p.x, p.targetY - p.y) > this.scale) {
+        this.handleTransitionSideEffects(this.sm.step({ type: "force_state", state: "idle", dtMs: 0 }));
+      }
+    }
 
     this.renderFrame();
+  }
+
+  /** Length of each extra movement the current skin really has. */
+  private actDurations(): Partial<Record<ActId, number>> {
+    const out: Partial<Record<ActId, number>> = {};
+    for (const [id, clip] of Object.entries(this.skin.manifest.acts?.clips ?? {}) as [ActId, ActClip][]) {
+      if (this.skin.acts?.frames[id]?.S?.length && clip.fps > 0) out[id] = (clip.frameCount / clip.fps) * 1000;
+    }
+    return out;
+  }
+
+  private updateActs(dtMs: number): ActOutput {
+    const p = this.physics.getState();
+    const s = this.sm.getSnapshot();
+    const out = this.acts.update(
+      {
+        dtMs, state: s.state, stateElapsedMs: s.stateElapsedMs, companion: this.mode === "companion", size: this.scale,
+        pointerX: this.pointerX, pointerY: this.pointerY, petX: p.x, petY: p.y, petVx: p.vx, petVy: p.vy, targetX: p.targetX, targetY: p.targetY,
+      },
+      this.actDurations()
+    );
+    if (out.started) {
+      const cue = this.skin.manifest.acts?.clips[out.act!]?.sound;
+      if (cue) this.soundEngine.play(cue);
+    }
+    if (out.act !== this.act.act) this.emitSnapshot(false);
+    return out;
+  }
+
+  /** Let go after a hold with the pointer barely moving: the pet walks over instead of sliding. */
+  private stepAfterHold(): void {
+    const p = this.physics.getState();
+    const dx = p.targetX - p.x;
+    const dy = p.targetY - p.y;
+    const gap = Math.hypot(dx, dy) / this.scale;
+    const { state } = this.sm.getSnapshot();
+    if (gap < 0.25 || this.act.speed > 60 || (state !== "idle" && state !== "sit" && state !== "lie_down")) return;
+    this.handleTransitionSideEffects(
+      this.sm.step({
+        type: "force_state", state: gap > 3 ? "run" : "walk", direction: CursorStateMachine.resolveDirection(dx, dy), durationMs: 260, dtMs: 0,
+      })
+    );
   }
 
   private handleTransitionSideEffects(snap: StateSnapshot, customSpeech?: string): void {
@@ -593,11 +834,32 @@ class CursorPetRuntime implements CursorPetController {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     ctx.clearRect(0, 0, vw, vh);
+    if (!this.skinReady) return;
 
     const smSnap = this.sm.getSnapshot();
     const phys = this.physics.getState();
+    if (smSnap.state === "idle") {
+      smSnap.direction = turnTowardViewer(smSnap.direction, smSnap.stateElapsedMs);
+      smSnap.flipX = CANONICAL_DIRECTION_MAP[smSnap.direction].flipX;
+    } else if (smSnap.state === "roll") {
+      smSnap.rollAngleDeg = this.rollVisualDeg;
+      smSnap.stateElapsedMs = this.rollMs;
+    }
 
     const manifest = this.skin.manifest;
+    const { act, actMs, leap } = this.act;
+    const clip = act ? manifest.acts?.clips[act] : undefined;
+    if (clip) {
+      smSnap.effect = clip.effect ?? "none";
+      smSnap.stateElapsedMs = actMs;
+      if (leap && Math.hypot(leap.dx, leap.dy) > 4) smSnap.direction = CursorStateMachine.resolveDirection(leap.dx, leap.dy);
+      smSnap.flipX = CANONICAL_DIRECTION_MAP[smSnap.direction].flipX;
+    }
+    const animSpec = clip ?? manifest?.animations?.[smSnap.state];
+    if (animSpec && animSpec.directional === false) {
+      smSnap.direction = "S";
+      smSnap.flipX = false;
+    }
 
     // Render external/dragged prop if set
     if (this.propState && this.propState.visible !== false) {
@@ -614,32 +876,38 @@ class CursorPetRuntime implements CursorPetController {
 
     const anchorY = manifest?.hotspotAnchor?.y ?? 0.88;
     const groundX = phys.x;
-    const groundY = phys.y + this.scale * (anchorY - 0.5);
+    // In replace mode the hotspot is the ground anchor itself; beside the arrow, the follow point is the pet's middle.
+    const groundY = phys.y + (this.mode === "replace" ? 0 : this.scale * (anchorY - 0.5));
 
-    // 1. Soft ground shadow
-    const shadowSquash = smSnap.state === "sleep" || smSnap.state === "lie_down" ? 1.18 : 1;
-    this.atlasRenderer.renderShadow(
-      ctx,
-      groundX,
-      groundY,
-      this.scale,
-      manifest?.outlineTheme?.shadowRgba ?? "rgba(15, 23, 42, 0.16)",
-      shadowSquash
-    );
+    const preferSheet =
+      (clip !== undefined || manifest?.animations?.[smSnap.state]?.mode === "sheet") &&
+      this.skin.atlasImage &&
+      this.atlasRenderer.resolveFrame(smSnap.state, smSnap.direction, 0, act) !== null;
+
+    // 1. Soft ground shadow (atlas sprites already carry their own, except in the air)
+    if (!preferSheet || leap) {
+      this.atlasRenderer.renderShadow(
+        ctx,
+        groundX,
+        groundY,
+        this.scale,
+        manifest?.outlineTheme?.shadowRgba ?? "rgba(15, 23, 42, 0.16)",
+        smSnap.state === "sleep" || smSnap.state === "lie_down" ? 1.18 : 1
+      );
+    }
 
     // 2. Hybrid Sprite Sheet / 2.5D Rig Render
-    const animSpec = manifest?.animations?.[smSnap.state];
-    const preferSheet = animSpec?.mode === "sheet" && this.skin.atlasImage && this.skin.atlas;
     let drewSheet = false;
 
     if (preferSheet) {
       drewSheet = this.atlasRenderer.render(ctx, {
         x: groundX,
-        y: groundY,
+        y: groundY - (leap?.lift ?? 0),
         size: this.scale,
         state: smSnap.state,
+        act,
         direction: smSnap.direction,
-        timeMs: smSnap.stateElapsedMs,
+        timeMs: !clip && GAIT_REF_PX_PER_SEC[smSnap.state] ? this.gaitMs : smSnap.stateElapsedMs,
         rollAngleDeg: smSnap.rollAngleDeg,
         flipX: smSnap.flipX,
       });
@@ -682,7 +950,8 @@ class CursorPetRuntime implements CursorPetController {
       groundY,
       this.scale,
       this.elapsedClockMs,
-      smSnap.stateElapsedMs
+      smSnap.stateElapsedMs,
+      smSnap.flipX
     );
 
     // 4. Comic speech bubble
@@ -765,6 +1034,8 @@ class CursorPetRuntime implements CursorPetController {
       const prevOwned = this.ownsCurrentSkin;
       this.skin = loaded;
       this.ownsCurrentSkin = nextOwnsSkin;
+      this.applyCompanionOffset();
+      this.markSkinReady();
       this.speechText = null;
       this.speechUntilMs = 0;
       if (prevOwned && prevSkin && prevSkin !== loaded) {
@@ -774,17 +1045,19 @@ class CursorPetRuntime implements CursorPetController {
       this.rigRenderer.setSkin(loaded);
       this.atlasRenderer.setSkin(loaded);
       this.soundEngine.setSkin(loaded);
-      if (!this.companionOffsetOverride && loaded.manifest?.companionOffsetPx) {
-        this.physics.setCompanionOffset(loaded.manifest.companionOffsetPx);
-      }
 
       this.onSkinLoaded?.(loaded);
       this.emitSnapshot(true);
     } catch (err) {
+      if (token === this.skinLoadToken && !this.destroyed) this.markSkinReady();
       const error = err instanceof Error ? err : new Error(String(err));
       this.onError?.(error);
       throw error;
     }
+  }
+
+  playAct(id: ActId): void {
+    this.acts.play(id);
   }
 
   setMode(mode: CursorMode): void {
@@ -796,6 +1069,7 @@ class CursorPetRuntime implements CursorPetController {
 
   setScale(px: number): void {
     this.scale = this.clampScale(px);
+    this.applyCompanionOffset();
     this.emitSnapshot(true);
   }
 
@@ -835,6 +1109,7 @@ class CursorPetRuntime implements CursorPetController {
   }
 
   triggerState(state: SkinState, opts: TriggerStateOptions = {}): void {
+    if (this.destroyed) return;
     this.soundEngine.unlock();
     let snap: StateSnapshot;
     if (opts.respectPriority) {
@@ -907,6 +1182,7 @@ class CursorPetRuntime implements CursorPetController {
       skinId: this.skin.id,
       speechText: this.speechText,
       fps: this.fps,
+      act: this.act.act,
     };
   }
 

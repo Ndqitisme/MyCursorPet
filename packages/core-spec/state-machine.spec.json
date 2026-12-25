@@ -34,6 +34,8 @@
     },
     "movement": {
       "directionMinDeltaPx": 2.0,
+      "directionLeashPx": 10.0,
+      "directionHysteresisDeg": 6.0,
       "movementActiveThresholdPx": 2.0,
       "wakeMovementThresholdPx": 4.0,
       "walkSpeedPxPerSec": 40.0,
@@ -43,6 +45,7 @@
     },
     "shake": {
       "windowMs": 600,
+      "hardWindowMs": 900,
       "minSegmentPx": 18.0,
       "axisMode": "max_x_or_y_reversals",
       "gentleMinReversals": 3,
@@ -50,7 +53,7 @@
       "hardMinReversals": 5,
       "hardMinDistancePx": 420.0,
       "purrCooldownMs": 800,
-      "algorithm": "Append {timeMs: nowMs, dx, dy, dist} on every non-spin_fall pointer_move with dist>0; prune samples with timeMs < nowMs - windowMs. Sum totalDistancePx across window. Independently along X and Y: accumulate acc += d; whenever abs(acc) >= minSegmentPx, set dir = acc > 0 ? +1 : -1, increment reversals if lastDir != 0 && dir != lastDir, set lastDir = dir, reset acc = 0. reversals = max(reversalsX, reversalsY). Evaluate hard shake first, then gentle shake."
+      "algorithm": "Append {timeMs: nowMs, dx, dy, dist} on every non-spin_fall pointer_move with dist>0; prune samples with timeMs < nowMs - hardWindowMs. Sum totalDistancePx across window. Independently along X and Y: accumulate acc += d; whenever abs(acc) >= minSegmentPx, set dir = acc > 0 ? +1 : -1, increment reversals if lastDir != 0 && dir != lastDir, set lastDir = dir, reset acc = 0. reversals = max(reversalsX, reversalsY). Evaluate hard shake first over the last hardWindowMs, then gentle shake over the last windowMs; samples are kept for hardWindowMs."
     },
     "roll": {
       "holdMs": 450,
@@ -300,11 +303,20 @@
   "stepAlgorithm": [
     "1. Clear per-step edge sound=null. If event.type=='reset', reset all fields to initial defaults and return snapshot.",
     "2. Advance nowMs += dtMs. If loadingActive and loadingRemainingMs != null, subtract dtMs; if <= 0 set loadingActive=false, loadingRemainingMs=null, and if state=='loading' apply returnToIdleRules.",
-    "3. Handle control events: set_reduced_motion updates reducedMotion (if true, clears flags and enters idle silently); force_state sets optional direction, syncs dragging/loadingActive, syncs stillMs for passive states, resolves durationMs (null/omitted => defaultDurationMs, >0 => fixed ms, <0 => indefinite null), and enters target state with emitSound=true.",
+    "3. Handle control events: set_reduced_motion updates reducedMotion (if true, clears flags and enters idle silently); force_state sets optional direction, syncs loadingActive and dragging (a drag_toy with durationMs > 0 ends by itself and does not set dragging), syncs stillMs for passive states, resolves durationMs (null/omitted => defaultDurationMs, >0 => fixed ms, <0 => indefinite null), and enters target state with emitSound=true.",
     "4. If reducedMotion is true, ignore automatic events and return snapshot.",
     "5. Advance active timed state: stateElapsedMs += dtMs. If stateDurationMs != null and stateElapsedMs >= stateDurationMs, apply returnToIdleRules.",
-    "6. Process event: loading_start, loading_end, drag_start, drag_end, mouse_down, voice_trigger, wheel, pointer_move (first pointer_move captures origin with dist=0; dist>=2 updates direction; non-spin_fall pushes shake sample and evaluates hard shake >=5 rev & >=420px first, then gentle shake >=3 rev & >=120px if nowMs>=purrCooldownUntilMs and currentPriority<75; sleep wakes to wake_up if dist>=4; locomotion uses >=650 run, >=480 run hysteresis, >=40 walk resetting noMoveMs=0; sub-walk drift during walk/run does NOT reset noMoveMs and flows into step 7 stop-grace).",
+    "6. Process event: loading_start, loading_end, drag_start, drag_end, mouse_down, voice_trigger, wheel, pointer_move (first pointer_move captures origin with dist=0; direction comes from v = pointer - anchor, where the anchor starts at the first pointer position: if (dist>=2 or |v|>directionLeashPx) and |v|>=2 and (dist>=directionLeashPx or the angle of v is more than 22.5+directionHysteresisDeg away from the current direction's axis), direction = resolve(v); then if |v|>directionLeashPx the anchor moves to pointer - v/|v|*directionLeashPx; non-spin_fall pushes shake sample and evaluates hard shake >=5 rev & >=420px first, then gentle shake >=3 rev & >=120px if nowMs>=purrCooldownUntilMs and currentPriority<75; sleep wakes to wake_up if dist>=4; locomotion uses >=650 run, >=480 run hysteresis, >=40 walk resetting noMoveMs=0; sub-walk drift during walk/run does NOT reset noMoveMs and flows into step 7 stop-grace).",
     "7. On stationary steps (tick, pointer_move with dist < 2.0, or sub-walk drift during walk/run) when NO timed state or timed loading expired on this same step (preventing double-counting dtMs): if walk/run increment noMoveMs += dtMs and returnToIdleRules when >= 120ms; if passive (idle/sit/lie_down/sleep) increment stillMs += dtMs and advance >=3000 sit, >=8000 lie_down, >=14000 sleep.",
     "8. Return deterministic StateSnapshot."
-  ]
+  ],
+  "acts": {
+    "description": "Optional extra movements drawn on top of the 17 states when a skin has them. They never change the state machine. Distances are multiples of the display size, speeds are logical px/s. Golden scenarios: acts.tests.json.",
+    "input": "Once per frame, before the state machine step. speed += (|pointer step| / dt - speed) * (1 - exp(-dtMs / 40)). dist = |pointer - pet middle| / size. gap = |target - pet| / size. resting = idle, sit, lie_down, sleep.",
+    "hold": "companion and the skin has 'pet' and resting and (act is pet or (dist < 1.0 and speed < 350)), or act is startle. While holding, the follow target is frozen and the pointer is synced into the machine without an event. When the hold ends with speed <= 60 and gap >= 0.25, force walk (run if gap > 3) for 260 ms so the pet steps instead of sliding.",
+    "pet": "charge rises 3.4/s while speed is 10..350 (490 once petting) within dist 0.42 (0.6 once petting), else falls 2.8/s (0.75/s inside 0.6 while petting). Starts at 0.65, ends at 0.1. Not during sleep.",
+    "rituals": "Once per sit, 600..2200 ms after sitting down, 65 % chance, then 20..30 s pause (6 s after start-up). Weights: wash 0.30, knead 0.25, ear_scratch 0.23, peek_bug 0.22, among those the skin has.",
+    "pounce": "In idle, walk or run: gap > 2.8 draws once (50 %); when it wins and speed < 700 while 1.2 <= gap <= 5, leap. u = t / duration: crouch until 0.26 (slides on with up to 45 % of the speed), flight until 0.78 along 1-(1-s)^1.32, height 0.28 * (4s(1-s))^0.92, target live until 0.52. Then 3.5..5.5 s pause; a lost draw waits 1.5 s.",
+    "startle": "Awake and resting, speed > 3000 and the pointer path passes within 0.35. Pause 12 s."
+  }
 }

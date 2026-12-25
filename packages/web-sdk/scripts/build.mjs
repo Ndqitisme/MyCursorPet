@@ -53,7 +53,7 @@ function copyDirFiles(srcDir, dstDir, filterFn = () => true) {
 function syncExtensionRuntimeSkins() {
   if (!fs.existsSync(extDir) || !fs.existsSync(sourceSkinsDir)) return [];
   const synced = [];
-  for (const skinId of ["snowball", "mochi-cat"]) {
+  for (const skinId of fs.readdirSync(sourceSkinsDir)) {
     const srcSkin = path.join(sourceSkinsDir, skinId);
     const manifestSrc = path.join(srcSkin, "manifest.json");
     if (!fs.existsSync(manifestSrc)) continue;
@@ -64,8 +64,10 @@ function syncExtensionRuntimeSkins() {
 
     // Runtime-only web assets (WebP atlas, rig + parts, props, sounds, avatar — excludes heavy atlas.png, raw/, processed/, qc*, *.petpack)
     copyFileIfExists(manifestSrc, path.join(dstSkin, "manifest.json"));
-    copyFileIfExists(path.join(srcSkin, "atlas", "atlas.json"), path.join(dstSkin, "atlas", "atlas.json"));
-    copyFileIfExists(path.join(srcSkin, "atlas", "atlas.webp"), path.join(dstSkin, "atlas", "atlas.webp"));
+    copyFileIfExists(path.join(srcSkin, "LICENSE.txt"), path.join(dstSkin, "LICENSE.txt"));
+    for (const name of ["atlas.json", "atlas.webp", "acts.json", "acts.webp"]) {
+      copyFileIfExists(path.join(srcSkin, "atlas", name), path.join(dstSkin, "atlas", name));
+    }
     copyFileIfExists(path.join(srcSkin, "rig", "rig.json"), path.join(dstSkin, "rig", "rig.json"));
     copyDirFiles(path.join(srcSkin, "rig", "parts"), path.join(dstSkin, "rig", "parts"));
     copyDirFiles(path.join(srcSkin, "props"), path.join(dstSkin, "props"));
@@ -73,6 +75,11 @@ function syncExtensionRuntimeSkins() {
     copyFileIfExists(path.join(srcSkin, "preview", "avatar.png"), path.join(dstSkin, "preview", "avatar.png"));
     synced.push(skinId);
   }
+  const index = synced.map((id) => {
+    const { name, description, accentColorHex, avatar } = JSON.parse(fs.readFileSync(path.join(sourceSkinsDir, id, "manifest.json"), "utf8"));
+    return { id, name, tag: description, accent: accentColorHex, avatar: `skins/${id}/${avatar}` };
+  });
+  fs.writeFileSync(path.join(extSkinsDir, "index.json"), JSON.stringify(index, null, 2) + "\n");
   return synced;
 }
 

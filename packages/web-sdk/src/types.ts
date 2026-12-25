@@ -199,6 +199,25 @@ export interface SkinManifest {
   volumeScale?: number;
   sounds: Record<string, string>;
   animations: Record<SkinState, AnimationManifestSpec>;
+  /** Optional extra movements played on top of the 17 states. */
+  acts?: { atlasPath: string; clips: Partial<Record<ActId, ActClip>> };
+}
+
+export type ActId = "pet" | "wash" | "knead" | "ear_scratch" | "peek_bug" | "pounce" | "startle";
+
+export interface ActClip {
+  fps: number;
+  loop: boolean;
+  frameCount: number;
+  directional: boolean;
+  effect?: EffectId;
+  sound?: string;
+}
+
+/** The act atlas has the shape of the main one, with frames keyed by act. */
+export interface LoadedActs {
+  frames: Partial<Record<ActId, AtlasDirectionFrameMap>>;
+  image: CanvasImageLike;
 }
 
 export interface AtlasFrameRect {
@@ -336,6 +355,8 @@ export interface LoadedSkin {
   manifest: SkinManifest;
   atlas: AtlasData | null;
   atlasImage: CanvasImageLike | null;
+  /** Arrives a moment after the skin itself; absent when the skin has no extra movements. */
+  acts?: LoadedActs;
   rig: RigData | null;
   /** Map of relative path (as listed in rig/manifest) -> loaded image */
   partImages: Record<string, CanvasImageLike>;
@@ -373,6 +394,8 @@ export const STATE_MACHINE_CONSTANTS = {
   },
   movement: {
     directionMinDeltaPx: 2.0,
+    directionLeashPx: 10.0,
+    directionHysteresisDeg: 6.0,
     movementActiveThresholdPx: 2.0,
     wakeMovementThresholdPx: 4.0,
     walkSpeedPxPerSec: 40.0,
@@ -382,6 +405,7 @@ export const STATE_MACHINE_CONSTANTS = {
   },
   shake: {
     windowMs: 600,
+    hardWindowMs: 900,
     minSegmentPx: 18.0,
     gentleMinReversals: 3,
     gentleMinDistancePx: 120.0,
@@ -514,6 +538,8 @@ export interface PetSnapshot extends StateSnapshot {
   skinId: string;
   speechText: string | null;
   fps: number;
+  /** Extra movement playing on top of the state, if any */
+  act: ActId | null;
 }
 
 export interface CursorPetOptions {
@@ -565,6 +591,8 @@ export interface CursorPetController {
   toggle(): boolean;
   setPropState(prop: PropRenderState | null): void;
   triggerState(state: SkinState, opts?: TriggerStateOptions): void;
+  /** Play one of the skin's extra movements; ignored when the skin does not have it. */
+  playAct(id: ActId): void;
   dispatchEvent(event: StateMachineEvent): PetSnapshot;
   getSkin(): LoadedSkin;
   getSnapshot(): PetSnapshot;

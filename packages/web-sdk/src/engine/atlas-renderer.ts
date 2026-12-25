@@ -7,6 +7,7 @@
 
 import {
   CANONICAL_DIRECTION_MAP,
+  type ActId,
   type AtlasFrameRect,
   type CanvasImageLike,
   type Direction8,
@@ -23,6 +24,8 @@ export interface AtlasRenderOptions {
   /** Logical display size in CSS px */
   size: number;
   state: SkinState;
+  /** Extra movement drawn in place of the state's own animation */
+  act?: ActId | null;
   direction: Direction8;
   /** Frame index (if omitted, computed from timeMs & manifest fps) */
   frameIndex?: number;
@@ -66,14 +69,15 @@ export class AtlasRenderer {
   resolveFrame(
     state: SkinState,
     direction: Direction8,
-    frameIndex: number
+    frameIndex: number,
+    act: ActId | null = null
   ): ResolvedAtlasFrame | null {
-    const atlas = this.skin?.atlas;
-    if (!atlas || !atlas.frames) return null;
-    const animMap = atlas.frames[state];
+    const animMap = act ? this.skin?.acts?.frames[act] : this.skin?.atlas?.frames?.[state];
     if (!animMap) return null;
 
-    const animSpec = this.skin?.manifest.animations[state];
+    const animSpec: { loop: boolean; mirrorMap?: Partial<Record<Direction8, Direction8>> } | undefined = act
+      ? this.skin?.manifest.acts?.clips[act]
+      : this.skin?.manifest.animations[state];
     const cm = CANONICAL_DIRECTION_MAP[direction] ?? CANONICAL_DIRECTION_MAP.S;
     const mappedDir = animSpec?.mirrorMap?.[direction];
 
@@ -117,18 +121,18 @@ export class AtlasRenderer {
    * Returns true if drawn, false if atlas/frame is unavailable (caller can fallback to Rig25DRenderer).
    */
   render(ctx: CanvasRenderingContext2D, opts: AtlasRenderOptions): boolean {
-    const img = this.skin?.atlasImage;
+    const img = opts.act ? this.skin?.acts?.image : this.skin?.atlasImage;
     const atlas = this.skin?.atlas;
     if (!img || !atlas) return false;
 
-    const animSpec = this.skin?.manifest.animations[opts.state];
+    const animSpec = opts.act ? this.skin?.manifest.acts?.clips[opts.act] : this.skin?.manifest.animations[opts.state];
     const fps = animSpec?.fps ?? 16;
     const frameIdx =
       opts.frameIndex !== undefined
         ? opts.frameIndex
         : Math.floor(((opts.timeMs ?? 0) / 1000) * fps);
 
-    const resolved = this.resolveFrame(opts.state, opts.direction, frameIdx);
+    const resolved = this.resolveFrame(opts.state, opts.direction, frameIdx, opts.act);
     if (!resolved) return false;
 
     const { frame } = resolved;
@@ -137,8 +141,8 @@ export class AtlasRenderer {
 
     const drawW = frame.w * scale;
     const drawH = frame.h * scale;
-    const anchorPxX = frame.anchorX * scale;
-    const anchorPxY = frame.anchorY * scale;
+    const anchorPxX = (frame.anchorX - (frame.offsetX ?? 0)) * scale;
+    const anchorPxY = (frame.anchorY - (frame.offsetY ?? 0)) * scale;
 
     ctx.save();
     if (opts.opacity !== undefined && opts.opacity < 1) {
@@ -149,10 +153,12 @@ export class AtlasRenderer {
     // Draw sprite inside its own save/restore so roll rotation NEVER rotates baselineY
     ctx.save();
     if (opts.state === "roll" && opts.rollAngleDeg !== undefined) {
-      const centerLift = drawH * 0.42;
-      ctx.translate(0, -centerLift);
+      // A trimmed frame shows where the body is: spin around its middle, not around a fixed height.
+      const spinY = frame.offsetY === undefined ? -opts.size * 0.42 : drawH / 2 - anchorPxY;
+      const spinX = frame.offsetX === undefined ? 0 : (drawW / 2 - anchorPxX) * (flipX ? -1 : 1);
+      ctx.translate(spinX, spinY);
       ctx.rotate(opts.rollAngleDeg * DEG_TO_RAD);
-      ctx.translate(0, centerLift);
+      ctx.translate(-spinX, -spinY);
     }
 
     if (flipX) {
@@ -276,7 +282,8 @@ export class AtlasRenderer {
     y: number,
     size: number,
     timeMs: number,
-    stateElapsedMs: number
+    stateElapsedMs: number,
+    flipX = false
   ): void {
     if (effect === "none" || effect === "speech_bubble") return;
 
@@ -351,7 +358,7 @@ export class AtlasRenderer {
     } else if (effect === "dust") {
       for (let i = 0; i < 3; i++) {
         const phase = ((timeMs / 420) + i * 0.33) % 1;
-        const dx = x - (11 + phase * 19) * s;
+        const dx = x - (11 + phase * 19) * s * (flipX ? 1 : -1);
         const dy = y - (3 + phase * 9) * s;
         const r = (3.4 + phase * 4.2) * s;
         ctx.globalAlpha = (1 - phase) * 0.86;

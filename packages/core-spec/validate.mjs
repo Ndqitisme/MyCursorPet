@@ -426,6 +426,8 @@ class ReferenceStateMachine {
     this.hasPointer = false;
     this.pointerX = 0;
     this.pointerY = 0;
+    this.anchorX = 0;
+    this.anchorY = 0;
     this.shakeSamples = [];
     this.purrCooldownUntilMs = 0;
     this.rollAngleDeg = 0;
@@ -470,6 +472,17 @@ class ReferenceStateMachine {
     const norm = ((angleDeg % 360) + 360) % 360;
     const sector = Math.floor(((norm + 22.5) % 360) / 45);
     return this.spec.directions.angleSectorsClockwiseFromEast[sector];
+  }
+
+  /** Small motions must leave the current sector by a margin before the pet turns. */
+  turnTo(dx, dy, dist) {
+    const mv = this.spec.constants.movement;
+    const axis = this.spec.directions.angleSectorsClockwiseFromEast.indexOf(this.direction) * 45;
+    const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+    const off = Math.abs(((((angle - axis) % 360) + 540) % 360) - 180);
+    if (dist >= mv.directionLeashPx || off > 22.5 + mv.directionHysteresisDeg) {
+      this.setDirection(this.directionFromDelta(dx, dy));
+    }
   }
 
   currentPriority() {
@@ -518,10 +531,10 @@ class ReferenceStateMachine {
     }
   }
 
-  evaluateShake() {
+  evaluateShake(windowMs) {
     const cfg = this.spec.constants.shake;
-    const cutoff = this.nowMs - cfg.windowMs;
-    this.shakeSamples = this.shakeSamples.filter((s) => s.timeMs >= cutoff);
+    this.shakeSamples = this.shakeSamples.filter((s) => s.timeMs >= this.nowMs - cfg.hardWindowMs);
+    const samples = this.shakeSamples.filter((s) => s.timeMs >= this.nowMs - windowMs);
 
     let totalDistancePx = 0;
     let accX = 0;
@@ -531,7 +544,7 @@ class ReferenceStateMachine {
     let lastDirY = 0;
     let reversalsY = 0;
 
-    for (const s of this.shakeSamples) {
+    for (const s of samples) {
       totalDistancePx += s.dist;
       accX += s.dx;
       if (Math.abs(accX) >= cfg.minSegmentPx) {
@@ -596,7 +609,8 @@ class ReferenceStateMachine {
 
     if (event.type === "force_state") {
       if (event.direction) this.setDirection(event.direction);
-      this.dragging = event.state === "drag_toy";
+      // A timed drag ends by itself; only an open-ended one waits for drag_end.
+      this.dragging = event.state === "drag_toy" && !(event.durationMs > 0);
       const hasDuration = event.durationMs !== undefined && event.durationMs !== null;
       const isIndefinite = hasDuration && event.durationMs < 0;
       const resolvedDuration = !hasDuration ? undefined : isIndefinite ? null : event.durationMs;
@@ -724,8 +738,8 @@ class ReferenceStateMachine {
         let speedPxPerSec = 0;
         if (!this.hasPointer) {
           this.hasPointer = true;
-          this.pointerX = event.x;
-          this.pointerY = event.y;
+          this.pointerX = this.anchorX = event.x;
+          this.pointerY = this.anchorY = event.y;
         } else {
           dx = event.x - this.pointerX;
           dy = event.y - this.pointerY;
@@ -735,17 +749,27 @@ class ReferenceStateMachine {
           speedPxPerSec = dtMs > 0 ? (dist / dtMs) * 1000 : 0;
         }
 
-        if (dist >= mv.directionMinDeltaPx) {
-          this.setDirection(this.directionFromDelta(dx, dy));
+        // The anchor trails the pointer on a leash, so hand jitter does not turn the pet.
+        const leashX = event.x - this.anchorX;
+        const leashY = event.y - this.anchorY;
+        const leash = Math.hypot(leashX, leashY);
+        const taut = leash > mv.directionLeashPx;
+        if ((dist >= mv.directionMinDeltaPx || taut) && leash >= mv.directionMinDeltaPx) {
+          this.turnTo(leashX, leashY, dist);
+        }
+        if (taut) {
+          this.anchorX = event.x - (leashX / leash) * mv.directionLeashPx;
+          this.anchorY = event.y - (leashY / leash) * mv.directionLeashPx;
         }
 
         if (dist > 0 && this.state !== "spin_fall") {
           this.shakeSamples.push({ timeMs: this.nowMs, dx, dy, dist });
-          const { reversals, totalDistancePx } = this.evaluateShake();
-          if (reversals >= sh.hardMinReversals && totalDistancePx >= sh.hardMinDistancePx) {
+          const hard = this.evaluateShake(sh.hardWindowMs);
+          if (hard.reversals >= sh.hardMinReversals && hard.totalDistancePx >= sh.hardMinDistancePx) {
             this.enterState("spin_fall", { emitSound: true });
             return this.snapshot();
           }
+          const { reversals, totalDistancePx } = this.evaluateShake(sh.windowMs);
           if (
             reversals >= sh.gentleMinReversals &&
             totalDistancePx >= sh.gentleMinDistancePx &&
@@ -1035,6 +1059,29 @@ function assertEqualSet(label, actualArr, expectedArr, failures) {
   }
 }
 
+/** The act atlas has the same shape as the main one, but its frames are keyed by act id. */
+function validateActs(manifest, skinDir, schemas) {
+  const { atlasPath, clips } = manifest.acts;
+  const file = path.join(skinDir, atlasPath);
+  if (!fs.existsSync(file)) return [`Missing act atlas on disk: ${atlasPath}`];
+  const atlas = readJson(file);
+  const schema = structuredClone(schemas.atlas);
+  schema.properties.frames.properties = Object.fromEntries(Object.keys(clips).map((id) => [id, { $ref: "#/$defs/directionFrameMap" }]));
+  const errors = [...validateAgainstSchema(atlas, schema, schema, "acts"), ...validateAtlasSemantics(atlas)];
+  if (atlas.skinId !== manifest.id) errors.push(`acts.skinId ("${atlas.skinId}") does not match manifest.id ("${manifest.id}")`);
+  for (const [id, clip] of Object.entries(clips)) {
+    const views = atlas.frames[id] ?? {};
+    for (const view of clip.directional ? CANONICAL_VIEWS_5 : ["S"]) {
+      if (views[view]?.length !== clip.frameCount) errors.push(`acts.${id}.${view} has ${views[view]?.length ?? 0} frames, manifest says ${clip.frameCount}`);
+    }
+    if (clip.sound && !(clip.sound in manifest.sounds)) errors.push(`acts.${id}.sound ("${clip.sound}") missing from manifest.sounds`);
+  }
+  for (const img of [atlas.imagePng, atlas.imageWebp]) {
+    if (!fs.existsSync(path.join(path.dirname(file), img))) errors.push(`Missing act atlas image on disk: ${img}`);
+  }
+  return errors;
+}
+
 function validateExternalSkin(skinDir, schemas) {
   const failures = [];
   const manifestPath = path.join(skinDir, "manifest.json");
@@ -1064,6 +1111,7 @@ function validateExternalSkin(skinDir, schemas) {
   }
 
   failures.push(...validateManifestCrossRefs(manifest, atlas, rig));
+  if (manifest.acts) failures.push(...validateActs(manifest, skinDir, schemas));
 
   // Verify referenced asset files exist on disk inside skinDir
   const requiredFiles = [

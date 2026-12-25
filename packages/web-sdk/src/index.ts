@@ -18,6 +18,9 @@ export {
 
 export type {
   SkinState,
+  ActId,
+  ActClip,
+  LoadedActs,
   Direction8,
   CanonicalView5,
   BoneName,
@@ -60,6 +63,7 @@ export type {
 } from "./types.js";
 
 export { CursorStateMachine } from "./engine/state-machine.js";
+export { ActDirector, type ActInput, type ActOutput } from "./engine/act-director.js";
 export { FollowerPhysics, type FollowerPhysicsOptions } from "./engine/follower-physics.js";
 export {
   Rig25DRenderer,

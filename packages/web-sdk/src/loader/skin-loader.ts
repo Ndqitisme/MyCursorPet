@@ -8,6 +8,7 @@ import {
   SKIN_STATES,
   STATE_DEFS,
   type AtlasData,
+  type LoadedActs,
   type CanvasImageLike,
   type ExpressionId,
   type LoadedSkin,
@@ -86,6 +87,20 @@ async function loadImageFromBytes(
   return null;
 }
 
+/** A rig with a missing table would throw on every frame, so it is refused at load time. */
+function parseRig(raw: unknown): RigData {
+  const r = raw as Partial<RigData> | null;
+  const ok =
+    r !== null &&
+    typeof r === "object" &&
+    Array.isArray(r.bones) &&
+    Array.isArray(r.springs) &&
+    Array.isArray(r.parts) &&
+    [r.animations, r.canvasSize, r.zOrderByView].every((v) => v !== null && typeof v === "object");
+  if (!ok) throw new Error("Invalid rig.json: bones, springs, parts, animations, canvasSize and zOrderByView are required");
+  return r as RigData;
+}
+
 function validateManifestBasic(raw: unknown): SkinManifest {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error("Invalid manifest.json: expected a JSON object");
@@ -139,9 +154,14 @@ function validateManifestBasic(raw: unknown): SkinManifest {
     );
   }
 
+  if (m.atlasPath) m.atlasPath = m.atlasPath.replace(/^(\.\/)+/, "");
+  if (m.acts?.atlasPath) m.acts.atlasPath = m.acts.atlasPath.replace(/^(\.\/)+/, "");
+  if (m.rigPath) m.rigPath = m.rigPath.replace(/^(\.\/)+/, "");
+
   // Security check on manifest relative paths
   const pathFields: (string | undefined)[] = [
     m.atlasPath,
+    m.acts?.atlasPath,
     m.rigPath,
     m.avatar,
     m.prop?.icon,
@@ -157,6 +177,7 @@ function validateManifestBasic(raw: unknown): SkinManifest {
   // Normalize optional fields safely
   const normalized: SkinManifest = {
     ...(m as SkinManifest),
+    description: m.description ?? { vi: "", en: "" },
     defaultMode: m.defaultMode === "replace" ? "replace" : "companion",
     companionOffsetPx:
       m.companionOffsetPx &&
@@ -180,7 +201,7 @@ function validateManifestBasic(raw: unknown): SkinManifest {
  * so the SDK always works instantly even offline or before assets finish loading.
  */
 export function createFallbackSkin(skinId = "snowball"): LoadedSkin {
-  const isCat = skinId.includes("cat");
+  const isCat = skinId.includes("cat") || skinId === "muc";
   const id = isCat ? "mochi-cat" : skinId || "snowball";
 
   const actionLabels: SkinManifest["actionLabels"] = isCat
@@ -327,6 +348,20 @@ function parseAtlasJson(raw: unknown): AtlasData | null {
   return a as AtlasData;
 }
 
+/** Extra movements are optional: anything missing or malformed just leaves the skin without them. */
+async function buildActs(
+  raw: unknown,
+  load: (rel: string) => Promise<CanvasImageLike | null>
+): Promise<LoadedActs | undefined> {
+  const atlas = parseAtlasJson(raw);
+  if (!atlas) return undefined;
+  for (const rel of [atlas.imageWebp, atlas.imagePng]) {
+    const image = rel && isSafeRelativePath(rel) ? await load(rel) : null;
+    if (image) return { frames: atlas.frames as LoadedActs["frames"], image };
+  }
+  return undefined;
+}
+
 /**
  * Load a skin pack from a directory URL (e.g. "/skins/snowball") or manifest URL ("/skins/snowball/manifest.json").
  */
@@ -363,7 +398,7 @@ export async function loadSkinFromUrl(baseUrl: string): Promise<LoadedSkin> {
   ]);
 
   const atlas = parseAtlasJson(atlasRaw);
-  const rig = (rigRaw && typeof rigRaw === "object" ? (rigRaw as RigData) : null) ?? createDefaultRig(manifest.id);
+  const rig = rigRaw === null ? createDefaultRig(manifest.id) : parseRig(rigRaw);
 
   // Load atlas image (WebP preferred, PNG fallback)
   let atlasImage: CanvasImageLike | null = null;
@@ -436,6 +471,14 @@ export async function loadSkinFromUrl(baseUrl: string): Promise<LoadedSkin> {
 
   await Promise.all(imageJobs);
 
+  const actsRel = manifest.acts?.atlasPath;
+  const actsReady = actsRel
+    ? fetch(joinUrl(rootBase, actsRel))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((raw) => buildActs(raw, (rel) => loadImageFromUrl(joinUrl(rootBase, resolveRelativeFrom(dirOf(actsRel), rel)))))
+        .catch(() => undefined)
+    : undefined;
+
   // Resolve sound URLs
   const soundUrls: Record<string, string> = {};
   for (const [cue, rel] of Object.entries(manifest.sounds ?? {})) {
@@ -444,7 +487,7 @@ export async function loadSkinFromUrl(baseUrl: string): Promise<LoadedSkin> {
     }
   }
 
-  return {
+  const skin: LoadedSkin = {
     id: manifest.id,
     baseUrl: rootBase,
     isFallback: false,
@@ -459,6 +502,11 @@ export async function loadSkinFromUrl(baseUrl: string): Promise<LoadedSkin> {
     avatarUrl: manifest.avatar ? joinUrl(rootBase, manifest.avatar) : undefined,
     soundUrls,
   };
+  // The pet appears without waiting for its extra movements.
+  void actsReady?.then((acts) => {
+    if (acts) skin.acts = acts;
+  });
+  return skin;
 }
 
 /**
@@ -520,8 +568,17 @@ export async function loadSkinFromZip(
     }
   }
 
+  const actsRel = manifest.acts?.atlasPath;
+  const acts =
+    actsRel && files[actsRel]
+      ? await buildActs(JSON.parse(decoder.decode(files[actsRel])), async (rel) => {
+          const data = files[resolveRelativeFrom(dirOf(actsRel), rel)];
+          return data ? loadImageFromBytes(data, guessMime(rel), objectUrls) : null;
+        })
+      : undefined;
+
   const rig: RigData = files[rigRel]
-    ? (JSON.parse(decoder.decode(files[rigRel])) as RigData)
+    ? parseRig(JSON.parse(decoder.decode(files[rigRel])))
     : createDefaultRig(manifest.id);
 
   const rigDir = dirOf(rigRel);
@@ -603,6 +660,7 @@ export async function loadSkinFromZip(
     manifest,
     atlas,
     atlasImage,
+    acts,
     rig,
     partImages,
     expressionImages,

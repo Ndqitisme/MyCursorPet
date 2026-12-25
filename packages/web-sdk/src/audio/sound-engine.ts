@@ -18,7 +18,7 @@ export class SoundEngine {
   private skin: LoadedSkin | null = null;
   private preset: SoundSynthPreset = "bunny";
   private bufferCache: Map<string, AudioBuffer> = new Map();
-  private loadingKeys: Set<string> = new Set();
+  private loading = new Map<string, Promise<AudioBuffer | null>>();
   private unlocked = false;
   private lastPlayedAt: Map<string, number> = new Map();
   private unlockCleanup: (() => void) | null = null;
@@ -77,9 +77,11 @@ export class SoundEngine {
     if (ctx.state === "suspended") {
       ctx.resume().then(() => {
         this.unlocked = true;
+        this.preloadAll();
       }).catch(() => {});
-    } else if (ctx.state === "running") {
+    } else if (ctx.state === "running" && !this.unlocked) {
       this.unlocked = true;
+      this.preloadAll();
     }
   }
 
@@ -87,7 +89,12 @@ export class SoundEngine {
     this.skin = skin;
     this.preset = skin?.manifest.soundSynthPreset ?? "bunny";
     this.bufferCache.clear();
-    this.loadingKeys.clear();
+    this.loading.clear();
+    if (this.unlocked) this.preloadAll();
+  }
+
+  private preloadAll(): void {
+    for (const cue of Object.keys({ ...this.skin?.soundUrls, ...this.skin?.soundBuffers })) void this.preloadCue(cue);
   }
 
   setVolume(volume: number): void {
@@ -106,20 +113,29 @@ export class SoundEngine {
     return this.muted;
   }
 
-  async preloadCue(cue: string): Promise<AudioBuffer | null> {
-    if (!this.skin) return null;
+  preloadCue(cue: string): Promise<AudioBuffer | null> {
     const cached = this.bufferCache.get(cue);
-    if (cached) return cached;
-    if (this.loadingKeys.has(cue)) return null;
+    if (cached) return Promise.resolve(cached);
+    let pending = this.loading.get(cue);
+    if (!pending) {
+      const map = this.loading;
+      pending = this.fetchCue(cue).finally(() => map.delete(cue));
+      map.set(cue, pending);
+    }
+    return pending;
+  }
+
+  private async fetchCue(cue: string): Promise<AudioBuffer | null> {
+    const skin = this.skin;
+    if (!skin) return null;
 
     const ctx = this.ensureContext();
     if (!ctx) return null;
 
-    const rawBuf = this.skin.soundBuffers?.[cue];
-    const url = this.skin.soundUrls?.[cue];
+    const rawBuf = skin.soundBuffers?.[cue];
+    const url = skin.soundUrls?.[cue];
     if (!rawBuf && !url) return null;
 
-    this.loadingKeys.add(cue);
     try {
       let arrayBuf: ArrayBuffer;
       if (rawBuf) {
@@ -130,12 +146,11 @@ export class SoundEngine {
         arrayBuf = await res.arrayBuffer();
       }
       const decoded = await ctx.decodeAudioData(arrayBuf);
+      if (this.skin !== skin) return null; // the skin changed while this was loading
       this.bufferCache.set(cue, decoded);
       return decoded;
     } catch {
       return null;
-    } finally {
-      this.loadingKeys.delete(cue);
     }
   }
 
@@ -163,11 +178,17 @@ export class SoundEngine {
       return true;
     }
 
-    // Trigger background load for future plays, and play immediate clean synth fallback now
+    // The skin's own recording first, even if it has to load; the synth covers a missing or late file.
     if (this.skin?.soundBuffers?.[cue] || this.skin?.soundUrls?.[cue]) {
-      void this.preloadCue(cue);
+      const skin = this.skin;
+      void this.preloadCue(cue).then((buf) => {
+        if (this.skin !== skin) return;
+        if (buf && performance.now() - now < 250) this.playBuffer(ctx, buf, gain);
+        else if (!buf) this.playSynthFallback(ctx, cue, gain);
+      });
+    } else {
+      this.playSynthFallback(ctx, cue, gain);
     }
-    this.playSynthFallback(ctx, cue, gain);
     return true;
   }
 

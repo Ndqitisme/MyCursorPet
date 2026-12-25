@@ -299,6 +299,21 @@
       },
       "description": "Map from sound cue IDs to relative audio file paths inside the skin pack."
     },
+    "acts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["atlasPath", "clips"],
+      "description": "Optional extra movements played on top of the 17 states (petting, idle rituals, pounce, startle). Frames live in a second atlas; a runtime without support ignores this field.",
+      "properties": {
+        "atlasPath": { "$ref": "#/$defs/relativePath" },
+        "clips": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": false,
+          "properties": { "pet": { "$ref": "#/$defs/actSpec" }, "wash": { "$ref": "#/$defs/actSpec" }, "knead": { "$ref": "#/$defs/actSpec" }, "ear_scratch": { "$ref": "#/$defs/actSpec" }, "peek_bug": { "$ref": "#/$defs/actSpec" }, "pounce": { "$ref": "#/$defs/actSpec" }, "startle": { "$ref": "#/$defs/actSpec" } }
+        }
+      }
+    },
     "animations": {
       "type": "object",
       "additionalProperties": false,
@@ -423,6 +438,19 @@
         "sweat",
         "dust"
       ]
+    },
+    "actSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fps", "loop", "frameCount", "directional"],
+      "properties": {
+        "fps": { "type": "number", "exclusiveMinimum": 0, "maximum": 120 },
+        "loop": { "type": "boolean" },
+        "frameCount": { "type": "integer", "minimum": 1, "maximum": 256 },
+        "directional": { "type": "boolean" },
+        "effect": { "$ref": "#/$defs/effectId" },
+        "sound": { "type": "string", "minLength": 1 }
+      }
     },
     "animationSpec": {
       "type": "object",
