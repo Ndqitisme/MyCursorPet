@@ -329,13 +329,12 @@ public final class LoadedSkin {
         }
 
         // Graceful fallback lookup hierarchy
-        let sequence: [AtlasFrameRect]? =
-            atlas.frames[state.rawValue]?[lookupDir] ??
-            atlas.frames[state.rawValue]?["S"] ??
-            atlas.frames[state.rawValue]?.values.first ??
-            atlas.frames[PetState.idle.rawValue]?[lookupDir] ??
-            atlas.frames[PetState.idle.rawValue]?["S"] ??
-            atlas.frames.values.first?.values.first
+        let ownViews: [String: [AtlasFrameRect]] = atlas.frames[state.rawValue] ?? [:]
+        let idleViews: [String: [AtlasFrameRect]] = atlas.frames[PetState.idle.rawValue] ?? [:]
+        var sequence: [AtlasFrameRect]? = ownViews[lookupDir] ?? ownViews["S"] ?? ownViews.values.first
+        if sequence == nil {
+            sequence = idleViews[lookupDir] ?? idleViews["S"] ?? atlas.frames.values.first?.values.first
+        }
 
         guard let frames = sequence, !frames.isEmpty else { return nil }
 
