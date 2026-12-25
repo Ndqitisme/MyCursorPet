@@ -51,7 +51,7 @@ jobs:
           node-version: "22"
           cache: "pnpm"
 
-      - name: Validate Core Spec schemas & 35 Golden Test Vectors
+      - name: Validate Core Spec schemas & 39 Golden Test Vectors
         shell: pwsh
         run: |
           node packages/core-spec/validate.mjs
@@ -136,7 +136,7 @@ jobs:
           dotnet build apps/desktop-win/MyCursorPet.csproj -c Release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run Windows --logictest (35/35 Golden Test Vectors)
+      - name: Run Windows --logictest (39/39 Golden Test Vectors)
         shell: pwsh
         run: |
           dotnet run --no-build -c Release --project apps/desktop-win/MyCursorPet.csproj -- --logictest packages/core-spec/state-machine.tests.json

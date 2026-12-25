@@ -14,10 +14,10 @@
 ## 1. Tổng quan kiến trúc đa Skin / Multi-Skin Architecture Overview
 
 **Tiếng Việt:**  
-Mọi nhân vật thú cưng trong **MyCursorPet** (mở màn bằng **Snowball**) đều là một **gói dữ liệu độc lập** đặt tại `skins/<id>/` hoặc nén thành tệp ZIP đổi đuôi `.petpack`. Toàn bộ nhãn hành động, bong bóng thoại, đạo cụ kéo thả, âm thanh, khung hình sprite và bộ xương 2.5D đều khai báo trong tệp JSON chuẩn. Nhờ vậy, khi thêm nhân vật mới (mèo, thỏ, cừu, chó, linh vật thương hiệu...), bạn **không cần sửa một dòng mã nguồn nào** ở Web SDK, Studio, Extension, Windows hay macOS.
+Mọi nhân vật thú cưng trong **MyCursorPet** đều là một **gói dữ liệu độc lập** đặt tại `skins/<id>/` hoặc nén thành tệp ZIP đổi đuôi `.petpack`. Toàn bộ nhãn hành động, bong bóng thoại, đạo cụ kéo thả, âm thanh, khung hình sprite và bộ xương 2.5D đều khai báo trong tệp JSON chuẩn. Nhờ vậy, khi thêm nhân vật mới (mèo, thỏ, cừu, chó, linh vật thương hiệu...), bạn **không cần sửa một dòng mã nguồn nào** ở Web SDK, Studio, Extension, Windows hay macOS.
 
 **English:**  
-Every character in **MyCursorPet** (starting with **Snowball**) is a **self-contained data package** stored under `skins/<id>/` or zipped with the `.petpack` extension. Action labels, speech bubbles, draggable props, sound effects, sprite sheets, and 2.5D bone rigs are strictly data-driven via JSON schemas. Adding or switching skins requires **zero code changes** across the Web SDK, Studio, Browser Extension, Windows app, and macOS app.
+Every character in **MyCursorPet** is a **self-contained data package** stored under `skins/<id>/` or zipped with the `.petpack` extension. Action labels, speech bubbles, draggable props, sound effects, sprite sheets, and 2.5D bone rigs are strictly data-driven via JSON schemas. Adding or switching skins requires **zero code changes** across the Web SDK, Studio, Browser Extension, Windows app, and macOS app.
 
 ---
 
@@ -30,6 +30,7 @@ skins/<id>/                    # Ví dụ / e.g.: skins/snowball/
 ├── manifest.json              # [BẮT BUỘC / REQUIRED] Metadata, song ngữ vi/en, 17 hoạt cảnh, đạo cụ, âm thanh
 ├── atlas/
 │   ├── atlas.json             # [BẮT BUỘC nếu có animation mode="sheet"] Tọa độ khung + baselineY
+│   ├── acts.json, acts.webp, acts.png   # [TÙY CHỌN / OPTIONAL] Khung hình của động tác phụ
 │   ├── atlas.webp             # Bảng sprite nén WebP (ưu tiên trên Web)
 │   └── atlas.png              # Bảng sprite RGBA 32-bit (Windows/macOS gốc & dự phòng)
 ├── rig/
@@ -122,6 +123,32 @@ Cấu trúc tra cứu `frames`:
 }
 ```
 
+**Khung đã cắt viền / Trimmed frames:** để giảm dung lượng, mỗi khung có thể chỉ giữ phần có hình. Khi đó `x, y, w, h` là vùng đã cắt; `offsetX, offsetY` là vị trí vùng đó trong khung gốc `sourceW × sourceH`; `anchorX, anchorY` vẫn tính theo khung gốc. Runtime vẽ tại `anchor - offset`.
+*Frames may keep only their visible part: `offsetX/offsetY` place it inside the `sourceW × sourceH` frame, and anchors stay in full-frame pixels.*
+
+### 3.2.1. Động tác phụ / Extra movements (`manifest.acts`)
+
+Không bắt buộc. Runtime không hỗ trợ hoặc skin không khai báo thì bỏ qua, 17 trạng thái không đổi.
+
+```json
+"acts": {
+  "atlasPath": "atlas/acts.json",
+  "clips": {
+    "pet":    { "fps": 6.67, "loop": true,  "frameCount": 12, "directional": false, "effect": "hearts", "sound": "purr_turn" },
+    "pounce": { "fps": 12.9, "loop": false, "frameCount": 8,  "directional": true }
+  }
+}
+```
+
+| Id | Khi nào diễn / When it plays |
+|---|---|
+| `pet` | Di chuột qua lại chậm trên thú cưng đang nghỉ / Pointer strokes the resting pet |
+| `wash`, `knead`, `ear_scratch`, `peek_bug` | Ngẫu nhiên sau khi ngồi xuống / At random after sitting down |
+| `pounce` | Chuột dừng khi thú cưng còn ở xa / Pointer stops with the pet still far behind |
+| `startle` | Chuột lướt rất nhanh sát thú cưng / Pointer flashes past the pet |
+
+`acts.json` dùng đúng cấu trúc của `atlas.json`, khóa của `frames` là id động tác. `pounce` không vẽ bóng đất trong khung vì runtime tự nâng thú cưng và vẽ bóng. Luật đầy đủ: mục `acts` trong `state-machine.spec.json`; kịch bản kiểm: `acts.tests.json`.
+
 ---
 
 ### 3.3. `rig/rig.json` (`rig.schema.json`)
@@ -175,6 +202,8 @@ Mọi nền tảng chia sẻ đúng một máy trạng thái tất định trong
 ---
 
 ## 5. Tạo Skin mới không sửa code với `pet-forge` / Authoring a New Skin with `pet-forge`
+
+> **Cách nhanh nhất / Fastest path:** trong Studio chọn **Bộ skin → Tạo skin từ ảnh hoặc emoji**. Studio dựng đủ 17 trạng thái và 4 động tác phụ từ một ảnh, xuất ra `.petpack` đã qua `validate.mjs`.
 
 ### Bước 1: Ước lượng & tạo ảnh nguồn (2 cách linh hoạt) / Step 1: Estimate & Generate Source Assets (2 Paths)
 
@@ -239,9 +268,11 @@ Lệnh này kiểm tra đồng thời `manifest.json`, `atlas.json`, `rig.json`,
 Nén nội dung **bên trong** thư mục `skins/my-pet/` (sao cho `manifest.json` nằm ở gốc file nén) thành `my-pet.petpack`:
 
 ```powershell
-Compress-Archive -Path skins/my-pet/* -DestinationPath my-pet.zip -Force
+python -c "import shutil; shutil.make_archive('my-pet', 'zip', 'skins/my-pet')"
 Move-Item my-pet.zip my-pet.petpack -Force
 ```
+
+Không dùng `Compress-Archive` của Windows PowerShell 5.1: lệnh này ghi đường dẫn bằng dấu `\`, bộ nạp sẽ từ chối gói.
 
 Cách nạp không sửa code:
 - **Web 1 dòng `<script>`:** `<script src=".../mycursorpet.iife.js" data-skin-url="/skins/my-pet/manifest.json"></script>`

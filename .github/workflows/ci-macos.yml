@@ -22,8 +22,8 @@ concurrency:
 
 jobs:
   build-and-test-macos:
-    name: Build, LogicTest & Package MyCursorPet.app (macos-14)
-    runs-on: macos-14
+    name: Build, LogicTest & Package MyCursorPet.app (macos-15)
+    runs-on: macos-15
     timeout-minutes: 25
 
     steps:
@@ -39,7 +39,7 @@ jobs:
         working-directory: apps/desktop-mac
         run: swift build -c release
 
-      - name: Run headless Golden Test Vectors (--logictest 35/35)
+      - name: Run headless Golden Test Vectors (--logictest 39/39)
         working-directory: apps/desktop-mac
         run: |
           BIN_DIR="$(swift build -c release --show-bin-path)"

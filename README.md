@@ -1,8 +1,9 @@
 # MyCursorPet
 
-**Thú cưng con trỏ chuột đa nền tảng** (Web SDK · Studio 3 tab · Chrome/Edge Extension · Windows gốc · macOS gốc) sử dụng chung một **Hợp đồng lõi (`packages/core-spec`)** và chuẩn gói skin **`.petpack`** — mở màn bằng **Snowball** cùng skin gốc **Mochi Cat** để chứng minh đổi/thêm nhân vật **0 sửa code**.
+**Thú cưng con trỏ chuột đa nền tảng** (Web SDK · Studio 3 tab · Chrome/Edge Extension · Windows gốc · macOS gốc) sử dụng chung một **Hợp đồng lõi (`packages/core-spec`)** và chuẩn gói skin **`.petpack`** — có sẵn **14 skin**, thêm nhân vật mới **0 sửa code**.
 
 - **17 trạng thái hành vi tất định** (`idle`, `walk`, `run`, `sit`, `loading`, `lie_down`, `sleep`, `wake_up`, `stretch`, `left_paw`, `right_paw`, `both_paws`, `drag_toy`, `roll`, `voice`, `purr_turn`, `spin_fall`) × **8 hướng** (lật gương chuẩn từ 5 góc `S/SW/W/NW/N`).
+- **7 động tác phụ** vẽ chồng lên 17 trạng thái khi skin có khai báo: vuốt ve, rửa mặt, nhồi chân, gãi tai, ngó con bọ, nhảy vồ, giật mình.
 - **2 chế độ con trỏ chuyển 1 chạm:** **Companion Mode** mặc định (giữ nguyên mũi tên hệ thống sắc nét, không click trượt) và **Replace Mode** kèm phím tắt khẩn cấp & cơ chế tự khôi phục con trỏ.
 - **Song ngữ Việt / Anh** (mặc định Tiếng Việt) & hỗ trợ Sáng / Tối, tôn trọng `prefers-reduced-motion`.
 
@@ -37,7 +38,7 @@
 
 ## 2. Chạy Studio 3 tab ngay trong 3 bước
 
-Studio cung cấp đủ 3 tab tương tác: **Sân chơi (`Playground`)** (tệp `snowball.txt` có menu chuột phải, kéo thả cà rốt/cuộn len, thanh âm lượng, dock 12 hành động, nạp `.petpack` kéo thả), **Bảng khung hình (`Sprite sheet`)** (tổng quan 17 hoạt cảnh, phóng lưới, kiểm 4 nền & đường chân đất `baselineY`), và **Cơ chế 1:1 (`Mechanism`)** (la bàn 8 hướng, tua từng khung, tốc độ `0.25x/0.5x/1x`, nút **`Hiện xương / Show bones`** 20 khớp thật).
+Studio cung cấp đủ 3 tab tương tác: **Sân chơi (`Playground`)** (tệp `snowball.txt` có menu chuột phải, kéo thả cà rốt/cuộn len, thanh âm lượng, dock 12 hành động, hàng nút động tác phụ, bảng chọn skin, **tạo skin từ một ảnh hoặc emoji**, nạp `.petpack` kéo thả), **Bảng khung hình (`Sprite sheet`)** (tổng quan 17 hoạt cảnh, phóng lưới, kiểm 4 nền & đường chân đất `baselineY`), và **Cơ chế 1:1 (`Mechanism`)** (la bàn 8 hướng, tua từng khung, tốc độ `0.25x/0.5x/1x`, nút **`Hiện xương / Show bones`** 20 khớp thật).
 
 ```bash
 # Bước 1: Cài thư viện cho toàn bộ workspace
@@ -108,7 +109,7 @@ Chi tiết API đầy đủ xem tại [packages/web-sdk/README.md](packages/web-
 
 ## 4. Cài Chrome / Edge Extension (MV3)
 
-Mang **Snowball**, **Mochi Cat** hoặc bất kỳ tệp **`.petpack`** nào lên mọi trang web (Google, GitHub, YouTube, Figma...):
+Mang 14 skin có sẵn hoặc bất kỳ tệp **`.petpack`** nào lên mọi trang web (Google, GitHub, YouTube, Figma...):
 
 1. Xây dựng SDK để đồng bộ tệp bundle & tài sản skin vào Extension:
    ```bash
@@ -134,7 +135,7 @@ dotnet build apps/desktop-win/MyCursorPet.csproj -c Release
 # 2. Chạy ứng dụng khay hệ thống (System Tray — mặc định Companion Mode, Tiếng Việt)
 apps/desktop-win/bin/Release/net10.0-windows/MyCursorPet.exe
 
-# 3. Kiểm tra 35/35 Golden Test Vectors trên lõi C# (không mở cửa sổ)
+# 3. Kiểm tra 39/39 Golden Test Vectors trên lõi C# (không mở cửa sổ)
 pnpm run test:win
 
 # 4. Chạy smoke-test lớp phủ thật & đo RAM / FPS
@@ -144,6 +145,7 @@ pnpm run smoke:win
 apps/desktop-win/bin/Release/net10.0-windows/MyCursorPet.exe --restore-cursor
 ```
 
+- Menu khay hệ thống có thêm: con trỏ đồ chơi (laser, cá, len, lông vũ, chuột), độ mờ, cỡ 128px, diễn động tác phụ, mờ đi khi gõ phím, ẩn khi có ứng dụng toàn màn hình, ẩn khỏi ảnh chụp và video quay màn hình, khởi động cùng Windows.
 - Nạp thêm skin không sửa code: chép thư mục skin (hoặc mở `.petpack` từ menu khay hệ thống) vào `%APPDATA%\MyCursorPet\skins\`.
 - Chi tiết kỹ thuật xem tại [apps/desktop-win/README.md](apps/desktop-win/README.md).
 
@@ -156,7 +158,7 @@ apps/desktop-win/bin/Release/net10.0-windows/MyCursorPet.exe --restore-cursor
 ```bash
 cd apps/desktop-mac
 
-# 1. Xác thực 35/35 Golden Test Vectors trên lõi Swift (không cần GUI)
+# 1. Xác thực 39/39 Golden Test Vectors trên lõi Swift (không cần GUI)
 swift run MyCursorPet --logictest ../../packages/core-spec/state-machine.tests.json
 
 # 2. Kiểm tra nạp gói skin cục bộ
@@ -170,7 +172,7 @@ chmod +x build.sh
 ./build.sh
 ```
 
-- CI tự động trên runner `macos-14` nằm tại [.github/workflows/ci-macos.yml](.github/workflows/ci-macos.yml).
+- CI tự động trên runner `macos-15` nằm tại [.github/workflows/ci-macos.yml](.github/workflows/ci-macos.yml).
 - Chi tiết xem tại [apps/desktop-mac/README.md](apps/desktop-mac/README.md).
 
 ---
@@ -198,6 +200,12 @@ python tools/pet-forge/cli.py qc skins/my-pet/processed --report skins/my-pet/pr
 node packages/core-spec/validate.mjs --skin skins/my-pet
 ```
 
+**Các cách khác, không cần vẽ từng khung:**
+
+- **Từ một ảnh hoặc emoji:** mở Studio, chọn **Bộ skin → Tạo skin từ ảnh hoặc emoji**, hoặc thả ảnh vào cửa sổ. Bấm **Tải .petpack** để dùng gói trên Windows, macOS và tiện ích.
+- **Nhân vật dựng bằng thông số** (màu, tai, đuôi, hoa văn, phụ kiện): thêm một mục vào `CHARACTERS` trong `tools/pet-forge/build_muc.py`, sau đó chạy `python tools/pet-forge/build_muc.py <id>`.
+- **Mèo của PawCursor (MIT):** `python tools/pawcursor-import/build_pawcursor.py` chuyển 7 con mèo gốc thành gói skin.
+
 Xem hướng dẫn song ngữ đầy đủ chuẩn đóng gói `.petpack` tại [docs/SKIN-SPEC.md](docs/SKIN-SPEC.md).
 
 ---
@@ -219,7 +227,7 @@ Xem hướng dẫn song ngữ đầy đủ chuẩn đóng gói `.petpack` tại 
 ```text
 MyCursorPet/
 ├── packages/
-│   ├── core-spec/         # 3 JSON Schemas, state-machine.spec.json, 35 Golden Test Vectors, validate.mjs
+│   ├── core-spec/         # 3 JSON Schemas, state-machine.spec.json, 39 Golden Test Vectors, validate.mjs
 │   └── web-sdk/           # @mycursorpet/web (Shadow DOM Canvas, IIFE < 30 KB gzip, ESM, React/Vue, .petpack ZIP)
 ├── apps/
 │   ├── studio/            # Web Studio 3 tab (Playground · Sprite sheet · Mechanism + Show bones)
@@ -227,8 +235,11 @@ MyCursorPet/
 │   ├── desktop-win/       # Ứng dụng Windows gốc (.NET 10 Win32 UpdateLayeredWindow + RawInput)
 │   └── desktop-mac/       # Ứng dụng macOS gốc (Swift + AppKit NSPanel + Menu Bar)
 ├── skins/
-│   ├── snowball/          # Skin #1: Snowball (17 hoạt cảnh × 8 hướng, cà rốt, tạ hồng, 12 WAV)
-│   └── mochi-cat/         # Skin #2 (MIT): Mochi Cat kiểm chứng đa skin 0 sửa code
+│   ├── snowball/          # Snowball (17 hoạt cảnh × 8 hướng, cà rốt, tạ hồng, 12 WAV)
+│   ├── mochi-cat/         # Mochi Cat (MIT)
+│   ├── muc, com, dau, khoai, que/   # 5 nhân vật gốc của dự án (MIT): mèo mực, thỏ, chó, gấu, cáo
+│   └── paw-*/             # 7 con mèo chuyển từ PawCursor (MIT, © 2026 miniongk)
+├── tools/pawcursor-import/ # Chuyển mèo của PawCursor thành gói skin
 ├── tools/pet-forge/       # CLI Python: Nano Banana 3 driver, hậu kỳ RGBA/baseline/viền, QC 4 nền, tạo WAV
 ├── docs/                  # SKIN-SPEC.md (chuẩn .petpack) & DESIGN.md (hệ thiết kế Studio)
 └── .github/workflows/     # ci-web-win.yml & ci-macos.yml
@@ -237,9 +248,9 @@ MyCursorPet/
 Chạy nhanh toàn bộ bài kiểm tự động từ thư mục gốc:
 
 ```bash
-pnpm run test:spec                       # Xác thực 3 JSON Schemas + 35 Golden Test Vectors (348 assertions)
+pnpm run test:spec                       # Xác thực 3 JSON Schemas + 39 Golden Test Vectors (372 assertions)
 pnpm test                                # Chạy toàn bộ test JS/TS trong workspace (core-spec + web-sdk)
-pnpm run test:win                        # Chạy 35/35 Golden Test Vectors trên lõi C# Windows
+pnpm run test:win                        # Chạy 39/39 Golden Test Vectors trên lõi C# Windows
 pnpm run smoke:win                       # Kiểm tra cửa sổ lớp phủ thật, RAM & FPS trên Windows
 python tools/pet-forge/test_pet_forge.py # Kiểm tra toàn tuyến hậu kỳ, QC & tổng hợp âm thanh
 ```
@@ -249,13 +260,14 @@ python tools/pet-forge/test_pet_forge.py # Kiểm tra toàn tuyến hậu kỳ, 
 ## 10. Bản quyền & Minh bạch phạm vi kiểm chứng
 
 ### Bản quyền (Licensing & IP Notice)
-- **Mã nguồn dự án & skin gốc `mochi-cat`:** Phát hành theo giấy phép **MIT** — tự do sử dụng, tùy biến và phân phối.
-- **Gói skin `snowball`:** Nhân vật *Snowball* thuộc bản quyền của Illumination / Universal (*The Secret Life of Pets*). Gói `skins/snowball/` chỉ dành cho **nhu cầu sử dụng cá nhân (`Personal-Use-Only`)**. Nếu phát hành công khai hoặc thương mại, hãy đặt `mochi-cat` hoặc skin gốc do bạn tự thiết kế làm mặc định và tách gói `snowball` ra khỏi bản phát hành công khai.
+- **Mã nguồn dự án & các skin gốc `mochi-cat`, `muc`, `com`, `dau`, `khoai`, `que`:** Phát hành theo giấy phép **MIT** — tự do sử dụng, tùy biến và phân phối.
+- **Skin `paw-*` và hình con trỏ đồ chơi trên Windows:** lấy từ [PawCursor](https://github.com/miniongk/PawCursor), giấy phép **MIT**, © 2026 miniongk. Giữ nguyên [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) và `LICENSE.txt` trong từng gói khi phân phối lại.
+- **Gói skin `snowball`:** Nhân vật *Snowball* thuộc bản quyền của Illumination / Universal (*The Secret Life of Pets*). Gói `skins/snowball/` chỉ dành cho **nhu cầu sử dụng cá nhân (`Personal-Use-Only`)**. Nếu phát hành công khai hoặc thương mại, hãy đặt `muc` hoặc skin gốc khác làm mặc định và tách gói `snowball` ra khỏi bản phát hành công khai.
 - **Bảo mật khóa API:** Không bao giờ ghi `GEMINI_API_KEY` vào mã nguồn hay tệp trong kho; luôn truyền qua biến môi trường cục bộ.
 
 ### Giới hạn môi trường kiểm chứng (minh bạch)
-- **Đã biên dịch, chạy thật & kiểm định trực tiếp trên Windows:** `core-spec`, `web-sdk` (IIFE/ESM), `studio` (Chromium headless đa khung nhìn & Sáng/Tối), `extension` (kiểm cấu trúc MV3 & luồng nạp skin), `pet-forge` + toàn bộ ảnh `snowball`/`mochi-cat`, và `apps/desktop-win` (build Release, `--logictest`, `--smoke-test`, `--watchdog`).
-- **Chưa kiểm mắt GUI trên phần cứng macOS thật:** Vì môi trường phát triển chạy Windows, `apps/desktop-mac` đã được rà soát tĩnh chặt chẽ theo chuẩn AppKit và đính kèm workflow [`.github/workflows/ci-macos.yml`](.github/workflows/ci-macos.yml) (`macos-14`); việc biên dịch Swift thực tế và kiểm trải nghiệm Spaces / Full-Screen / Retina cần chạy trên máy Mac thật hoặc GitHub Actions `macos-14`.
+- **Đã biên dịch, chạy thật & kiểm định trực tiếp trên Windows:** `core-spec`, `web-sdk` (IIFE/ESM), `studio` (Chromium headless đa khung nhìn & Sáng/Tối), `extension` (nạp thật vào Chrome, đổi skin, trang có CSP chặt), `pet-forge` + toàn bộ ảnh 14 skin, và `apps/desktop-win` (build Release, `--logictest`, `--smoke-test`, `--watchdog`).
+- **Chưa kiểm mắt GUI trên phần cứng macOS thật:** Vì môi trường phát triển chạy Windows, `apps/desktop-mac` đã được rà soát tĩnh chặt chẽ theo chuẩn AppKit và đính kèm workflow [`.github/workflows/ci-macos.yml`](.github/workflows/ci-macos.yml) (`macos-15`); việc biên dịch Swift thực tế và kiểm trải nghiệm Spaces / Full-Screen / Retina cần chạy trên máy Mac thật hoặc GitHub Actions `macos-15`.
 
 ---
 
@@ -278,7 +290,7 @@ pnpm run smoke:win
 - **1-line Web embed:** `<script src="/sdk/mycursorpet.iife.js" data-skin="snowball" data-skin-base="/skins" data-mode="companion" data-size="64" data-lang="en"></script>`
 - **Chrome/Edge Extension:** Run `pnpm run build:sdk`, then Load unpacked `apps/extension` in `chrome://extensions`.
 - **Windows:** `dotnet build apps/desktop-win/MyCursorPet.csproj -c Release` and launch `MyCursorPet.exe` (no Admin required, `< 40 MB` RAM).
-- **macOS (13+):** `cd apps/desktop-mac && chmod +x build.sh && ./build.sh` *(note: macOS GUI verification requires real macOS hardware or the `macos-14` CI runner)*.
-- **Create custom skins (zero code):** See [docs/SKIN-SPEC.md](docs/SKIN-SPEC.md) and `tools/pet-forge/cli.py`.
+- **macOS (13+):** `cd apps/desktop-mac && chmod +x build.sh && ./build.sh` *(note: macOS GUI verification requires real macOS hardware or the `macos-15` CI runner)*.
+- **Create custom skins (zero code):** in Studio choose *Skins → Create from image or emoji*, or see [docs/SKIN-SPEC.md](docs/SKIN-SPEC.md) and `tools/pet-forge/cli.py`.
 - **Emergency cursor toggle & restore:** `Ctrl+Alt+Shift+P` (Web/Extension/Windows) · `Ctrl+Opt+Cmd+P` (macOS).
-- **License note:** Core toolchain and `mochi-cat` are **MIT**; `snowball` is strictly **Personal-Use-Only** (fan tribute; swap default skin to `mochi-cat` or an original character for public redistribution).
+- **License note:** Core toolchain, `mochi-cat`, `muc`, `com`, `dau`, `khoai` and `que` are **MIT**; the `paw-*` cats and the Windows toy pointers come from PawCursor (**MIT**, © 2026 miniongk, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)); `snowball` is strictly **Personal-Use-Only** (fan tribute; swap the default skin to `muc` or another original character for public redistribution).
