@@ -13,17 +13,6 @@
   user-select: none;
 }
 
-.playground-stage.is-replace-cursor {
-  cursor: none;
-}
-
-.playground-stage.is-replace-cursor button,
-.playground-stage.is-replace-cursor a,
-.playground-stage.is-replace-cursor input,
-.playground-stage.is-replace-cursor textarea {
-  cursor: none;
-}
-
 /* Subtle interactive hint pill at top-center */
 .pg-status-banner {
   position: absolute;
@@ -572,7 +561,27 @@
   width: 100%;
   padding: var(--space-3) var(--space-5) var(--space-5);
   display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.act-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
+  gap: 6px;
+  margin-bottom: var(--space-2);
+}
+
+.act-row[hidden] {
+  display: none;
+}
+
+.act-row-label {
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .action-dock {

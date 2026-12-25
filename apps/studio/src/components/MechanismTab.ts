@@ -280,8 +280,7 @@ export class MechanismTab {
       this.lastTs = now;
 
       if (this.playing) {
-        const spec = this.skin.manifest.animations[this.state];
-        const fps = spec?.fps ?? 24;
+        const fps = this.renderer.getPlaybackFps(this.skin, this.state, this.direction);
         const count = this.renderer.getFrameCount(this.skin, this.state, this.direction);
         // Simulate subtle velocity on walk/run so ear & tail springs flex visibly!
         const springVx = this.state === 'run' ? 540 : this.state === 'walk' ? 220 : 0;

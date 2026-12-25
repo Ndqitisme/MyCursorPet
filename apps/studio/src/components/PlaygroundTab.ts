@@ -1,5 +1,6 @@
 import {
   createCursorPet,
+  type ActId,
   type CursorMode,
   type CursorPetController,
   type LanguageCode,
@@ -131,6 +132,7 @@ export class PlaygroundTab {
   private volumeIconEl!: HTMLDivElement;
   private volumeValEl!: HTMLSpanElement;
   private dockEl!: HTMLDivElement;
+  private actRowEl!: HTMLDivElement;
   private dockButtons = new Map<string, HTMLButtonElement>();
   private contextMenuEl: HTMLDivElement | null = null;
   private contextMenuFileId: string | null = null;
@@ -257,7 +259,10 @@ export class PlaygroundTab {
     this.dockEl = document.createElement('div');
     this.dockEl.className = 'action-dock';
     this.dockEl.setAttribute('role', 'toolbar');
-    dockWrap.append(this.dockEl);
+    this.actRowEl = document.createElement('div');
+    this.actRowEl.className = 'act-row';
+    this.actRowEl.setAttribute('role', 'toolbar');
+    dockWrap.append(this.actRowEl, this.dockEl);
 
     this.stageEl.append(
       this.statusBannerEl,
@@ -440,7 +445,6 @@ export class PlaygroundTab {
       this.controller.setScale(params.skin.manifest.displaySizePx ?? 64);
     }
 
-    this.stageEl.classList.toggle('is-replace-cursor', params.mode === 'replace');
     this.renderAll();
 
     // Sync open Note window, Info window, and Context Menu on skin/lang switch (U12 + B16)
@@ -1308,7 +1312,34 @@ export class PlaygroundTab {
   // Bottom 12-Action Dock (with live Honey Gold Oval Halo)
   // ---------------------------------------------------------------------------
 
+  /** Extra movements the skin declares; they are played on top of the 17 states. */
+  private renderActRow(): void {
+    const { actsLabel, acts } = getStrings(this.lang).playground;
+    const ids = Object.keys(this.skin.manifest.acts?.clips ?? {}) as ActId[];
+    this.actRowEl.hidden = ids.length === 0;
+    this.actRowEl.setAttribute('aria-label', actsLabel);
+    const title = document.createElement('span');
+    title.className = 'act-row-label';
+    title.textContent = actsLabel;
+    this.actRowEl.replaceChildren(
+      title,
+      ...ids.map((id) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pill-btn pressable';
+        btn.dataset.act = id;
+        btn.textContent = acts[id];
+        btn.addEventListener('click', () => {
+          this.controller?.triggerState('idle');
+          this.controller?.playAct(id);
+        });
+        return btn;
+      })
+    );
+  }
+
   private renderDock(): void {
+    this.renderActRow();
     const activeEl = document.activeElement as HTMLElement | null;
     const focusedAction = activeEl?.closest<HTMLElement>('.dock-item')?.dataset.action ?? null;
     this.dockEl.replaceChildren();
@@ -1331,9 +1362,14 @@ export class PlaygroundTab {
       canvas.style.width = '52px';
       canvas.style.height = '52px';
 
-      const targetSkin = action.isSwitchSkin ? this.nextSkinEntry.skin : this.skin;
+      const targetSkin = (action.isSwitchSkin && this.nextSkinEntry.skin) || this.skin;
       const ctx = prepareHiDpiCanvas(canvas, 52, 52);
-      if (ctx) {
+      if (action.isSwitchSkin && !this.nextSkinEntry.skin) {
+        // The next skin's pictures are not loaded: its portrait stands in
+        const face = new Image();
+        face.onload = () => ctx?.drawImage(face, 5, 4, 42, 42);
+        face.src = this.nextSkinEntry.avatarUrl ?? '';
+      } else if (ctx) {
         const previewDir = action.previewState === 'walk' ? 'W' : 'S';
         const count = this.renderer.getFrameCount(targetSkin, action.previewState, previewDir);
         const poseFrame =

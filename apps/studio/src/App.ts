@@ -1,5 +1,6 @@
 import type { CursorMode, Direction8, LanguageCode, SkinState } from '@mycursorpet/web';
 import { EmbedModal } from './components/EmbedModal';
+import { ImageSkinDialog } from './components/ImageSkinDialog';
 import { MechanismTab } from './components/MechanismTab';
 import { PlaygroundTab } from './components/PlaygroundTab';
 import { SpriteSheetTab } from './components/SpriteSheetTab';
@@ -25,6 +26,7 @@ export class StudioApp {
   private spriteSheetTab!: SpriteSheetTab;
   private mechanismTab!: MechanismTab;
   private embedModal!: EmbedModal;
+  private imageSkinDialog!: ImageSkinDialog;
   private dropzoneEl!: HTMLDivElement;
   private dropzoneTitleEl!: HTMLHeadingElement;
   private dropzoneSubEl!: HTMLParagraphElement;
@@ -46,7 +48,8 @@ export class StudioApp {
       onToggleLang: () => this.toggleLang(),
       onOpenEmbed: (triggerEl) => this.openEmbedModal(triggerEl),
       onSelectSkin: (skinId) => void this.selectSkin(skinId),
-      onImportFile: (file) => void this.importPetpack(file),
+      onImportFile: (file) => this.importFile(file),
+      onCreateFromImage: () => this.imageSkinDialog.open(this.lang),
     });
 
     const main = document.createElement('main');
@@ -81,16 +84,17 @@ export class StudioApp {
       this.showToast(getStrings(this.lang).toast.copiedCode, 'ok');
     });
 
+    this.imageSkinDialog = new ImageSkinDialog((petpack) => this.importPetpack(petpack));
+
     this.buildDropzone();
 
     this.toastStackEl = document.createElement('div');
     this.toastStackEl.className = 'toast-stack';
     this.toastStackEl.setAttribute('aria-live', 'polite');
 
-    shell.append(this.topBar.el, main, this.embedModal.el, this.dropzoneEl, this.toastStackEl);
+    shell.append(this.topBar.el, main, this.embedModal.el, this.imageSkinDialog.el, this.dropzoneEl, this.toastStackEl);
     root.replaceChildren(shell);
-
-    this.bindGlobalEvents();
+    shell.inert = true; // nothing works until the first skin is in
 
     // Load skins from /skins/ (falling back cleanly to enriched built-ins if needed)
     const activeSkin = await this.registry.initialize();
@@ -103,6 +107,8 @@ export class StudioApp {
       muted: this.muted,
       volume: this.volume,
     });
+    this.bindGlobalEvents();
+    shell.inert = false;
 
     // Apply URL deep-link params if present (e.g. ?tab=mechanism&bones=1)
     const params = new URLSearchParams(window.location.search);
@@ -202,7 +208,7 @@ export class StudioApp {
       const file = ev.dataTransfer?.files?.[0];
       if (!file) return;
       ev.preventDefault();
-      void this.importPetpack(file);
+      this.importFile(file);
     });
   }
 
@@ -272,6 +278,11 @@ export class StudioApp {
     const name = loaded.manifest.name[this.lang] ?? loaded.manifest.name.en;
     this.syncAllViews();
     this.showToast(s.toast.skinLoaded(name), 'ok');
+  }
+
+  private importFile(file: File): void {
+    if (file.type.startsWith('image/')) this.imageSkinDialog.open(this.lang, file);
+    else void this.importPetpack(file);
   }
 
   private async importPetpack(file: File): Promise<void> {

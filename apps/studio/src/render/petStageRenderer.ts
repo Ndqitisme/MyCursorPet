@@ -67,6 +67,15 @@ export class PetStageRenderer {
     return Math.max(1, skin.manifest.animations[state]?.frameCount ?? 16);
   }
 
+  /** Frames per second as played live: a rig state lasts its own duration, whatever its frame count. */
+  getPlaybackFps(skin: LoadedSkin, state: SkinState, direction: Direction8): number {
+    const rigMs = skin.rig?.animations?.[state]?.durationMs;
+    if (rigMs && this.getEffectiveMode(skin, state, direction) === 'rig') {
+      return (this.getFrameCount(skin, state, direction) * 1000) / rigMs;
+    }
+    return skin.manifest.animations[state]?.fps ?? 24;
+  }
+
   getEffectiveMode(skin: LoadedSkin, state: SkinState, direction: Direction8): 'rig' | 'sheet' {
     this.syncSkin(skin);
     const spec = skin.manifest.animations[state];
@@ -88,14 +97,15 @@ export class PetStageRenderer {
   ): { expression: ExpressionId; flipX: boolean; usedMode: 'rig' | 'sheet' } {
     this.syncSkin(opts.skin);
 
-    const { skin, state, direction, displaySize, canvasWidth, canvasHeight } = opts;
+    const { skin, state, displaySize, canvasWidth, canvasHeight } = opts;
+    const direction = skin.manifest.animations[state]?.directional === false ? 'S' : opts.direction;
     const cx = canvasWidth * 0.5;
     const anchorY = opts.anchorY ?? canvasHeight * 0.85;
     const count = Math.max(1, opts.frameCount);
     const clampedIdx = ((opts.frameIndex % count) + count) % count;
     const progress = count <= 1 ? 0 : clampedIdx / (count - 1);
     const animSpec = skin.manifest.animations[state];
-    const fps = animSpec?.fps ?? 24;
+    const fps = this.getPlaybackFps(skin, state, direction);
     const timeMs = opts.timeMs ?? (clampedIdx / Math.max(1, fps)) * 1000;
     const rollAngleDeg = state === 'roll' ? progress * 360 : undefined;
     const cm = CANONICAL_DIRECTION_MAP[direction] ?? CANONICAL_DIRECTION_MAP.S;

@@ -16,6 +16,7 @@ export interface TopBarCallbacks {
   onOpenEmbed: (triggerEl: HTMLButtonElement) => void;
   onSelectSkin: (skinId: string) => void;
   onImportFile: (file: File) => void;
+  onCreateFromImage: () => void;
 }
 
 export interface TopBarState {
@@ -43,6 +44,8 @@ export class TopBar {
   private langBtn!: HTMLButtonElement;
   private embedBtn!: HTMLButtonElement;
   private skinSwitcherEl!: HTMLDivElement;
+  private skinMenuBtn!: HTMLButtonElement;
+  private skinMenuEl!: HTMLDivElement;
   private fileInputEl!: HTMLInputElement;
   private resizeObserver: ResizeObserver;
   private currentState: TopBarState | null = null;
@@ -156,6 +159,24 @@ export class TopBar {
     this.skinSwitcherEl = document.createElement('div');
     this.skinSwitcherEl.className = 'skin-switcher';
 
+    this.skinMenuBtn = document.createElement('button');
+    this.skinMenuBtn.type = 'button';
+    this.skinMenuBtn.className = 'skin-menu-btn pressable';
+    this.skinMenuBtn.setAttribute('aria-expanded', 'false');
+    this.skinMenuBtn.setAttribute('aria-controls', 'skin-menu');
+    this.skinMenuBtn.addEventListener('click', () => this.setSkinMenuOpen(this.skinMenuEl.hidden));
+    this.skinMenuEl = document.createElement('div');
+    this.skinMenuEl.id = 'skin-menu';
+    this.skinMenuEl.className = 'skin-menu';
+    this.skinMenuEl.hidden = true;
+    document.addEventListener('pointerdown', this.handleOutsidePointer);
+    this.skinSwitcherEl.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape' || this.skinMenuEl.hidden) return;
+      ev.stopPropagation();
+      this.setSkinMenuOpen(false);
+      this.skinMenuBtn.focus();
+    });
+
     this.fileInputEl = document.createElement('input');
     this.fileInputEl.type = 'file';
     this.fileInputEl.accept = '.petpack,.zip,application/zip';
@@ -174,6 +195,16 @@ export class TopBar {
     this.el.append(brand, right);
   }
 
+  private setSkinMenuOpen(open: boolean): void {
+    this.skinMenuEl.hidden = !open;
+    this.skinMenuBtn.setAttribute('aria-expanded', String(open));
+    if (open) this.skinMenuEl.querySelector('.is-selected')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  private readonly handleOutsidePointer = (ev: PointerEvent): void => {
+    if (!this.skinSwitcherEl.contains(ev.target as Node)) this.setSkinMenuOpen(false);
+  };
+
   private handleTabKeydown(ev: KeyboardEvent, current: StudioTabId): void {
     const idx = TAB_ORDER.indexOf(current);
     let nextIdx = -1;
@@ -189,21 +220,16 @@ export class TopBar {
     }
   }
 
-  private renderSkinFaceInto(container: HTMLElement, skin: LoadedSkin, cssSize: number): void {
-    container.replaceChildren();
-    if (skin.avatarUrl) {
-      const img = document.createElement('img');
-      img.src = skin.avatarUrl;
-      img.alt = '';
-      img.width = cssSize;
-      img.height = cssSize;
-      img.onerror = () => {
-        container.replaceChildren(this.makeSkinCanvas(skin, cssSize));
-      };
-      container.append(img);
-      return;
-    }
-    container.append(this.makeSkinCanvas(skin, cssSize));
+  private renderSkinFaceInto(container: HTMLElement, avatarUrl: string | undefined, skin: LoadedSkin | null, cssSize: number): void {
+    const draw = (): void => container.replaceChildren(...(skin ? [this.makeSkinCanvas(skin, cssSize)] : []));
+    if (!avatarUrl) return draw();
+    const img = document.createElement('img');
+    img.src = avatarUrl;
+    img.alt = '';
+    img.width = cssSize;
+    img.height = cssSize;
+    img.onerror = draw;
+    container.replaceChildren(img);
   }
 
   private makeSkinCanvas(skin: LoadedSkin, cssSize: number): HTMLCanvasElement {
@@ -244,7 +270,7 @@ export class TopBar {
     const s = getStrings(state.lang);
 
     // Brand avatar & skin badge (truncated cleanly for very long names — V2B3)
-    this.renderSkinFaceInto(this.brandAvatarEl, state.activeSkin, 28);
+    this.renderSkinFaceInto(this.brandAvatarEl, state.activeSkin.avatarUrl, state.activeSkin, 28);
     const activeSkinName =
       state.activeSkin.manifest.name[state.lang] ?? state.activeSkin.manifest.name.en;
     this.brandSkinBadgeText.textContent = activeSkinName;
@@ -309,22 +335,50 @@ export class TopBar {
     const focusedSkinId = activeEl?.closest<HTMLElement>('[data-skin-btn]')?.dataset.skinBtn ?? null;
     const focusedImport = Boolean(activeEl?.closest('.skin-import-btn'));
 
-    this.skinSwitcherEl.replaceChildren();
-    let restoreTarget: HTMLButtonElement | null = null;
+    const menuFocused = activeEl === this.skinMenuBtn;
+    const face = document.createElement('span');
+    face.className = 'skin-menu-face';
+    this.renderSkinFaceInto(face, state.activeSkin.avatarUrl, state.activeSkin, 24);
+    const caret = document.createElement('span');
+    caret.className = 'skin-menu-label';
+    caret.textContent = s.topbar.skinMenu;
+    this.skinMenuBtn.replaceChildren(face, caret);
+    this.skinMenuBtn.title = s.topbar.skinMenu;
+    this.skinMenuBtn.setAttribute('aria-label', `${s.topbar.switchSkinPrefix}: ${activeSkinName}`);
+
+    this.skinMenuEl.replaceChildren();
+    let restoreTarget: HTMLButtonElement | null = menuFocused ? this.skinMenuBtn : null;
     for (const entry of state.skins) {
+      const selected = entry.id === state.activeSkin.id;
       const avatarBtn = document.createElement('button');
       avatarBtn.type = 'button';
-      avatarBtn.className = `skin-avatar-btn pressable${entry.id === state.activeSkin.id ? ' is-selected' : ''}`;
+      avatarBtn.className = `skin-avatar-btn pressable${selected ? ' is-selected' : ''}`;
       avatarBtn.dataset.skinBtn = entry.id;
-      const skinName = entry.skin.manifest.name[state.lang] ?? entry.skin.manifest.name.en;
-      avatarBtn.title = skinName;
+      const skinName = entry.manifest.name[state.lang] ?? entry.manifest.name.en;
       avatarBtn.setAttribute('aria-label', `${s.topbar.switchSkinPrefix} ${skinName}`);
-      avatarBtn.setAttribute('aria-pressed', String(entry.id === state.activeSkin.id));
-      this.renderSkinFaceInto(avatarBtn, entry.skin, 24);
+      avatarBtn.setAttribute('aria-pressed', String(selected));
+      const pic = document.createElement('span');
+      pic.className = 'skin-avatar-pic';
+      this.renderSkinFaceInto(pic, entry.avatarUrl, entry.skin, 44);
+      const nameEl = document.createElement('span');
+      nameEl.className = 'skin-avatar-name';
+      nameEl.textContent = skinName;
+      nameEl.title = skinName;
+      avatarBtn.append(pic, nameEl);
       avatarBtn.addEventListener('click', () => this.callbacks.onSelectSkin(entry.id));
       if (focusedSkinId === entry.id) restoreTarget = avatarBtn;
-      this.skinSwitcherEl.append(avatarBtn);
+      this.skinMenuEl.append(avatarBtn);
     }
+    const createBtn = document.createElement('button');
+    createBtn.type = 'button';
+    createBtn.className = 'pill-btn pressable skin-create-btn';
+    createBtn.append(makeIcon('sparkles', 14), s.topbar.createFromImage);
+    createBtn.addEventListener('click', () => {
+      this.setSkinMenuOpen(false);
+      this.callbacks.onCreateFromImage();
+    });
+    this.skinMenuEl.append(createBtn);
+    this.skinSwitcherEl.replaceChildren(this.skinMenuBtn, this.skinMenuEl);
 
     const importBtn = document.createElement('button');
     importBtn.type = 'button';
@@ -346,5 +400,6 @@ export class TopBar {
 
   destroy(): void {
     this.resizeObserver.disconnect();
+    document.removeEventListener('pointerdown', this.handleOutsidePointer);
   }
 }

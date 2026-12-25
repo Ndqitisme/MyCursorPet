@@ -2,6 +2,7 @@ import {
   loadSkinFromUrl,
   loadSkinFromZip,
   type LoadedSkin,
+  type SkinManifest,
 } from '@mycursorpet/web';
 import { buildEnrichedFallbackSkin, makeProceduralPropCanvas } from './fallbackSkins';
 
@@ -9,10 +10,13 @@ export interface RegisteredSkinEntry {
   id: string;
   source: 'builtin' | 'imported';
   url?: string;
-  skin: LoadedSkin;
+  manifest: SkinManifest;
+  avatarUrl?: string;
+  /** Pictures are loaded the first time the skin is chosen. */
+  skin: LoadedSkin | null;
 }
 
-const DEFAULT_SKIN_IDS = ['snowball', 'mochi-cat'];
+const DEFAULT_SKIN_IDS = ['snowball', 'mochi-cat', 'muc'];
 
 export class SkinRegistry {
   private entries: RegisteredSkinEntry[] = [];
@@ -39,8 +43,16 @@ export class SkinRegistry {
     const loaded = await Promise.all(
       discoveredIds.map(async (id): Promise<RegisteredSkinEntry> => {
         const url = `/skins/${id}`;
-        const skin = await this.loadWithFallback(id, url);
-        return { id: skin.id, source: 'builtin', url, skin };
+        try {
+          const res = await fetch(`${url}/manifest.json`);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const manifest = (await res.json()) as SkinManifest;
+          if (!manifest.id || !manifest.name) throw new Error('invalid manifest');
+          return { id: manifest.id, source: 'builtin', url, manifest, avatarUrl: manifest.avatar && `${url}/${manifest.avatar}`, skin: null };
+        } catch {
+          const skin = await buildEnrichedFallbackSkin(id);
+          return { id: skin.id, source: 'builtin', url, manifest: skin.manifest, skin };
+        }
       })
     );
 
@@ -58,7 +70,7 @@ export class SkinRegistry {
     });
 
     this.activeId = this.entries[0]?.id ?? 'snowball';
-    return this.getActiveSkin();
+    return (await this.selectSkin(this.activeId)) ?? this.getActiveSkin();
   }
 
   private async loadWithFallback(id: string, url: string): Promise<LoadedSkin> {
@@ -85,9 +97,9 @@ export class SkinRegistry {
   }
 
   getActiveSkin(): LoadedSkin {
-    const found = this.entries.find((e) => e.id === this.activeId);
-    if (found) return found.skin;
-    return this.entries[0]!.skin;
+    const skin = this.entries.find((e) => e.id === this.activeId)?.skin;
+    if (!skin) throw new Error(`Skin "${this.activeId}" is not loaded.`);
+    return skin;
   }
 
   getNextSkinEntry(): RegisteredSkinEntry {
@@ -101,14 +113,13 @@ export class SkinRegistry {
     const entry = this.entries.find((e) => e.id === id);
     if (!entry) return null;
 
-    // If a builtin skin was previously loaded as fallback, opportunistically retry real manifest
-    if (entry.source === 'builtin' && entry.skin.isFallback && entry.url) {
-      const refreshed = await this.loadWithFallback(entry.id, entry.url);
+    // First use, or a skin that only had its stand-in: fetch the real one
+    if (!entry.skin || (entry.source === 'builtin' && entry.skin.isFallback)) {
+      const fresh = await this.loadWithFallback(entry.id, entry.url!);
+      entry.skin = fresh;
       if (seq !== this.loadSeq) return null; // Stale request ignored (GD5)
-      entry.skin = refreshed;
     }
 
-    if (seq !== this.loadSeq) return null;
     this.activeId = entry.id;
     return entry.skin;
   }
@@ -126,13 +137,14 @@ export class SkinRegistry {
       skin.propImage = makeProceduralPropCanvas(propKind);
     }
 
+    const entry: RegisteredSkinEntry = { id: skin.id, source: 'imported', manifest: skin.manifest, avatarUrl: skin.avatarUrl, skin };
     // Replace existing imported skin with same ID (releasing old Object URLs cleanly)
     const existingIdx = this.entries.findIndex((e) => e.id === skin.id);
     if (existingIdx >= 0) {
-      this.entries[existingIdx]!.skin.dispose?.();
-      this.entries[existingIdx] = { id: skin.id, source: 'imported', skin };
+      this.entries[existingIdx]!.skin?.dispose?.();
+      this.entries[existingIdx] = entry;
     } else {
-      this.entries.push({ id: skin.id, source: 'imported', skin });
+      this.entries.push(entry);
     }
 
     if (seq === this.loadSeq) {
@@ -143,7 +155,7 @@ export class SkinRegistry {
 
   dispose(): void {
     for (const e of this.entries) {
-      e.skin.dispose?.();
+      e.skin?.dispose?.();
     }
   }
 }

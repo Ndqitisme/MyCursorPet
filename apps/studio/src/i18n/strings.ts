@@ -1,4 +1,4 @@
-import type { LanguageCode, SkinState } from '@mycursorpet/web';
+import type { ActId, LanguageCode, SkinState } from '@mycursorpet/web';
 
 export interface StudioStrings {
   appTitle: string;
@@ -20,8 +20,12 @@ export interface StudioStrings {
     importPetpack: string;
     importPetpackShort: string;
     switchSkinPrefix: string;
+    skinMenu: string;
+    createFromImage: string;
   };
   playground: {
+    actsLabel: string;
+    acts: Record<ActId, string>;
     statusPrefix: string;
     replaceHint: string;
     volumeLabel: string;
@@ -105,6 +109,22 @@ export interface StudioStrings {
     noteExtension: string;
     close: string;
   };
+  imageSkin: {
+    title: string;
+    name: string;
+    pickImage: string;
+    emoji: string;
+    emojiHint: string;
+    removeBackground: string;
+    previewEmpty: string;
+    use: string;
+    save: string;
+    close: string;
+    tooLarge: string;
+    emptyImage: string;
+    unreadable: string;
+    failed: (reason: string) => string;
+  };
   dropzone: {
     title: string;
     subtitle: string;
@@ -143,8 +163,12 @@ const VI_STRINGS: StudioStrings = {
     importPetpack: 'Nạp .petpack',
     importPetpackShort: 'Nạp',
     switchSkinPrefix: 'Chọn skin',
+    skinMenu: 'Bộ skin',
+    createFromImage: 'Tạo skin từ ảnh hoặc emoji',
   },
   playground: {
+    actsLabel: 'Động tác phụ',
+    acts: { pet: 'Được vuốt ve', wash: 'Rửa mặt', knead: 'Nhồi chân', ear_scratch: 'Gãi tai', peek_bug: 'Ngó con bọ', pounce: 'Nhảy vồ', startle: 'Giật mình' },
     statusPrefix: 'Trạng thái:',
     replaceHint: 'Đang thay con trỏ — nhấn Ctrl+Alt+Shift+P để khôi phục nhanh',
     volumeLabel: 'Âm lượng',
@@ -239,8 +263,24 @@ const VI_STRINGS: StudioStrings = {
       'Cài đặt thư mục apps/extension/ ở chế độ Developer Mode (Load unpacked) trên Chrome hoặc Edge để mang thú cưng lên mọi trang web.',
     close: 'Đóng hộp thoại',
   },
+  imageSkin: {
+    title: 'Tạo skin từ ảnh hoặc emoji',
+    name: 'Tên skin',
+    pickImage: 'Chọn ảnh',
+    emoji: 'Hoặc nhập một emoji',
+    emojiHint: 'Ví dụ: 🐸',
+    removeBackground: 'Xóa nền một màu quanh ảnh',
+    previewEmpty: 'Chọn ảnh hoặc nhập emoji để xem trước tại đây',
+    use: 'Tạo và dùng',
+    save: 'Tải .petpack',
+    close: 'Đóng hộp thoại',
+    tooLarge: 'Ảnh lớn hơn 20 MB. Chọn ảnh nhỏ hơn.',
+    emptyImage: 'Ảnh không còn phần nào hiển thị. Bỏ chọn "Xóa nền" hoặc chọn ảnh khác.',
+    unreadable: 'Không đọc được ảnh. Chọn tệp PNG, JPG, WebP hoặc SVG.',
+    failed: (reason) => `Không tạo được skin: ${reason}`,
+  },
   dropzone: {
-    title: 'Thả tệp .petpack hoặc .zip để nạp Skin ngay',
+    title: 'Thả tệp .petpack hoặc ảnh để thêm skin',
     subtitle: 'Không cần sửa mã nguồn — tự đọc manifest.json, khung hình, khung xương và âm thanh.',
   },
   toast: {
@@ -295,8 +335,12 @@ const EN_STRINGS: StudioStrings = {
     importPetpack: 'Import .petpack',
     importPetpackShort: 'Import',
     switchSkinPrefix: 'Select skin',
+    skinMenu: 'Skins',
+    createFromImage: 'Create from image or emoji',
   },
   playground: {
+    actsLabel: 'Extra movements',
+    acts: { pet: 'Being petted', wash: 'Wash face', knead: 'Knead', ear_scratch: 'Scratch ear', peek_bug: 'Watch a bug', pounce: 'Pounce', startle: 'Startle' },
     statusPrefix: 'State:',
     replaceHint: 'Replace cursor active — press Ctrl+Alt+Shift+P to restore immediately',
     volumeLabel: 'Volume',
@@ -391,8 +435,24 @@ const EN_STRINGS: StudioStrings = {
       'Load apps/extension/ via Chrome or Edge Extensions → Developer Mode → Load unpacked to bring your pet to every website.',
     close: 'Close dialog',
   },
+  imageSkin: {
+    title: 'Create a skin from an image or emoji',
+    name: 'Skin name',
+    pickImage: 'Choose image',
+    emoji: 'Or enter one emoji',
+    emojiHint: 'Example: 🐸',
+    removeBackground: 'Remove the plain background',
+    previewEmpty: 'Choose an image or enter an emoji to preview it here',
+    use: 'Create and use',
+    save: 'Download .petpack',
+    close: 'Close dialog',
+    tooLarge: 'The image is larger than 20 MB. Choose a smaller one.',
+    emptyImage: 'Nothing of the image is left. Clear "Remove the plain background" or choose another image.',
+    unreadable: 'Cannot read the image. Choose a PNG, JPG, WebP or SVG file.',
+    failed: (reason) => `Cannot create the skin: ${reason}`,
+  },
   dropzone: {
-    title: 'Drop a .petpack or .zip file to load skin',
+    title: 'Drop a .petpack or an image to add a skin',
     subtitle: 'Zero code edits — parses manifest.json, sprites, 2.5D rig, and audio automatically.',
   },
   toast: {
