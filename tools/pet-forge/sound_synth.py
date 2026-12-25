@@ -269,6 +269,24 @@ def _mc_double_swipe() -> np.ndarray:
     return np.concatenate([p1, gap, p2])
 
 
+def _repitch(fn: Callable[[], np.ndarray], factor: float) -> Callable[[], np.ndarray]:
+    """Same recording, played faster (higher, factor > 1) or slower (lower)."""
+    def run() -> np.ndarray:
+        x = fn()
+        return np.interp(np.arange(0, len(x) - 1, factor), np.arange(len(x)), x)
+    return run
+
+
+def _dog_woof() -> np.ndarray:
+    def bark(f0: float, seconds: float) -> np.ndarray:
+        t = np.arange(int(SAMPLE_RATE * seconds)) / SAMPLE_RATE
+        phase = 2 * np.pi * np.cumsum(f0 * (1 + .55 * np.exp(-t / .03)) * (1 - .35 * t / seconds)) / SAMPLE_RATE
+        tone = sum(np.sin(k * phase) / k ** .8 for k in range(1, 9))
+        rasp = np.random.default_rng(7).normal(size=len(t)) * np.exp(-t / .03) * .8
+        return (np.tanh(1.4 * tone) + rasp) * np.minimum(1, t / .006) * np.exp(-t / (seconds * .32))
+    return np.concatenate([bark(250, .19), np.zeros(int(SAMPLE_RATE * .06)), bark(225, .23)])
+
+
 SKIN_SOUND_BANKS: dict[str, dict[str, tuple[Callable[[], np.ndarray], float]]] = {
     "snowball": {
         "voice": (_sb_voice, 0.72),
@@ -298,7 +316,26 @@ SKIN_SOUND_BANKS: dict[str, dict[str, tuple[Callable[[], np.ndarray], float]]] =
         "loading": (_mc_bell, 0.58),
         "step": (_sb_step, 0.42),
     },
+    "muc": {
+        "voice": (_mc_voice, 0.70),
+        "left_paw": (_sb_left_paw, 0.60),
+        "right_paw": (_sb_right_paw, 0.60),
+        "both_paws": (_mc_double_swipe, 0.68),
+        "purr_turn": (_mc_purr, 0.65),
+        "spin_fall": (_sb_spin_fall, 0.66),
+        "roll": (_sb_roll, 0.56),
+        "sleep": (_mc_purr, 0.48),
+        "wake_up": (_mc_wake_trill, 0.66),
+        "drag_toy": (_mc_bell, 0.62),
+        "loading": (_mc_bell, 0.58),
+        "step": (_sb_step, 0.42),
+    },
 }
+SKIN_SOUND_BANKS["com"] = SKIN_SOUND_BANKS["snowball"]
+SKIN_SOUND_BANKS["que"] = {**SKIN_SOUND_BANKS["muc"], "voice": (_repitch(_mc_voice, 1.45), .66), "wake_up": (_repitch(_mc_wake_trill, 1.3), .62)}
+SKIN_SOUND_BANKS["khoai"] = {**SKIN_SOUND_BANKS["muc"], "voice": (_repitch(_mc_voice, .62), .70), "wake_up": (_repitch(_mc_wake_trill, .65), .62),
+                             "purr_turn": (_repitch(_mc_purr, .8), .65), "sleep": (_repitch(_mc_purr, .8), .46)}
+SKIN_SOUND_BANKS["dau"] = {**SKIN_SOUND_BANKS["muc"], "voice": (_dog_woof, .70), "wake_up": (_repitch(_dog_woof, 1.35), .55)}
 
 
 def generate_skin_sounds(skin_id: str, output_dir: str | Path) -> list[dict[str, object]]:

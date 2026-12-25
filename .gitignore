@@ -65,3 +65,9 @@ temp/
 Thumbs.db
 Desktop.ini
 ehthumbs.db
+
+# Study copies of other projects (cat-cursor carries no licence: never republish)
+references/origin_repo/
+
+# Packed skins: rebuilt from the skin folders by tools/pet-forge
+skins/*/preview/*.petpack

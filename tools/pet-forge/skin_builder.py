@@ -440,6 +440,7 @@ def pack_core_spec_atlas(
     frame_size: int = 256,
     baseline_y: int = 224,
     max_cols: int = 16,
+    trim_pad: int | None = None,
 ) -> dict[str, Any]:
     """Pack frames[anim][dir] -> list[np.ndarray] into core-spec 1.0.0 atlas.png/webp/json.
 
@@ -457,6 +458,9 @@ def pack_core_spec_atlas(
 
     if not flat:
         raise ValueError("No frames provided for atlas packing.")
+    if trim_pad is not None:
+        sheet, frames_json = _pack_trimmed(flat, frame_size, baseline_y, trim_pad)
+        return _write_atlas(skin_id, sheet, frames_json, len(flat), output_dir, frame_size, baseline_y, trim_pad)
 
     total = len(flat)
     cols = min(max_cols, max(1, int(math.ceil(math.sqrt(total)))))
@@ -489,11 +493,53 @@ def pack_core_spec_atlas(
             }
         )
 
+    return _write_atlas(skin_id, sheet, frames_json, total, output_dir, frame_size, baseline_y, 0)
+
+
+def _pack_trimmed(flat, frame_size: int, baseline_y: int, pad: int):
+    """Cut each frame to its visible box and place the boxes on shelves, tallest first.
+
+    offsetX/offsetY say where the box sat in the full frame, so runtimes draw it exactly as if it were untrimmed.
+    """
+    boxes = []
+    for key in flat:
+        arr = clean_alpha_threshold(key[3], alpha_cutoff=ALPHA_CUTOFF_DEFAULT, keep_multi=True)
+        ys, xs = np.nonzero(arr[..., 3])
+        x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+        boxes.append((key[:3], arr[y0:y1, x0:x1], x0, y0))
+    area = sum((b[1].shape[0] + pad) * (b[1].shape[1] + pad) for b in boxes)
+    width = min(4096, int(math.ceil(math.sqrt(area * 1.06) / 64)) * 64)
+    placed, x, y, shelf = {}, pad, pad, 0
+    for key, img, x0, y0 in sorted(boxes, key=lambda b: (-b[1].shape[0], b[0])):
+        h, w = img.shape[:2]
+        if x + w + pad > width:
+            x, y, shelf = pad, y + shelf + pad, 0
+        placed[key] = (x, y, img, x0, y0)
+        x, shelf = x + w + pad, max(shelf, h)
+    sheet = np.zeros((y + shelf + pad, width, 4), dtype=np.uint8)
+    frames_json: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for anim, direction, idx, _ in flat:
+        px, py, img, x0, y0 = placed[(anim, direction, idx)]
+        h, w = img.shape[:2]
+        sheet[py : py + h, px : px + w] = img
+        frames_json.setdefault(anim, {}).setdefault(direction, []).append(
+            {"index": idx, "x": px, "y": py, "w": w, "h": h, "anchorX": frame_size // 2, "anchorY": baseline_y,
+             "offsetX": x0, "offsetY": y0, "sourceW": frame_size, "sourceH": frame_size}
+        )
+    return sheet, frames_json
+
+
+def pack_act_atlas(skin_id: str, acts: dict[str, dict[str, list[np.ndarray]]], output_dir: str | Path, *, frame_size: int, baseline_y: int, pad: int = 6) -> dict[str, Any]:
+    """Pack the optional extra movements into acts.png/webp/json, a second atlas that runtimes load on their own."""
+    flat = [(act, d, i, f) for act, views in acts.items() for d, seq in views.items() for i, f in enumerate(seq)]
+    sheet, frames_json = _pack_trimmed(flat, frame_size, baseline_y, pad)
+    return _write_atlas(skin_id, sheet, frames_json, len(flat), output_dir, frame_size, baseline_y, pad, "acts")
+
+
+def _write_atlas(skin_id, sheet, frames_json, total: int, output_dir, frame_size: int, baseline_y: int, padding: int, stem: str = "atlas") -> dict[str, Any]:
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    png_path = out_dir / "atlas.png"
-    webp_path = out_dir / "atlas.webp"
-    json_path = out_dir / "atlas.json"
+    png_path, webp_path, json_path = (out_dir / f"{stem}{ext}" for ext in (".png", ".webp", ".json"))
 
     pil = Image.fromarray(sheet, mode="RGBA")
     pil.save(png_path, format="PNG", compress_level=6)
@@ -503,15 +549,15 @@ def pack_core_spec_atlas(
     atlas_doc = {
         "schemaVersion": "1.0.0",
         "skinId": skin_id,
-        "imageWebp": "atlas.webp",
-        "imagePng": "atlas.png",
-        "atlasWidth": atlas_w,
-        "atlasHeight": atlas_h,
+        "imageWebp": webp_path.name,
+        "imagePng": png_path.name,
+        "atlasWidth": sheet.shape[1],
+        "atlasHeight": sheet.shape[0],
         "frameWidth": frame_size,
         "frameHeight": frame_size,
         "baselineY": baseline_y,
         "baselineTolerancePx": 2,
-        "paddingPx": 0,
+        "paddingPx": padding,
         "pixelRatio": 4,
         "alphaCutoff": ALPHA_CUTOFF_DEFAULT,
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -519,8 +565,8 @@ def pack_core_spec_atlas(
     }
     json_path.write_text(json.dumps(atlas_doc, indent=2, ensure_ascii=False), encoding="utf-8")
     return {
-        "atlasWidth": atlas_w,
-        "atlasHeight": atlas_h,
+        "atlasWidth": sheet.shape[1],
+        "atlasHeight": sheet.shape[0],
         "totalFrames": total,
         "pngBytes": png_path.stat().st_size,
         "webpBytes": webp_path.stat().st_size,
@@ -558,6 +604,8 @@ def render_all17_contact_sheet(
     output_path: str | Path,
     *,
     inner_hex: str = DEFAULT_INNER_HEX,
+    frame_size: int = 256,
+    baseline_y: int = 224,
 ) -> Path:
     """Render a compact visual contact sheet of all 17 animations (4 preview frames per state)
     plus the 5 canonical directions of Walk so every animation can be inspected at a glance.
@@ -581,7 +629,7 @@ def render_all17_contact_sheet(
     draw = ImageDraw.Draw(board)
     draw.rectangle([0, 0, total_w, header_h], fill=(24, 28, 36))
     draw.text((20, 14), f"{skin_name} — Full 17-Animation Contact Sheet + 5-View Turnaround", fill=(255, 255, 255), font=font_title)
-    draw.text((20, 42), f"All frames 256x256 RGBA · baselineY=224 · alpha<16=0 · inner {inner_hex} + outer #FFFFFF", fill=(203, 213, 225), font=font_sub)
+    draw.text((20, 42), f"All frames {frame_size}x{frame_size} RGBA · baselineY={baseline_y} · alpha<16=0 · inner {inner_hex} + outer #FFFFFF", fill=(203, 213, 225), font=font_sub)
 
     for idx, anim in enumerate(CANONICAL_STATES):
         r = idx // grid_cols
@@ -647,7 +695,7 @@ def create_petpack_zip(
     sdir = Path(skin_dir)
     dest = Path(output_petpack)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    include_roots = {"manifest.json", "atlas", "rig", "props", "sounds", "preview"}
+    include_roots = {"manifest.json", "LICENSE.txt", "atlas", "rig", "props", "sounds", "preview"}
 
     with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for p in sorted(sdir.rglob("*")):
@@ -659,9 +707,9 @@ def create_petpack_zip(
                 continue
             if p.suffix.lower() == ".petpack" or p.name.startswith("phase0_"):
                 continue
-            if top == "atlas" and p.name not in ("atlas.json", "atlas.webp", "atlas.png"):
+            if top == "atlas" and p.stem not in ("atlas", "acts"):
                 continue
-            if web_only and top == "atlas" and p.name == "atlas.png":
+            if web_only and top == "atlas" and p.suffix == ".png":
                 continue
             if top == "preview" and p.name not in ("avatar.png",):
                 continue

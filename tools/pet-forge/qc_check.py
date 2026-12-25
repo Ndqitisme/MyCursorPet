@@ -282,7 +282,7 @@ def audit_skin_assets(
         d = sdir / sub
         if d.is_dir():
             targets.extend(sorted(d.glob("*.png")))
-    for single in ("preview/avatar.png", "atlas/atlas.png"):
+    for single in ("preview/avatar.png", "atlas/atlas.png", "atlas/acts.png"):
         p = sdir / single
         if p.is_file():
             targets.append(p)

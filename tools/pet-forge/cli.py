@@ -254,6 +254,9 @@ def _cmd_build(args: argparse.Namespace) -> int:
     if args.skin in ("mochi-cat", "all"):
         from build_mochi_cat import build_mochi_cat
         build_mochi_cat()
+    if args.skin in ("muc", "all"):
+        from build_muc import build_muc
+        build_muc()
     return 0
 
 
@@ -335,12 +338,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_qc.set_defaults(func=_cmd_qc)
 
     p_snd = sub.add_parser("sounds", help="Synthesize clean WAV sound effects for a skin")
-    p_snd.add_argument("--skin", default="snowball", choices=["snowball", "mochi-cat"])
+    p_snd.add_argument("--skin", default="snowball", choices=["snowball", "mochi-cat", "muc"])
     p_snd.add_argument("--out-dir", required=True)
     p_snd.set_defaults(func=_cmd_sounds)
 
     p_bld = sub.add_parser("build", help="Build & core-spec-validate full skin pack(s)")
-    p_bld.add_argument("--skin", default="all", choices=["snowball", "mochi-cat", "all"])
+    p_bld.add_argument("--skin", default="all", choices=["snowball", "mochi-cat", "muc", "all"])
     p_bld.set_defaults(func=_cmd_build)
 
     return parser
