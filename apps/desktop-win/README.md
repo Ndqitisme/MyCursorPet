@@ -31,6 +31,9 @@
 # Biên dịch
 dotnet build apps/desktop-win/MyCursorPet.csproj -c Release
 
+# Đóng gói một file dist/MyCursorPet.exe chạy trên máy không cài .NET (Windows 10/11 x64)
+dotnet publish apps/desktop-win/MyCursorPet.csproj -p:PublishProfile=win-x64
+
 # Chạy ứng dụng khay hệ thống (mặc định Companion Mode, Tiếng Việt)
 apps/desktop-win/bin/Release/net10.0-windows/MyCursorPet.exe
 
