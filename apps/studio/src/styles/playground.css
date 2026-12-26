@@ -13,17 +13,17 @@
   user-select: none;
 }
 
-/* Subtle interactive hint pill at top-center */
+/* Subtle interactive status pill at top-center (auto-fades while calm idle in companion mode) */
 .pg-status-banner {
   position: absolute;
-  top: var(--space-4);
+  top: var(--space-3);
   left: 50%;
-  transform: translateX(-50%);
+  transform: translate(-50%, -6px);
   z-index: var(--z-props);
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 13px;
+  padding: 5px 12px;
   border-radius: var(--radius-pill);
   background: var(--bg-glass-fallback);
   border: 1px solid var(--border-subtle);
@@ -35,6 +35,22 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  opacity: 0;
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
+}
+
+.pg-status-banner.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.pg-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 44;
 }
 
 @supports (backdrop-filter: blur(14px)) {
@@ -154,6 +170,56 @@
   font-weight: 800;
   letter-spacing: 0.05em;
   color: var(--text-muted);
+}
+
+.finder-doc-icon.is-zip {
+  background: linear-gradient(180deg, var(--bg-surface) 0%, var(--bg-subtle) 100%);
+}
+
+.finder-zip-track {
+  position: absolute;
+  top: 4px;
+  bottom: 22px;
+  left: 50%;
+  width: 8px;
+  transform: translateX(-50%);
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--border-strong) 0 2px,
+    transparent 2px 4px
+  );
+  border-radius: 2px;
+}
+
+.finder-zip-pull {
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  width: 10px;
+  height: 7px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: var(--accent);
+  border: 1px solid var(--border-strong);
+}
+
+.finder-doc-ext.is-zip {
+  color: var(--accent-text);
+}
+
+.finder-rename-input {
+  width: 112px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  border: 1.5px solid var(--finder-blue);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 2px rgba(10, 102, 255, 0.22);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+  outline: none;
 }
 
 .finder-file.is-selected .finder-doc-icon {
@@ -430,72 +496,69 @@
   word-break: break-word;
 }
 
-/* Physics Draggable Toy Prop (Carrot / Yarn Ball) */
-.prop-toy {
+/* Auto-Hide Left-Edge Volume OSD (collapses to a quiet edge tab until hovered/dragged/key-triggered) */
+.volume-osd {
   position: absolute;
-  top: 0;
   left: 0;
-  z-index: 24;
-  width: 66px;
-  height: 66px;
+  top: 50%;
+  transform: translateY(-56%);
+  z-index: var(--z-props);
+  display: flex;
+  align-items: center;
+  padding: 16px 12px 16px 0;
+}
+
+.volume-osd-handle {
+  position: relative;
+  z-index: 2;
+  width: 14px;
+  height: 60px;
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-left: none;
+  box-shadow: var(--shadow-xs);
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: grab;
-  touch-action: none;
-  will-change: transform;
-  filter: drop-shadow(0 8px 10px rgba(15, 18, 25, 0.16));
+  transition: opacity 180ms var(--ease-out), width 160ms var(--ease-out), background-color 140ms var(--ease-out);
 }
 
-.prop-toy:active,
-.prop-toy.is-dragging {
-  cursor: grabbing;
-  filter: drop-shadow(0 14px 18px rgba(15, 18, 25, 0.24));
-}
-
-.prop-toy canvas,
-.prop-toy img {
-  width: 58px;
-  height: 58px;
-  object-fit: contain;
-  pointer-events: none;
-  display: block;
-}
-
-.prop-toy-hint {
-  position: absolute;
-  bottom: -20px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 2px 7px;
-  border-radius: var(--radius-pill);
+.volume-osd-handle:hover {
+  width: 18px;
   background: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  white-space: nowrap;
+}
+
+.volume-osd-handle-bar {
+  width: 3px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  opacity: 0.8;
+}
+
+.volume-osd.is-open .volume-osd-handle {
   opacity: 0;
   pointer-events: none;
-  transition: opacity 150ms var(--ease-out);
-  box-shadow: var(--shadow-xs);
 }
 
-.prop-toy:hover .prop-toy-hint {
-  opacity: 1;
-}
-
-/* Left Vertical Volume Slider (inspired directly by sample1.mp4 00:24) */
 .volume-rail-wrap {
-  position: absolute;
-  left: var(--space-5);
-  top: 50%;
-  transform: translateY(-58%);
-  z-index: var(--z-props);
+  position: relative;
+  margin-left: -4px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-2);
+  transform: translateX(-62px);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 220ms var(--ease-out), opacity 180ms var(--ease-out);
+}
+
+.volume-osd.is-open .volume-rail-wrap {
+  transform: translateX(6px);
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .volume-rail {
@@ -554,24 +617,54 @@
   box-shadow: var(--shadow-xs);
 }
 
-/* Bottom 12-Action Dock (matches sample1.mp4 & sample2.mp4) */
+/* Bottom 12-Action Living Borderless Dock (grounded cleanly directly onto canvas) */
 .action-dock-wrap {
   position: relative;
   z-index: var(--z-dock);
   width: 100%;
-  padding: var(--space-3) var(--space-5) var(--space-5);
+  padding: var(--space-2) var(--space-5) var(--space-4);
   display: flex;
   flex-direction: column;
   align-items: center;
 }
 
+.play-row,
 .act-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
+}
+
+.play-row {
+  gap: 4px var(--space-3);
   margin-bottom: var(--space-2);
+  opacity: 0.86;
+  transition: opacity 160ms var(--ease-out);
+}
+
+.play-row:hover,
+.play-row:focus-within {
+  opacity: 1;
+}
+
+/* Fits both labels, so the row stays put when the label changes */
+.toy-btn {
+  min-width: 108px;
+  height: 30px;
+  font-size: var(--text-caption);
+}
+
+.act-pill-btn {
+  height: 28px;
+  padding: 0 9px;
+  font-size: var(--text-caption);
+}
+
+.toy-btn:disabled {
+  opacity: 0.46;
+  pointer-events: none;
 }
 
 .act-row[hidden] {
@@ -581,27 +674,20 @@
 .act-row-label {
   font-size: var(--text-caption);
   font-weight: 600;
-  color: var(--text-secondary);
+  color: var(--text-muted);
+  margin-right: 2px;
 }
 
 .action-dock {
   display: grid;
-  grid-template-columns: repeat(12, minmax(76px, 94px));
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-lg);
-  background: var(--bg-glass-fallback);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--shadow-sm);
+  grid-template-columns: repeat(12, minmax(74px, 92px));
+  gap: var(--space-1);
+  padding: 6px 4px;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
   max-width: 100%;
-}
-
-@supports (backdrop-filter: blur(18px)) {
-  .action-dock {
-    background: var(--bg-glass);
-    backdrop-filter: blur(18px) saturate(160%);
-    -webkit-backdrop-filter: blur(18px) saturate(160%);
-  }
 }
 
 .dock-item {
@@ -613,14 +699,12 @@
   padding: 6px 4px 5px;
   border-radius: var(--radius-md);
   color: var(--text-secondary);
-  transition: transform 140ms var(--ease-spring), color 140ms var(--ease-out),
-    background-color 140ms var(--ease-out);
+  transition: transform 140ms var(--ease-spring), color 140ms var(--ease-out);
 }
 
 .dock-item:hover {
   transform: translateY(-2px);
   color: var(--text-primary);
-  background: rgba(128, 134, 148, 0.08);
 }
 
 .dock-item:active {
@@ -636,13 +720,13 @@
   justify-content: center;
 }
 
-/* Iconic Honey Gold Oval Ring under active dock pose (sample1 & sample2) */
+/* Iconic Honey Gold Perspective Oval under hovered / active dock pose */
 .dock-halo {
   position: absolute;
   bottom: 2px;
   left: 50%;
   width: 48px;
-  height: 16px;
+  height: 15px;
   border-radius: 50%;
   background: var(--accent);
   transform: translateX(-50%) scale(0.5);
@@ -651,9 +735,27 @@
   pointer-events: none;
 }
 
+.dock-item.is-spotlight .dock-halo {
+  opacity: 0.34;
+  transform: translateX(-50%) scale(0.78);
+}
+
+.dock-item:hover .dock-halo {
+  opacity: 0.72;
+  transform: translateX(-50%) scale(0.92);
+}
+
 .dock-item.is-active .dock-halo {
   opacity: 1;
   transform: translateX(-50%) scale(1);
+}
+
+.dock-item.is-loading-item.is-active .dock-halo {
+  background: conic-gradient(
+    from var(--load-deg, 0deg),
+    var(--accent) 0deg 255deg,
+    var(--accent-soft) 255deg 360deg
+  );
 }
 
 .dock-thumb-canvas {
@@ -722,9 +824,14 @@
     min-height: calc(100dvh - 100px);
   }
 
-  .volume-rail-wrap {
-    left: var(--space-2);
+  .volume-osd {
     top: 46%;
+    padding: 8px 8px 8px 0;
+  }
+
+  .volume-osd-handle {
+    width: 24px;
+    height: 64px;
   }
 
   .volume-rail {

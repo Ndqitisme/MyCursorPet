@@ -7,8 +7,11 @@
 const IDB_NAME = "MyCursorPetExtDB";
 const IDB_STORE = "petpacks";
 
+let dbPromise = null;
+
 function openPetpackDb() {
-  return new Promise((resolve, reject) => {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(IDB_NAME, 1);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -16,9 +19,23 @@ function openPetpackDb() {
         db.createObjectStore(IDB_STORE);
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error("IndexedDB open failed"));
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      db.onclose = () => {
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      dbPromise = null;
+      reject(req.error || new Error("IndexedDB open failed"));
+    };
   });
+  return dbPromise;
 }
 
 async function getPetpackBase64(skinId) {

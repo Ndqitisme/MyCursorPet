@@ -121,21 +121,36 @@ export function makeProceduralPropCanvas(kind: 'carrot' | 'yarn'): HTMLCanvasEle
 
 /**
  * Create a clean fallback LoadedSkin using @mycursorpet/web's calibrated 20-bone default rig,
- * enriched with any Phase 0 processed sprites & sounds already present under /skins/<id>/.
+ * enriched with canonical runtime sprites & sounds already present under /skins/<id>/.
  */
 export async function buildEnrichedFallbackSkin(skinId: string): Promise<LoadedSkin> {
   const skin = createFallbackSkin(skinId);
   const isSnowball = !skinId.includes('cat');
   const baseUrl = `/skins/${skin.id}`;
 
+  const canonicalSounds: Record<string, string> = {
+    voice: `${baseUrl}/sounds/voice.wav`,
+    left_paw: `${baseUrl}/sounds/left_paw.wav`,
+    right_paw: `${baseUrl}/sounds/right_paw.wav`,
+    both_paws: `${baseUrl}/sounds/both_paws.wav`,
+    purr_turn: `${baseUrl}/sounds/purr_turn.wav`,
+    spin_fall: `${baseUrl}/sounds/spin_fall.wav`,
+    roll: `${baseUrl}/sounds/roll.wav`,
+    sleep: `${baseUrl}/sounds/sleep.wav`,
+    wake_up: `${baseUrl}/sounds/wake_up.wav`,
+    drag_toy: `${baseUrl}/sounds/drag_toy.wav`,
+    loading: `${baseUrl}/sounds/loading.wav`,
+    step: `${baseUrl}/sounds/step.wav`,
+  };
+
   if (isSnowball) {
-    const [masterImg, carrotImg] = await Promise.all([
-      tryLoadImage(`${baseUrl}/processed/master_idle.png`),
-      tryLoadImage(`${baseUrl}/processed/carrot_prop.png`),
+    const [avatarImg, carrotImg] = await Promise.all([
+      tryLoadImage(`${baseUrl}/preview/avatar.png`),
+      tryLoadImage(`${baseUrl}/props/carrot.png`),
     ]);
 
-    if (masterImg) {
-      skin.avatarUrl = `${baseUrl}/processed/master_idle.png`;
+    if (avatarImg) {
+      skin.avatarUrl = `${baseUrl}/preview/avatar.png`;
     }
     skin.propImage = (carrotImg as CanvasImageLike | null) ?? makeProceduralPropCanvas('carrot');
     skin.manifest.actionLabels.loading = { vi: 'Đang tải (Tạ hồng)', en: 'Loading (Dumbbell)' };
@@ -144,22 +159,14 @@ export async function buildEnrichedFallbackSkin(skinId: string): Promise<LoadedS
       vi: ['FLUFFY!', 'GRRR!', 'CÀ RỐT!', 'ĐẠI CA THỎ!'],
       en: ['FLUFFY!', 'GRRR!', 'CARROT!', 'BUNNY BOSS!'],
     };
-    skin.soundUrls = {
-      voice: `${baseUrl}/sounds/voice_fluffy.wav`,
-      left_paw: `${baseUrl}/sounds/paw_tap.wav`,
-      right_paw: `${baseUrl}/sounds/paw_tap.wav`,
-      both_paws: `${baseUrl}/sounds/voice_rage.wav`,
-      purr_turn: `${baseUrl}/sounds/hop.wav`,
-      spin_fall: `${baseUrl}/sounds/spin_dizzy.wav`,
-      roll: `${baseUrl}/sounds/hop.wav`,
-      sleep: `${baseUrl}/sounds/sleep_zzz.wav`,
-      wake_up: `${baseUrl}/sounds/hop.wav`,
-      drag_toy: `${baseUrl}/sounds/carrot_crunch.wav`,
-      loading: `${baseUrl}/sounds/dumbbell_clink.wav`,
-      step: `${baseUrl}/sounds/hop.wav`,
-    };
+    skin.soundUrls = canonicalSounds;
   } else {
+    const avatarImg = await tryLoadImage(`${baseUrl}/preview/avatar.png`);
+    if (avatarImg) {
+      skin.avatarUrl = `${baseUrl}/preview/avatar.png`;
+    }
     skin.propImage = makeProceduralPropCanvas('yarn');
+    skin.soundUrls = canonicalSounds;
   }
 
   return skin;

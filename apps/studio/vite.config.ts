@@ -20,6 +20,7 @@ const MIME_TYPES: Record<string, string> = {
   '.mp3': 'audio/mpeg',
   '.m4a': 'audio/mp4',
   '.js': 'application/javascript; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
   '.petpack': 'application/zip',
   '.zip': 'application/zip',
 };
@@ -59,6 +60,11 @@ function copyRuntimeSkinsClean(srcSkinsRoot: string, destSkinsRoot: string): voi
 
     fs.mkdirSync(skinDest, { recursive: true });
     fs.copyFileSync(manifestSrc, path.join(skinDest, 'manifest.json'));
+
+    const licenseSrc = path.join(skinSrc, 'LICENSE.txt');
+    if (fs.existsSync(licenseSrc)) {
+      fs.copyFileSync(licenseSrc, path.join(skinDest, 'LICENSE.txt'));
+    }
 
     copyDirFiltered(path.join(skinSrc, 'atlas'), path.join(skinDest, 'atlas'), 'phase0_');
     copyDirFiltered(path.join(skinSrc, 'rig'), path.join(skinDest, 'rig'));

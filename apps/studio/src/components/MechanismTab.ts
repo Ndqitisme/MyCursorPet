@@ -8,6 +8,10 @@ import {
 } from '@mycursorpet/web';
 import { getStrings } from '../i18n/strings';
 import { PetStageRenderer, prepareHiDpiCanvas } from '../render/petStageRenderer';
+import { PRESETS, PRESET_IDS, type CharacterDesign, type PresetId } from '../services/characterDesign';
+import { CLIPS } from '../services/characterRig';
+import { CharacterPainter } from '../services/characterSkin';
+import { BASELINE, FRAME, type TrimmedFrame } from '../services/skinPack';
 import { makeIcon, type IconKey } from '../ui/icons';
 import type { StudioTheme } from './TopBar';
 
@@ -27,6 +31,31 @@ const COMPASS_LAYOUT: ReadonlyArray<{ dir: Direction8 | null; icon?: IconKey; la
 ];
 
 const RING_8_ORDER: readonly Direction8[] = ['S', 'SW', 'W', 'NW', 'N', 'NE', 'E', 'SE'];
+const DIR_TO_YAW: Record<Direction8, number> = {
+  S: 0,
+  SW: 45,
+  W: 90,
+  NW: 135,
+  N: 180,
+  NE: 225,
+  E: 270,
+  SE: 315,
+};
+
+function normalizeDeg(deg: number): number {
+  return ((deg % 360) + 360) % 360;
+}
+
+function shortestAngleDiff(fromDeg: number, toDeg: number): number {
+  let d = normalizeDeg(toDeg - fromDeg);
+  if (d > 180) d -= 360;
+  return d;
+}
+
+function yawToDirection8(deg: number): Direction8 {
+  const idx = Math.round(normalizeDeg(deg) / 45) % 8;
+  return RING_8_ORDER[idx] ?? 'S';
+}
 
 export class MechanismTab {
   readonly el: HTMLElement;
@@ -59,9 +88,23 @@ export class MechanismTab {
   private lastTs = 0;
   private reducedMotion = false;
 
-  // Drag-to-rotate turntable state
-  private dragStartX: number | null = null;
-  private dragStartDirIdx = 0;
+  // Continuous 360° turntable angle + spring drag inertia
+  private turntableYawDeg = 45;
+  private targetYawDeg: number | null = null;
+  private yawVelocityDegPerSec = 0;
+  private dragActive = false;
+  private dragLastX = 0;
+  private dragLastTs = 0;
+
+  // Continuous 60fps 3D renderer (WebGL2 worker with automatic Canvas2D fallback)
+  private readonly painter3d = new CharacterPainter();
+  private readonly customDesigns = new Map<string, CharacterDesign>();
+  private drawing3d = false;
+  private last3dKey = '';
+  private cached3dCanvas: HTMLCanvasElement | null = null;
+  private cached3dFrame: TrimmedFrame | null = null;
+  private cached3dUnit = 2;
+  private cached3dSkinId = '';
 
   constructor(private renderer: PetStageRenderer) {
     this.el = document.createElement('section');
@@ -76,6 +119,30 @@ export class MechanismTab {
     }
 
     this.buildDom();
+  }
+
+  registerCustomDesign(skinId: string, design: CharacterDesign): void {
+    this.customDesigns.set(skinId, design);
+  }
+
+  private getProceduralDesign(): CharacterDesign | null {
+    if (!this.skin) return null;
+    const custom = this.customDesigns.get(this.skin.id);
+    if (custom) return custom;
+    if ((PRESET_IDS as readonly string[]).includes(this.skin.id)) {
+      return PRESETS[this.skin.id as PresetId];
+    }
+    return null;
+  }
+
+  private canContinuous3D(): boolean {
+    return Boolean(this.getProceduralDesign() && CLIPS[this.state]);
+  }
+
+  private canDragTurntable(): boolean {
+    if (!this.skin) return false;
+    if (this.canContinuous3D()) return true;
+    return Boolean(this.skin.manifest.animations[this.state]?.directional) || this.state === 'purr_turn';
   }
 
   private buildDom(): void {
@@ -193,34 +260,83 @@ export class MechanismTab {
 
   private getEffectiveDirection(): Direction8 {
     if (!this.skin) return this.direction;
+    if (this.canContinuous3D()) return yawToDirection8(this.turntableYawDeg);
     const isDirectional = Boolean(this.skin.manifest.animations[this.state]?.directional);
     return isDirectional ? this.direction : 'S';
   }
 
   private bindTurntableDrag(): void {
     this.canvasFrameEl.addEventListener('pointerdown', (ev) => {
-      if (!this.skin?.manifest.animations[this.state]?.directional) return;
-      this.dragStartX = ev.clientX;
-      this.dragStartDirIdx = RING_8_ORDER.indexOf(this.direction);
-      this.canvasFrameEl.setPointerCapture(ev.pointerId);
-    });
-    this.canvasFrameEl.addEventListener('pointermove', (ev) => {
-      if (this.dragStartX === null) return;
-      const dx = ev.clientX - this.dragStartX;
-      const step = Math.round(dx / 38);
-      const nextIdx = ((this.dragStartDirIdx + step) % 8 + 8) % 8;
-      const nextDir = RING_8_ORDER[nextIdx]!;
-      if (nextDir !== this.direction) {
-        this.direction = nextDir;
-        this.syncCompass();
-        this.renderFrame();
+      if (!this.canDragTurntable()) return;
+      this.dragActive = true;
+      this.dragLastX = ev.clientX;
+      this.dragLastTs = performance.now();
+      this.targetYawDeg = null;
+      this.yawVelocityDegPerSec = 0;
+      try {
+        this.canvasFrameEl.setPointerCapture(ev.pointerId);
+      } catch {
+        // ignore synthetic events
       }
     });
+
+    this.canvasFrameEl.addEventListener('pointermove', (ev) => {
+      if (!this.dragActive) return;
+      const now = performance.now();
+      const dx = ev.clientX - this.dragLastX;
+      const dtSec = Math.max(0.004, (now - this.dragLastTs) / 1000);
+      this.dragLastX = ev.clientX;
+      this.dragLastTs = now;
+
+      // Continuous 360° angular response (0.95° per px — silky smooth!)
+      const deltaDeg = dx * 0.95;
+      this.turntableYawDeg = normalizeDeg(this.turntableYawDeg + deltaDeg);
+      if (!this.reducedMotion) {
+        const instVel = deltaDeg / dtSec;
+        this.yawVelocityDegPerSec = Math.max(
+          -720,
+          Math.min(720, this.yawVelocityDegPerSec * 0.45 + instVel * 0.55)
+        );
+      }
+
+      // On 2D purr_turn scrub frames directly by turntable angle
+      if (!this.canContinuous3D() && this.state === 'purr_turn' && this.skin) {
+        const count = this.renderer.getFrameCount(this.skin, 'purr_turn', 'S');
+        this.playing = false;
+        this.frameFloat = (this.turntableYawDeg / 360) * count;
+      }
+
+      this.syncDirectionFromYaw();
+      this.renderFrame();
+    });
+
     const endDrag = () => {
-      this.dragStartX = null;
+      if (!this.dragActive) return;
+      this.dragActive = false;
+      if (this.reducedMotion) {
+        this.yawVelocityDegPerSec = 0;
+      }
     };
     this.canvasFrameEl.addEventListener('pointerup', endDrag);
     this.canvasFrameEl.addEventListener('pointercancel', endDrag);
+  }
+
+  private syncDirectionFromYaw(): void {
+    const nextDir = yawToDirection8(this.turntableYawDeg);
+    if (nextDir !== this.direction) {
+      this.direction = nextDir;
+      this.updateCompassActiveVisuals();
+    }
+  }
+
+  private updateCompassActiveVisuals(): void {
+    const activeDir = this.getEffectiveDirection();
+    this.compassGridEl.querySelectorAll<HTMLButtonElement>('.compass-btn').forEach((btn) => {
+      const dir = btn.dataset.focusKey?.slice(4);
+      const isActive = dir === activeDir;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+    });
   }
 
   setActive(active: boolean): void {
@@ -236,13 +352,19 @@ export class MechanismTab {
 
   inspectState(state: SkinState, direction?: Direction8, frameIndex?: number): void {
     this.state = state;
-    if (direction) this.direction = direction;
+    if (direction) {
+      this.direction = direction;
+      this.turntableYawDeg = DIR_TO_YAW[direction];
+      this.targetYawDeg = null;
+      this.yawVelocityDegPerSec = 0;
+    }
     if (frameIndex !== undefined) {
       this.frameFloat = frameIndex;
       this.playing = false;
     } else {
       this.frameFloat = 0;
     }
+    this.last3dKey = '';
     this.renderUi();
     this.renderFrame();
   }
@@ -254,9 +376,15 @@ export class MechanismTab {
   }
 
   update(skin: LoadedSkin, lang: LanguageCode, theme: StudioTheme): void {
+    const skinChanged = this.skin?.id !== skin.id || this.skin !== skin;
     this.skin = skin;
     this.lang = lang;
     this.theme = theme;
+    if (skinChanged) {
+      this.last3dKey = '';
+      this.cached3dFrame = null;
+      this.cached3dSkinId = '';
+    }
     this.renderUi();
     this.renderFrame();
   }
@@ -264,11 +392,29 @@ export class MechanismTab {
   private stepFrame(delta: number): void {
     if (!this.skin) return;
     this.playing = false;
-    const count = this.renderer.getFrameCount(this.skin, this.state, this.direction);
+    const count = this.getActiveFrameCount();
     const cur = Math.floor(this.frameFloat);
     this.frameFloat = ((cur + delta) % count + count) % count;
     this.syncControlStates();
     this.renderFrame();
+  }
+
+  private getActiveFrameCount(): number {
+    if (this.canContinuous3D()) {
+      return CLIPS[this.state]!.frames;
+    }
+    return this.renderer.getFrameCount(this.skin, this.state, this.getEffectiveDirection());
+  }
+
+  private getActiveFps(): number {
+    const effectiveDir = this.getEffectiveDirection();
+    if (this.canContinuous3D()) {
+      const specFps = this.skin.manifest.animations[this.state]?.fps;
+      if (this.state === 'purr_turn') return 26;
+      if (this.state === 'spin_fall' || this.state === 'roll') return 24;
+      return specFps ?? 20;
+    }
+    return this.renderer.getPlaybackFps(this.skin, this.state, effectiveDir);
   }
 
   private startLoop(): void {
@@ -277,17 +423,55 @@ export class MechanismTab {
       this.rafId = requestAnimationFrame(tick);
       if (!this.active || !this.skin) return;
       const dtMs = Math.min(64, Math.max(0, now - this.lastTs));
+      const dtSec = dtMs / 1000;
       this.lastTs = now;
 
+      let needsRender = false;
+
+      // 1. Turntable spring inertia & compass button arc tweening
+      if (!this.dragActive && !this.reducedMotion) {
+        if (this.targetYawDeg !== null) {
+          const diff = shortestAngleDiff(this.turntableYawDeg, this.targetYawDeg);
+          if (Math.abs(diff) < 0.25) {
+            this.turntableYawDeg = normalizeDeg(this.targetYawDeg);
+            this.targetYawDeg = null;
+          } else {
+            this.turntableYawDeg = normalizeDeg(
+              this.turntableYawDeg + diff * (1 - Math.exp(-dtSec * 14))
+            );
+          }
+          this.syncDirectionFromYaw();
+          needsRender = true;
+        } else if (Math.abs(this.yawVelocityDegPerSec) > 1.5) {
+          this.turntableYawDeg = normalizeDeg(
+            this.turntableYawDeg + this.yawVelocityDegPerSec * dtSec
+          );
+          this.yawVelocityDegPerSec *= Math.exp(-dtSec * 7.5);
+          if (Math.abs(this.yawVelocityDegPerSec) <= 1.5) {
+            this.yawVelocityDegPerSec = 0;
+          }
+          if (!this.canContinuous3D() && this.state === 'purr_turn') {
+            const count = this.renderer.getFrameCount(this.skin, 'purr_turn', 'S');
+            this.frameFloat = (this.turntableYawDeg / 360) * count;
+          }
+          this.syncDirectionFromYaw();
+          needsRender = true;
+        }
+      }
+
+      // 2. Animation playback
       if (this.playing) {
-        const fps = this.renderer.getPlaybackFps(this.skin, this.state, this.direction);
-        const count = this.renderer.getFrameCount(this.skin, this.state, this.direction);
-        // Simulate subtle velocity on walk/run so ear & tail springs flex visibly!
+        const fps = this.getActiveFps();
+        const count = this.getActiveFrameCount();
         const springVx = this.state === 'run' ? 540 : this.state === 'walk' ? 220 : 0;
         const springVy = Math.sin(now / 180) * (this.state === 'walk' || this.state === 'run' ? 140 : 12);
         this.renderer.updateSprings(dtMs * this.speed, springVx, springVy);
 
-        this.frameFloat = (this.frameFloat + (dtMs / 1000) * fps * this.speed) % Math.max(1, count);
+        this.frameFloat = (this.frameFloat + dtSec * fps * this.speed) % Math.max(1, count);
+        needsRender = true;
+      }
+
+      if (needsRender) {
         this.renderFrame();
       }
     };
@@ -299,6 +483,50 @@ export class MechanismTab {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+  }
+
+  private request3DFrame(
+    design: CharacterDesign,
+    clipId: string,
+    frameIndex: number,
+    yawDeg: number
+  ): void {
+    const roundedYaw = Math.round(normalizeDeg(yawDeg));
+    const key = `${this.skin.id}:${clipId}:${frameIndex}:${roundedYaw}`;
+    if (key === this.last3dKey || this.drawing3d) return;
+
+    this.drawing3d = true;
+    const unit = 2; // Fast 60fps interactive turntable detail (192x192 crisp!)
+    const skinIdAtReq = this.skin.id;
+    const stateAtReq = clipId;
+
+    void this.painter3d
+      .frame(design, clipId, 'S', frameIndex, unit, roundedYaw)
+      .then((frame) => {
+        if (!this.active || this.skin?.id !== skinIdAtReq || this.state !== stateAtReq) return;
+        this.last3dKey = key;
+        this.cached3dFrame = frame;
+        this.cached3dUnit = unit;
+        this.cached3dSkinId = skinIdAtReq;
+        if (!this.cached3dCanvas) {
+          this.cached3dCanvas = document.createElement('canvas');
+        }
+        const dim = (FRAME * unit) / 2;
+        if (this.cached3dCanvas.width !== dim || this.cached3dCanvas.height !== dim) {
+          this.cached3dCanvas.width = dim;
+          this.cached3dCanvas.height = dim;
+        }
+        const cctx = this.cached3dCanvas.getContext('2d')!;
+        cctx.clearRect(0, 0, dim, dim);
+        cctx.putImageData(frame.image, frame.x, frame.y);
+        this.renderFrame(true);
+      })
+      .catch(() => {
+        // Fallback to standard 2D atlas renderer transparently
+      })
+      .finally(() => {
+        this.drawing3d = false;
+      });
   }
 
   private renderUi(explicitFocusKey?: string | null): void {
@@ -329,6 +557,7 @@ export class MechanismTab {
       btn.addEventListener('click', () => {
         this.state = st;
         this.frameFloat = 0;
+        this.last3dKey = '';
         if (!this.reducedMotion) this.playing = true;
         this.renderUi(`pill:${st}`);
         this.renderFrame();
@@ -352,7 +581,8 @@ export class MechanismTab {
 
   private syncCompass(restoreFocus = true): void {
     const s = getStrings(this.lang);
-    const isDirectional = Boolean(this.skin?.manifest.animations[this.state]?.directional);
+    const isDirectional =
+      this.canContinuous3D() || Boolean(this.skin?.manifest.animations[this.state]?.directional);
     const activeDir = this.getEffectiveDirection();
     const activeEl = document.activeElement as HTMLElement | null;
     const prevKey =
@@ -383,8 +613,16 @@ export class MechanismTab {
       if (cell.icon) btn.append(makeIcon(cell.icon, 15));
       btn.addEventListener('click', () => {
         if (isDisabled) return;
-        this.direction = cell.dir!;
-        this.syncCompass(false);
+        const targetYaw = DIR_TO_YAW[cell.dir!];
+        this.yawVelocityDegPerSec = 0;
+        if (this.reducedMotion) {
+          this.turntableYawDeg = targetYaw;
+          this.targetYawDeg = null;
+          this.direction = cell.dir!;
+          this.updateCompassActiveVisuals();
+        } else {
+          this.targetYawDeg = targetYaw;
+        }
         this.compassGridEl.querySelector<HTMLButtonElement>(`[data-focus-key="dir:${cell.dir}"]`)?.focus();
         this.renderFrame();
       });
@@ -447,7 +685,7 @@ export class MechanismTab {
     this.bonesNoteEl.textContent = s.mechanism.bonesSummary;
   }
 
-  private renderFrame(): void {
+  private renderFrame(from3dCallback = false): void {
     if (!this.skin) return;
     const s = getStrings(this.lang);
     const rect = this.canvasFrameEl.getBoundingClientRect();
@@ -456,42 +694,121 @@ export class MechanismTab {
     const ctx = prepareHiDpiCanvas(this.canvasEl, cssW, cssH);
     if (!ctx) return;
 
+    const design3d = this.getProceduralDesign();
+    const use3D = Boolean(design3d && CLIPS[this.state]);
     const effectiveDir = this.getEffectiveDirection();
-    const isDirectional = Boolean(this.skin.manifest.animations[this.state]?.directional);
-    const frameCount = this.renderer.getFrameCount(this.skin, this.state, effectiveDir);
+    const isDirectional = use3D || Boolean(this.skin.manifest.animations[this.state]?.directional);
+    const frameCount = this.getActiveFrameCount();
     const frameIndex = ((Math.floor(this.frameFloat) % frameCount) + frameCount) % frameCount;
-    const spec = this.skin.manifest.animations[this.state];
-    const fps = spec?.fps ?? 24;
+    const fps = this.getActiveFps();
 
-    // 1. Oval Turntable Disc with orbital direction indicator
+    // 1. Oval Turntable Disc with continuous orbital compass dot
     const cx = cssW * 0.5;
     const groundY = cssH * 0.78;
     const discRx = Math.min(138, cssW * 0.34);
     const discRy = Math.min(44, cssH * 0.14);
-    this.renderer.renderTurntableBase(ctx, cx, groundY, discRx, discRy, effectiveDir, this.theme);
+    const continuousYaw = isDirectional || this.state === 'purr_turn' ? this.turntableYawDeg : 0;
+    this.renderer.renderTurntableBase(ctx, cx, groundY, discRx, discRy, effectiveDir, this.theme, continuousYaw);
 
-    // 2. Crisp 1:1 Character + optional 20-joint Show bones overlay
+    // 2. Crisp 1:1 Character (continuous 60fps 3D WebGL2/Canvas2D for procedural skins, smooth scrub+tilt for 2D atlas skins)
     const displaySize = Math.min(204, Math.round(cssH * 0.62));
-    const result = this.renderer.renderPose(ctx, {
-      skin: this.skin,
-      state: this.state,
-      direction: effectiveDir,
-      frameIndex,
-      frameCount,
-      displaySize,
-      canvasWidth: cssW,
-      canvasHeight: cssH,
-      anchorY: groundY + 4,
-      showShadow: true,
-      showBones: this.showBones,
-      showEffects: true,
-      showSpeechBubble: this.state === 'voice',
-      language: this.lang,
-    });
+    let usedModeLabel: string = 'sheet';
+    let expressionId = this.skin.manifest.animations[this.state]?.expression ?? 'neutral';
 
-    // Show transparent note when Show bones is toggled on a pre-baked sheet animation (U10)
+    if (use3D && design3d) {
+      // Combine clip's intrinsic spin (e.g. purr_turn/spin_fall) with user turntable yaw offset!
+      const clipSpec = CLIPS[this.state]!.frame('S', frameIndex);
+      const effectiveYaw =
+        this.state === 'purr_turn' || this.state === 'spin_fall'
+          ? normalizeDeg(clipSpec.yaw + this.turntableYawDeg)
+          : this.turntableYawDeg;
+
+      if (!from3dCallback) {
+        this.request3DFrame(design3d, this.state, frameIndex, effectiveYaw);
+      }
+
+      if (this.cached3dCanvas && this.cached3dFrame && this.cached3dSkinId === this.skin.id) {
+        const srcDim = (FRAME * this.cached3dUnit) / 2;
+        const baselineFrac = BASELINE / FRAME;
+        const drawSize = displaySize * 1.06;
+        const drawX = cx - drawSize * 0.5;
+        const drawY = groundY + 4 - drawSize * baselineFrac;
+        ctx.drawImage(this.cached3dCanvas, 0, 0, srcDim, srcDim, drawX, drawY, drawSize, drawSize);
+        usedModeLabel = this.painter3d.usingFallback ? '3d-2d' : '3d-gl';
+
+        if (this.showBones) {
+          this.renderer.renderPose(ctx, {
+            skin: this.skin,
+            state: this.state,
+            direction: effectiveDir,
+            frameIndex,
+            frameCount,
+            displaySize,
+            canvasWidth: cssW,
+            canvasHeight: cssH,
+            anchorY: groundY + 4,
+            showShadow: false,
+            showBones: true,
+            bonesOnly: true,
+          });
+        }
+      } else {
+        const fallbackRes = this.renderer.renderPose(ctx, {
+          skin: this.skin,
+          state: this.state,
+          direction: effectiveDir,
+          frameIndex,
+          frameCount,
+          displaySize,
+          canvasWidth: cssW,
+          canvasHeight: cssH,
+          anchorY: groundY + 4,
+          showShadow: true,
+          showBones: this.showBones,
+          showEffects: true,
+          showSpeechBubble: this.state === 'voice',
+          language: this.lang,
+        });
+        usedModeLabel = fallbackRes.usedMode;
+        expressionId = fallbackRes.expression;
+      }
+    } else {
+      // Smooth 2D atlas turntable: horizontal foreshortening squeeze across 45° boundaries + inertial banking tilt
+      let turnScaleX = 1;
+      let turnTiltDeg = 0;
+      if (isDirectional && (this.dragActive || this.targetYawDeg !== null || Math.abs(this.yawVelocityDegPerSec) > 4)) {
+        const sectorCenter = DIR_TO_YAW[effectiveDir];
+        const sectorErr = Math.abs(shortestAngleDiff(this.turntableYawDeg, sectorCenter));
+        const edgeRatio = Math.min(1, sectorErr / 22.5);
+        turnScaleX = 1 - 0.14 * Math.sin(edgeRatio * Math.PI * 0.5);
+        turnTiltDeg = Math.max(-3.6, Math.min(3.6, (this.yawVelocityDegPerSec / 260) * 3.6));
+      }
+
+      const result = this.renderer.renderPose(ctx, {
+        skin: this.skin,
+        state: this.state,
+        direction: effectiveDir,
+        frameIndex,
+        frameCount,
+        displaySize,
+        canvasWidth: cssW,
+        canvasHeight: cssH,
+        anchorY: groundY + 4,
+        showShadow: true,
+        showBones: this.showBones,
+        showEffects: true,
+        showSpeechBubble: this.state === 'voice',
+        language: this.lang,
+        turnScaleX,
+        turnTiltDeg,
+      });
+      usedModeLabel = result.usedMode;
+      expressionId = result.expression;
+    }
+
+    // Show transparent note when Show bones is toggled on a sheet/3D preview
     this.bonesNoteEl.textContent =
-      this.showBones && result.usedMode === 'sheet'
+      this.showBones && usedModeLabel !== 'rig'
         ? s.mechanism.bonesSheetNote
         : s.mechanism.bonesSummary;
 
@@ -500,19 +817,22 @@ export class MechanismTab {
     this.sliderEl.value = String(frameIndex);
     this.frameCounterEl.textContent = s.mechanism.frameOf(frameIndex + 1, frameCount);
 
-    // Update Telemetry HUD (truthful fixed direction when directional: false — U10)
+    // Update Telemetry HUD with continuous turntable angle
     const cm = CANONICAL_DIRECTION_MAP[effectiveDir] ?? CANONICAL_DIRECTION_MAP.S;
+    const roundedYaw = Math.round(normalizeDeg(this.turntableYawDeg));
     const dirDisplay = isDirectional
-      ? `${effectiveDir}${cm.flipX ? ' (flipX)' : ''}`
+      ? use3D
+        ? `${effectiveDir} · ${roundedYaw}°`
+        : `${effectiveDir} · ${roundedYaw}°${cm.flipX ? ' (flipX)' : ''}`
       : s.mechanism.fixedDirValue;
     const exprLabel =
-      this.skin.rig?.expressions?.[result.expression]?.label?.[this.lang] ?? result.expression;
+      this.skin.rig?.expressions?.[expressionId]?.label?.[this.lang] ?? expressionId;
     const rows: [string, string][] = [
       [s.mechanism.telemetry.state, this.state],
       [s.mechanism.telemetry.direction, dirDisplay],
       [s.mechanism.telemetry.fps, `${Math.round(fps * this.speed)} / ${fps}`],
       [s.mechanism.telemetry.expression, exprLabel],
-      [s.mechanism.telemetry.mode, result.usedMode],
+      [s.mechanism.telemetry.mode, usedModeLabel],
       [s.mechanism.telemetry.frame, `${frameIndex + 1}/${frameCount}`],
     ];
     this.telemetryEl.replaceChildren();

@@ -1,6 +1,7 @@
 import type { LanguageCode } from '@mycursorpet/web';
 import { getStrings } from '../i18n/strings';
 import { buildImagePetpack, makeSticker } from '../services/imageSkin';
+import { downloadPetpack } from '../services/skinPack';
 import { makeIcon } from '../ui/icons';
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -23,7 +24,7 @@ export class ImageSkinDialog {
   private readonly useBtn = document.createElement('button');
   private readonly saveBtn = document.createElement('button');
 
-  constructor(private readonly onCreate: (petpack: File) => Promise<void>) {
+  constructor(private readonly onCreate: (petpack: File) => Promise<boolean>) {
     this.el.className = 'image-skin-dialog';
     this.el.addEventListener('click', (ev) => {
       if (ev.target === this.el) this.el.close();
@@ -55,19 +56,11 @@ export class ImageSkinDialog {
     });
     this.useBtn.addEventListener('click', () =>
       void this.build(async (pack) => {
-        await this.onCreate(pack);
-        this.el.close();
+        const ok = await this.onCreate(pack);
+        if (ok) this.el.close();
       })
     );
-    this.saveBtn.addEventListener('click', () =>
-      void this.build((pack) => {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(pack);
-        a.download = pack.name;
-        a.click();
-        window.setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-      })
-    );
+    this.saveBtn.addEventListener('click', () => void this.build(downloadPetpack));
   }
 
   open(lang: LanguageCode, file?: File): void {

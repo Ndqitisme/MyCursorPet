@@ -1,4 +1,5 @@
 import type { CursorMode, Direction8, LanguageCode, SkinState } from '@mycursorpet/web';
+import { CustomizeTab } from './components/CustomizeTab';
 import { EmbedModal } from './components/EmbedModal';
 import { ImageSkinDialog } from './components/ImageSkinDialog';
 import { MechanismTab } from './components/MechanismTab';
@@ -20,11 +21,13 @@ export class StudioApp {
   private mode: CursorMode = 'companion';
   private muted = false;
   private volume = 0.75;
+  private squareMode = false;
 
   private topBar!: TopBar;
   private playgroundTab!: PlaygroundTab;
   private spriteSheetTab!: SpriteSheetTab;
   private mechanismTab!: MechanismTab;
+  private customizeTab!: CustomizeTab;
   private embedModal!: EmbedModal;
   private imageSkinDialog!: ImageSkinDialog;
   private dropzoneEl!: HTMLDivElement;
@@ -65,6 +68,7 @@ export class StudioApp {
         if (vol > 0 && this.muted) this.muted = false;
         this.syncAllViews();
       },
+      onToggleMute: () => this.toggleMute(),
       onToast: (msg, tone) => this.showToast(msg, tone),
     });
 
@@ -78,7 +82,14 @@ export class StudioApp {
 
     this.mechanismTab = new MechanismTab(this.renderer);
 
-    main.append(this.playgroundTab.el, this.spriteSheetTab.el, this.mechanismTab.el);
+    this.customizeTab = new CustomizeTab(async (petpack, design) => {
+      if (await this.importPetpack(petpack)) {
+        this.mechanismTab.registerCustomDesign(this.registry.getActiveId(), design);
+        this.setTab('playground');
+      }
+    });
+
+    main.append(this.playgroundTab.el, this.spriteSheetTab.el, this.mechanismTab.el, this.customizeTab.el);
 
     this.embedModal = new EmbedModal(() => {
       this.showToast(getStrings(this.lang).toast.copiedCode, 'ok');
@@ -123,7 +134,7 @@ export class StudioApp {
   private readInitialUrlState(): void {
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get('tab');
-    if (tabParam === 'playground' || tabParam === 'spritesheet' || tabParam === 'mechanism') {
+    if (tabParam === 'playground' || tabParam === 'spritesheet' || tabParam === 'mechanism' || tabParam === 'customize') {
       this.activeTab = tabParam;
     }
     const themeParam = params.get('theme');
@@ -134,11 +145,18 @@ export class StudioApp {
     if (langParam === 'vi' || langParam === 'en') {
       this.lang = langParam;
     }
+    const squareParam = params.get('square');
+    this.squareMode = squareParam === '1' || squareParam === 'true';
   }
 
   private applyDocumentAttributes(): void {
     document.documentElement.setAttribute('data-theme', this.theme);
     document.documentElement.lang = this.lang;
+    if (this.squareMode) {
+      document.documentElement.setAttribute('data-square', '1');
+    } else {
+      document.documentElement.removeAttribute('data-square');
+    }
   }
 
   private buildDropzone(): void {
@@ -228,9 +246,12 @@ export class StudioApp {
     this.playgroundTab.el.hidden = this.activeTab !== 'playground';
     this.spriteSheetTab.el.hidden = this.activeTab !== 'spritesheet';
     this.mechanismTab.el.hidden = this.activeTab !== 'mechanism';
+    this.customizeTab.el.hidden = this.activeTab !== 'customize';
 
     this.playgroundTab.setActive(this.activeTab === 'playground');
+    this.spriteSheetTab.setActive(this.activeTab === 'spritesheet');
     this.mechanismTab.setActive(this.activeTab === 'mechanism');
+    this.customizeTab.setActive(this.activeTab === 'customize');
   }
 
   private toggleMute(): void {
@@ -258,6 +279,16 @@ export class StudioApp {
     this.syncAllViews();
   }
 
+  private isActiveSkinCustom(): boolean {
+    const activeId = this.registry.getActiveId();
+    const entry = this.registry.getAll().find((e) => e.id === activeId);
+    return (
+      entry?.source === 'imported' ||
+      activeId.startsWith('image-') ||
+      activeId.startsWith('custom-')
+    );
+  }
+
   private openEmbedModal(triggerEl: HTMLButtonElement): void {
     const activeSkin = this.registry.getActiveSkin();
     this.embedModal.open(
@@ -266,6 +297,7 @@ export class StudioApp {
         mode: this.mode,
         lang: this.lang,
         scale: activeSkin.manifest.displaySizePx ?? 64,
+        isCustomSkin: this.isActiveSkinCustom(),
       },
       triggerEl
     );
@@ -285,16 +317,18 @@ export class StudioApp {
     else void this.importPetpack(file);
   }
 
-  private async importPetpack(file: File): Promise<void> {
+  private async importPetpack(file: File): Promise<boolean> {
     const s = getStrings(this.lang);
     try {
       const loaded = await this.registry.importPetpackFile(file);
       const name = loaded.manifest.name[this.lang] ?? loaded.manifest.name.en;
       this.syncAllViews();
       this.showToast(s.toast.petpackImported(name), 'ok');
+      return true;
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       this.showToast(s.toast.petpackError(reason), 'err');
+      return false;
     }
   }
 
@@ -326,12 +360,14 @@ export class StudioApp {
 
     this.spriteSheetTab.update(activeSkin, this.lang);
     this.mechanismTab.update(activeSkin, this.lang, this.theme);
+    this.customizeTab.update(this.lang);
 
     this.embedModal.updateContext({
       skinId: activeSkin.id,
       mode: this.mode,
       lang: this.lang,
       scale: activeSkin.manifest.displaySizePx ?? 64,
+      isCustomSkin: this.isActiveSkinCustom(),
     });
   }
 

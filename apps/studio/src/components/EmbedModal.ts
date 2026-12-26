@@ -9,6 +9,7 @@ export interface EmbedContext {
   mode: CursorMode;
   lang: LanguageCode;
   scale: number;
+  isCustomSkin?: boolean;
 }
 
 export class EmbedModal {
@@ -17,6 +18,9 @@ export class EmbedModal {
   private titleEl!: HTMLHeadingElement;
   private subtitleEl!: HTMLParagraphElement;
   private closeBtn!: HTMLButtonElement;
+  private customWarnEl!: HTMLDivElement;
+  private customWarnTitleEl!: HTMLDivElement;
+  private customWarnBodyEl!: HTMLDivElement;
   private tabsEl!: HTMLDivElement;
   private filenameEl!: HTMLSpanElement;
   private copyBtn!: HTMLButtonElement;
@@ -99,6 +103,20 @@ export class EmbedModal {
     const body = document.createElement('div');
     body.className = 'modal-body';
 
+    this.customWarnEl = document.createElement('div');
+    this.customWarnEl.className = 'embed-custom-warn';
+    this.customWarnEl.hidden = true;
+    const warnIcon = makeIcon('alertTriangle', 16);
+    warnIcon.style.flexShrink = '0';
+    warnIcon.style.marginTop = '2px';
+    const warnTextWrap = document.createElement('div');
+    this.customWarnTitleEl = document.createElement('div');
+    this.customWarnTitleEl.className = 'embed-custom-warn-title';
+    this.customWarnBodyEl = document.createElement('div');
+    this.customWarnBodyEl.className = 'embed-custom-warn-body';
+    warnTextWrap.append(this.customWarnTitleEl, this.customWarnBodyEl);
+    this.customWarnEl.append(warnIcon, warnTextWrap);
+
     this.tabsEl = document.createElement('div');
     this.tabsEl.className = 'embed-tabs';
     this.tabsEl.setAttribute('role', 'tablist');
@@ -129,21 +147,43 @@ export class EmbedModal {
     this.noteTextEl = document.createElement('span');
     note.append(noteIcon, this.noteTextEl);
 
-    body.append(this.tabsEl, codeWrap, note);
+    body.append(this.customWarnEl, this.tabsEl, codeWrap, note);
     this.cardEl.append(header, body);
     this.el.append(this.cardEl);
+  }
+
+  private isCustomSkin(): boolean {
+    if (this.context.isCustomSkin !== undefined) return this.context.isCustomSkin;
+    return this.context.skinId.startsWith('image-') || this.context.skinId.startsWith('custom-');
   }
 
   private getSnippet(platform: EmbedPlatform): { file: string; code: string } {
     const { skinId, mode, lang, scale } = this.context;
     const isVi = lang === 'vi';
+    const isCustom = this.isCustomSkin();
     switch (platform) {
       case 'script':
+        if (isCustom) {
+          return {
+            file: 'index.html',
+            code: isVi
+              ? `<!-- Tải "${skinId}.petpack" từ Studio và đặt vào máy chủ của bạn -->\n<script src="/sdk/mycursorpet.iife.js" data-auto="false"></script>\n<script>\n  fetch('/petpacks/${skinId}.petpack')\n    .then((r) => r.blob())\n    .then((blob) => {\n      const pet = MyCursorPet.init({\n        mode: '${mode}',\n        scale: ${scale},\n        language: '${lang}',\n      });\n      return pet.setSkin(blob);\n    });\n</script>`
+              : `<!-- Download "${skinId}.petpack" from Studio and host it on your server -->\n<script src="/sdk/mycursorpet.iife.js" data-auto="false"></script>\n<script>\n  fetch('/petpacks/${skinId}.petpack')\n    .then((r) => r.blob())\n    .then((blob) => {\n      const pet = MyCursorPet.init({\n        mode: '${mode}',\n        scale: ${scale},\n        language: '${lang}',\n      });\n      return pet.setSkin(blob);\n    });\n</script>`,
+          };
+        }
         return {
           file: 'index.html',
           code: `<script\n  src="/sdk/mycursorpet.iife.js"\n  data-skin="${skinId}"\n  data-skin-base="/skins"\n  data-mode="${mode}"\n  data-size="${scale}"\n  data-sound="true"\n  data-lang="${lang}"\n></script>`,
         };
       case 'npm':
+        if (isCustom) {
+          return {
+            file: 'main.ts',
+            code: isVi
+              ? `import { createCursorPet } from '@mycursorpet/web';\n\n// Đặt tệp "${skinId}.petpack" đã tải về vào thư mục public/petpacks/\nconst pet = createCursorPet({\n  mode: '${mode}',\n  scale: ${scale},\n  language: '${lang}',\n  volume: 0.75,\n});\n\nconst packBlob = await fetch('/petpacks/${skinId}.petpack').then((r) => r.blob());\nawait pet.setSkin(packBlob);`
+              : `import { createCursorPet } from '@mycursorpet/web';\n\n// Place your downloaded "${skinId}.petpack" inside public/petpacks/\nconst pet = createCursorPet({\n  mode: '${mode}',\n  scale: ${scale},\n  language: '${lang}',\n  volume: 0.75,\n});\n\nconst packBlob = await fetch('/petpacks/${skinId}.petpack').then((r) => r.blob());\nawait pet.setSkin(packBlob);`,
+          };
+        }
         return {
           file: 'main.ts',
           code: `import { createCursorPet } from '@mycursorpet/web';\n\nconst pet = createCursorPet({\n  skin: '${skinId}',\n  skinBaseUrl: '/skins',\n  mode: '${mode}',\n  scale: ${scale},\n  language: '${lang}',\n  volume: 0.75,\n});\n\n${
@@ -153,6 +193,14 @@ export class EmbedModal {
           }`,
         };
       case 'react':
+        if (isCustom) {
+          return {
+            file: 'App.tsx',
+            code: isVi
+              ? `import { useEffect, useState } from 'react';\nimport { CursorPet } from '@mycursorpet/web/react';\n\nexport function App() {\n  const [pack, setPack] = useState<Blob | null>(null);\n  useEffect(() => {\n    fetch('/petpacks/${skinId}.petpack').then((r) => r.blob()).then(setPack);\n  }, []);\n\n  return pack ? (\n    <CursorPet skin={pack} mode="${mode}" scale={${scale}} language="${lang}" />\n  ) : null;\n}`
+              : `import { useEffect, useState } from 'react';\nimport { CursorPet } from '@mycursorpet/web/react';\n\nexport function App() {\n  const [pack, setPack] = useState<Blob | null>(null);\n  useEffect(() => {\n    fetch('/petpacks/${skinId}.petpack').then((r) => r.blob()).then(setPack);\n  }, []);\n\n  return pack ? (\n    <CursorPet skin={pack} mode="${mode}" scale={${scale}} language="${lang}" />\n  ) : null;\n}`,
+          };
+        }
         return {
           file: 'App.tsx',
           code: `import { CursorPet } from '@mycursorpet/web/react';\n\nexport function App() {\n  return (\n    <CursorPet\n      skin="${skinId}"\n      skinBaseUrl="/skins"\n      mode="${mode}"\n      scale={${scale}}\n      language="${lang}"\n    />\n  );\n}`,
@@ -161,8 +209,16 @@ export class EmbedModal {
         return {
           file: 'apps/extension/ (Manifest V3)',
           code: isVi
-            ? `# 1. Mở chrome://extensions hoặc edge://extensions\n# 2. Bật "Developer mode" (Chế độ nhà phát triển)\n# 3. Chọn "Load unpacked" -> trỏ vào thư mục:\n<MyCursorPet>/apps/extension\n\n# 4. Nhấp biểu tượng MyCursorPet trên thanh tiện ích:\n#    Chọn skin "${skinId}", chế độ "${mode}", nạp tệp .petpack trực tiếp.`
-            : `# 1. Open chrome://extensions or edge://extensions\n# 2. Enable "Developer mode"\n# 3. Click "Load unpacked" -> select the folder:\n<MyCursorPet>/apps/extension\n\n# 4. Click the MyCursorPet toolbar icon:\n#    Choose "${skinId}", mode "${mode}", or import any .petpack file.`,
+            ? `# 1. Mở chrome://extensions hoặc edge://extensions\n# 2. Bật "Developer mode" (Chế độ nhà phát triển)\n# 3. Chọn "Load unpacked" -> trỏ vào thư mục:\n<MyCursorPet>/apps/extension\n\n# 4. Nhấp biểu tượng MyCursorPet trên thanh tiện ích:\n${
+                isCustom
+                  ? `#    Bấm "Nạp .petpack" để chọn tệp "${skinId}.petpack" bạn đã tải về, chế độ "${mode}".`
+                  : `#    Chọn skin "${skinId}", chế độ "${mode}", hoặc nạp tệp .petpack trực tiếp.`
+              }`
+            : `# 1. Open chrome://extensions or edge://extensions\n# 2. Enable "Developer mode"\n# 3. Click "Load unpacked" -> select the folder:\n<MyCursorPet>/apps/extension\n\n# 4. Click the MyCursorPet toolbar icon:\n${
+                isCustom
+                  ? `#    Click "Import .petpack" and pick your downloaded "${skinId}.petpack" file (mode: "${mode}").`
+                  : `#    Choose "${skinId}", mode "${mode}", or import any .petpack file.`
+              }`,
         };
     }
   }
@@ -245,6 +301,13 @@ export class EmbedModal {
     this.titleEl.textContent = s.embed.title;
     this.subtitleEl.textContent = s.embed.subtitle;
     this.closeBtn.setAttribute('aria-label', s.embed.close);
+
+    const isCustom = this.isCustomSkin();
+    this.customWarnEl.hidden = !isCustom;
+    if (isCustom) {
+      this.customWarnTitleEl.textContent = s.embed.customSkinWarningTitle;
+      this.customWarnBodyEl.textContent = s.embed.customSkinWarningBody(this.context.skinId);
+    }
 
     const platforms: { id: EmbedPlatform; label: string; note: string }[] = [
       { id: 'script', label: s.embed.tabScript, note: s.embed.noteScript },

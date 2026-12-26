@@ -20,6 +20,33 @@ export interface SpriteSheetCallbacks {
   onInspectInMechanism?: (state: SkinState, direction: Direction8, frameIndex: number) => void;
 }
 
+interface OverviewHoverTarget {
+  state: SkinState;
+  direction: Direction8;
+  canvas: HTMLCanvasElement;
+  cssW: number;
+  cssH: number;
+  displaySize: number;
+  frameCount: number;
+  fps: number;
+  sampleIndices: number[];
+  sampleCells: HTMLDivElement[];
+  scrubFrame: number | null;
+}
+
+interface DetailPlayerState {
+  state: SkinState;
+  direction: Direction8;
+  canvas: HTMLCanvasElement;
+  playBtn: HTMLButtonElement;
+  counterEl: HTMLSpanElement;
+  frameCells: HTMLDivElement[];
+  frameCount: number;
+  fps: number;
+  playing: boolean;
+  frameFloat: number;
+}
+
 export class SpriteSheetTab {
   readonly el: HTMLElement;
   private toolbarEl!: HTMLDivElement;
@@ -27,12 +54,21 @@ export class SpriteSheetTab {
 
   private skin!: LoadedSkin;
   private lang: LanguageCode = 'vi';
+  private active = false;
   private selectedAnim: SkinState | null = null;
   private verifyBg: VerifyBg = '#EDEDED';
   private showBaseline = false;
   private displaySize: TrueDisplaySize = 64;
   private direction: Direction8 = 'S';
   private highlightedFrame: number | null = null;
+
+  private reducedMotion = false;
+  private reducedMotionMq: MediaQueryList | null = null;
+  private rafId: number | null = null;
+  private lastTickTs = 0;
+  private hoverTarget: OverviewHoverTarget | null = null;
+  private hoverPhaseMs = 0;
+  private detailPlayer: DetailPlayerState | null = null;
 
   constructor(
     private renderer: PetStageRenderer,
@@ -43,6 +79,10 @@ export class SpriteSheetTab {
     this.el.id = 'panel-spritesheet';
     this.el.setAttribute('role', 'tabpanel');
     this.el.setAttribute('aria-labelledby', 'tab-spritesheet');
+
+    this.reducedMotionMq = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
+    this.reducedMotion = Boolean(this.reducedMotionMq?.matches);
+    this.reducedMotionMq?.addEventListener?.('change', this.handleReducedMotionChange);
 
     const view = document.createElement('div');
     view.className = 'spritesheet-view';
@@ -56,10 +96,31 @@ export class SpriteSheetTab {
     this.el.append(view);
   }
 
+  private handleReducedMotionChange = (ev: MediaQueryListEvent): void => {
+    this.reducedMotion = ev.matches;
+    if (this.reducedMotion && this.detailPlayer) {
+      this.detailPlayer.playing = false;
+      this.syncDetailPlayButton();
+    }
+    this.syncRafState();
+  };
+
+  setActive(active: boolean): void {
+    this.active = active;
+    if (!active) {
+      this.hoverTarget = null;
+    }
+    this.syncRafState();
+  }
+
   update(skin: LoadedSkin, lang: LanguageCode): void {
     this.skin = skin;
     this.lang = lang;
     this.render();
+  }
+
+  private getEffectiveDirection(state: SkinState): Direction8 {
+    return this.skin?.manifest.animations[state]?.directional ? this.direction : 'S';
   }
 
   private getAnimLabel(state: SkinState): string {
@@ -75,6 +136,102 @@ export class SpriteSheetTab {
     return bg === '#1E1E1E' || bg === '#000000';
   }
 
+  private syncRafState(): void {
+    const needsLoop =
+      this.active &&
+      !this.reducedMotion &&
+      (Boolean(this.hoverTarget && this.hoverTarget.scrubFrame === null) ||
+        Boolean(this.detailPlayer && this.detailPlayer.playing));
+
+    if (needsLoop && this.rafId === null) {
+      this.lastTickTs = performance.now();
+      this.rafId = requestAnimationFrame(this.tick);
+    } else if (!needsLoop && this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+
+  private readonly tick = (now: number): void => {
+    this.rafId = null;
+    if (!this.active || !this.skin || this.reducedMotion) return;
+
+    const dtMs = Math.min(64, Math.max(0, now - this.lastTickTs));
+    this.lastTickTs = now;
+
+    if (this.hoverTarget && this.hoverTarget.scrubFrame === null) {
+      this.hoverPhaseMs += dtMs;
+      const t = this.hoverTarget;
+      const frameIndex =
+        Math.floor((this.hoverPhaseMs / 1000) * t.fps) % Math.max(1, t.frameCount);
+      this.drawPreviewCanvas(
+        t.canvas,
+        t.state,
+        t.direction,
+        frameIndex,
+        t.frameCount,
+        t.displaySize,
+        t.cssW,
+        t.cssH
+      );
+      this.highlightNearestSample(t, frameIndex);
+    }
+
+    if (this.detailPlayer && this.detailPlayer.playing) {
+      const dp = this.detailPlayer;
+      dp.frameFloat = (dp.frameFloat + (dtMs / 1000) * dp.fps) % Math.max(1, dp.frameCount);
+      const frameIdx = Math.floor(dp.frameFloat);
+      this.updateDetailPlayerFrame(frameIdx);
+    }
+
+    this.syncRafState();
+  };
+
+  private drawPreviewCanvas(
+    canvas: HTMLCanvasElement,
+    state: SkinState,
+    direction: Direction8,
+    frameIndex: number,
+    frameCount: number,
+    displaySize: number,
+    cssW: number,
+    cssH: number
+  ): void {
+    const ctx = prepareHiDpiCanvas(canvas, cssW, cssH);
+    if (!ctx) return;
+    this.renderer.renderPose(ctx, {
+      skin: this.skin,
+      state,
+      direction,
+      frameIndex,
+      frameCount,
+      displaySize,
+      canvasWidth: cssW,
+      canvasHeight: cssH,
+      anchorY: Math.round(cssH * 0.86),
+      showShadow: true,
+      showBaseline: this.showBaseline,
+      showEffects: true,
+      showSpeechBubble: state === 'voice' && frameIndex >= Math.floor(frameCount * 0.2),
+      language: this.lang,
+    });
+  }
+
+  private highlightNearestSample(target: OverviewHoverTarget, frameIndex: number): void {
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < target.sampleIndices.length; i++) {
+      const d = Math.abs(target.sampleIndices[i]! - frameIndex);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    target.sampleCells.forEach((cell, idx) => {
+      cell.classList.toggle('is-tracking', idx === bestIdx);
+    });
+  }
+
   private render(explicitFocusKey?: string | null): void {
     if (!this.skin) return;
     const activeEl = document.activeElement as HTMLElement | null;
@@ -86,12 +243,17 @@ export class SpriteSheetTab {
           ? activeEl?.closest<HTMLElement>('[data-focus-key]')?.dataset.focusKey ?? null
           : null;
 
+    this.hoverTarget = null;
+    this.detailPlayer = null;
+
     this.renderToolbar();
     if (this.selectedAnim) {
       this.renderDetail(this.selectedAnim);
     } else {
       this.renderOverview();
     }
+
+    this.syncRafState();
 
     // Preserve keyboard focus across DOM rebuilds (V2U2)
     if (prevKey) {
@@ -109,6 +271,7 @@ export class SpriteSheetTab {
 
     if (this.selectedAnim) {
       const prevSelected = this.selectedAnim;
+      const effectiveDir = this.getEffectiveDirection(this.selectedAnim);
       const backBtn = document.createElement('button');
       backBtn.type = 'button';
       backBtn.className = 'pill-btn pressable';
@@ -124,8 +287,8 @@ export class SpriteSheetTab {
       title.className = 'ss-heading';
       title.textContent = this.getAnimLabel(this.selectedAnim);
 
-      const frameCount = this.renderer.getFrameCount(this.skin, this.selectedAnim, this.direction);
-      const mode = this.renderer.getEffectiveMode(this.skin, this.selectedAnim, this.direction);
+      const frameCount = this.renderer.getFrameCount(this.skin, this.selectedAnim, effectiveDir);
+      const mode = this.renderer.getEffectiveMode(this.skin, this.selectedAnim, effectiveDir);
       const spec = this.skin.manifest.animations[this.selectedAnim];
       const meta = document.createElement('span');
       meta.className = 'ss-meta-pill mono';
@@ -239,15 +402,17 @@ export class SpriteSheetTab {
     grid.className = 'ss-overview-grid';
 
     const previewSize = Math.min(this.displaySize, 84);
-    const cellW = Math.max(84, previewSize + 20);
-    const cellH = Math.max(88, previewSize + 24);
+    const cellW = Math.max(82, previewSize + 18);
+    const cellH = Math.max(86, previewSize + 22);
+    const bgClass = this.isDarkBg(this.verifyBg) ? 'is-bg-dark' : 'is-bg-light';
 
     for (const state of SKIN_STATES) {
+      const effectiveDir = this.getEffectiveDirection(state);
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'ss-anim-card';
       card.dataset.focusKey = `anim:${state}`;
-      card.title = s.spritesheet.clickToInspect;
+      card.title = s.spritesheet.hoverScrubHint;
 
       const head = document.createElement('div');
       head.className = 'ss-anim-head';
@@ -256,9 +421,10 @@ export class SpriteSheetTab {
       nameEl.className = 'ss-anim-name';
       nameEl.textContent = this.getAnimLabel(state);
 
-      const frameCount = this.renderer.getFrameCount(this.skin, state, this.direction);
+      const frameCount = this.renderer.getFrameCount(this.skin, state, effectiveDir);
       const spec = this.skin.manifest.animations[state];
-      const mode = this.renderer.getEffectiveMode(this.skin, state, this.direction);
+      const fps = this.renderer.getPlaybackFps(this.skin, state, effectiveDir);
+      const mode = this.renderer.getEffectiveMode(this.skin, state, effectiveDir);
 
       const tags = document.createElement('span');
       tags.className = 'ss-anim-tags';
@@ -274,17 +440,127 @@ export class SpriteSheetTab {
       tags.append(stateCode, metaTag);
       head.append(nameEl, tags);
 
-      // 4 evenly-spaced sample frames
+      // Seamless single-surface strip (flattens card-inside-card chrome) with live preview + 4 sample frames
       const row = document.createElement('div');
-      row.className = 'ss-sample-row';
+      row.className = `ss-sample-row ${bgClass}`;
+      row.style.backgroundColor = this.verifyBg;
+
+      // Live compact preview slot (animates on hover or scrubs horizontally across the strip)
+      const liveCell = document.createElement('div');
+      liveCell.className = `ss-frame-cell ss-live-cell ${bgClass}`;
+      const liveHalo = document.createElement('div');
+      liveHalo.className = 'ss-frame-halo';
+      const liveCanvas = document.createElement('canvas');
+      liveCanvas.className = 'ss-frame-canvas';
+      liveCanvas.style.width = `${cellW}px`;
+      liveCanvas.style.height = `${cellH}px`;
+      this.drawPreviewCanvas(
+        liveCanvas,
+        state,
+        effectiveDir,
+        0,
+        frameCount,
+        previewSize,
+        cellW,
+        cellH
+      );
+      const liveBadge = document.createElement('span');
+      liveBadge.className = 'ss-live-badge';
+      liveBadge.textContent = s.spritesheet.livePreview;
+      liveCell.append(liveBadge, liveHalo, liveCanvas);
+      row.append(liveCell);
+
       const sampleIndices = [0, 1, 2, 3].map((slot) =>
         frameCount <= 1 ? 0 : Math.round((slot / 3) * (frameCount - 1))
       );
+      const sampleCells: HTMLDivElement[] = [];
 
       for (const frameIdx of sampleIndices) {
-        const cell = this.makeFrameCell(state, frameIdx, frameCount, previewSize, cellW, cellH, false);
+        const cell = this.makeFrameCell(
+          state,
+          effectiveDir,
+          frameIdx,
+          frameCount,
+          previewSize,
+          cellW,
+          cellH,
+          false,
+          true
+        );
+        sampleCells.push(cell);
         row.append(cell);
       }
+
+      const hoverObj: OverviewHoverTarget = {
+        state,
+        direction: effectiveDir,
+        canvas: liveCanvas,
+        cssW: cellW,
+        cssH: cellH,
+        displaySize: previewSize,
+        frameCount,
+        fps,
+        sampleIndices,
+        sampleCells,
+        scrubFrame: null,
+      };
+
+      card.addEventListener('pointerenter', () => {
+        this.hoverTarget = hoverObj;
+        this.hoverPhaseMs = 0;
+        hoverObj.scrubFrame = null;
+        card.classList.add('is-previewing');
+        this.syncRafState();
+      });
+
+      card.addEventListener('pointerleave', () => {
+        if (this.hoverTarget === hoverObj) {
+          this.hoverTarget = null;
+        }
+        hoverObj.scrubFrame = null;
+        card.classList.remove('is-previewing');
+        sampleCells.forEach((c) => c.classList.remove('is-tracking'));
+        this.drawPreviewCanvas(
+          liveCanvas,
+          state,
+          effectiveDir,
+          0,
+          frameCount,
+          previewSize,
+          cellW,
+          cellH
+        );
+        this.syncRafState();
+      });
+
+      row.addEventListener('pointermove', (ev) => {
+        if (ev.pointerType !== 'mouse' || frameCount <= 1) return;
+        const rect = row.getBoundingClientRect();
+        // Scrub when pointer moves over the 4 sample cells on the right
+        const rel = (ev.clientX - rect.left) / Math.max(1, rect.width);
+        if (rel > 0.22) {
+          const norm = Math.max(0, Math.min(0.9999, (rel - 0.22) / 0.78));
+          const scrubIdx = Math.floor(norm * frameCount);
+          hoverObj.scrubFrame = scrubIdx;
+          this.hoverTarget = hoverObj;
+          this.drawPreviewCanvas(
+            liveCanvas,
+            state,
+            effectiveDir,
+            scrubIdx,
+            frameCount,
+            previewSize,
+            cellW,
+            cellH
+          );
+          this.highlightNearestSample(hoverObj, scrubIdx);
+          this.syncRafState();
+        } else if (hoverObj.scrubFrame !== null) {
+          hoverObj.scrubFrame = null;
+          this.hoverTarget = hoverObj;
+          this.syncRafState();
+        }
+      });
 
       card.addEventListener('click', () => {
         this.selectedAnim = state;
@@ -306,8 +582,11 @@ export class SpriteSheetTab {
     wrap.style.flexDirection = 'column';
     wrap.style.gap = '16px';
 
-    // Direction strip for directional animations
     const animSpec = this.skin.manifest.animations[state];
+    const effectiveDir = this.getEffectiveDirection(state);
+    const frameCount = this.renderer.getFrameCount(this.skin, state, effectiveDir);
+    const fps = this.renderer.getPlaybackFps(this.skin, state, effectiveDir);
+
     const detailBar = document.createElement('div');
     detailBar.className = 'ss-detail-bar';
 
@@ -323,10 +602,12 @@ export class SpriteSheetTab {
     for (const d of DIRECTIONS) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `mini-seg-btn mono pressable${this.direction === d ? ' is-active' : ''}`;
+      const isActive = effectiveDir === d;
+      btn.className = `mini-seg-btn mono pressable${isActive ? ' is-active' : ''}`;
       btn.dataset.focusKey = `dir:${d}`;
       btn.textContent = d;
       btn.disabled = !animSpec?.directional && d !== 'S';
+      btn.setAttribute('aria-pressed', String(isActive));
       btn.addEventListener('click', () => {
         this.direction = d;
         this.render(`dir:${d}`);
@@ -334,24 +615,50 @@ export class SpriteSheetTab {
       dirSeg.append(btn);
     }
     dirStrip.append(dirSeg);
-    detailBar.append(dirStrip);
+
+    // Compact live strip preview docked right beside the direction strip
+    const livePill = document.createElement('div');
+    livePill.className = 'ss-detail-live';
+
+    const liveStage = document.createElement('div');
+    liveStage.className = `ss-detail-live-stage ${this.isDarkBg(this.verifyBg) ? 'is-bg-dark' : 'is-bg-light'}`;
+    liveStage.style.backgroundColor = this.verifyBg;
+
+    const liveCanvas = document.createElement('canvas');
+    liveCanvas.className = 'ss-frame-canvas';
+    liveCanvas.style.width = '64px';
+    liveCanvas.style.height = '64px';
+    liveStage.append(liveCanvas);
+
+    const playBtn = document.createElement('button');
+    playBtn.type = 'button';
+    playBtn.className = 'icon-btn ss-live-play-btn pressable';
+    playBtn.dataset.focusKey = 'detail-play';
+
+    const counterEl = document.createElement('span');
+    counterEl.className = 'ss-meta-pill mono tabular-nums';
+
+    livePill.append(liveStage, playBtn, counterEl);
+    detailBar.append(dirStrip, livePill);
 
     // 4x4 / N frame grid
     const grid = document.createElement('div');
     grid.className = `ss-detail-grid${this.displaySize === 128 ? ' size-128' : ''}`;
 
-    const frameCount = this.renderer.getFrameCount(this.skin, state, this.direction);
     const canvasDim = Math.max(120, this.displaySize + 28);
+    const frameCells: HTMLDivElement[] = [];
 
     for (let i = 0; i < frameCount; i++) {
       const cell = this.makeFrameCell(
         state,
+        effectiveDir,
         i,
         frameCount,
         this.displaySize,
         canvasDim,
         canvasDim,
-        true
+        true,
+        false
       );
       if (this.highlightedFrame === i) {
         cell.classList.add('is-highlighted');
@@ -359,32 +666,95 @@ export class SpriteSheetTab {
       cell.style.cursor = 'pointer';
       cell.addEventListener('click', () => {
         this.highlightedFrame = i;
-        grid.querySelectorAll('.ss-frame-cell').forEach((el, idx) => {
-          el.classList.toggle('is-highlighted', idx === i);
-        });
+        if (this.detailPlayer) {
+          this.detailPlayer.playing = false;
+          this.detailPlayer.frameFloat = i;
+          this.syncDetailPlayButton();
+          this.updateDetailPlayerFrame(i);
+          this.syncRafState();
+        }
       });
       cell.addEventListener('dblclick', () => {
-        this.callbacks.onInspectInMechanism?.(state, this.direction, i);
+        this.callbacks.onInspectInMechanism?.(state, effectiveDir, i);
       });
+      frameCells.push(cell);
       grid.append(cell);
     }
+
+    const startFrame = Math.min(frameCount - 1, Math.max(0, this.highlightedFrame ?? 0));
+    this.detailPlayer = {
+      state,
+      direction: effectiveDir,
+      canvas: liveCanvas,
+      playBtn,
+      counterEl,
+      frameCells,
+      frameCount,
+      fps,
+      playing: !this.reducedMotion && frameCount > 1,
+      frameFloat: startFrame,
+    };
+
+    playBtn.addEventListener('click', () => {
+      if (!this.detailPlayer) return;
+      this.detailPlayer.playing = !this.detailPlayer.playing;
+      this.syncDetailPlayButton();
+      this.syncRafState();
+    });
+
+    this.syncDetailPlayButton();
+    this.updateDetailPlayerFrame(startFrame);
 
     wrap.append(detailBar, grid);
     this.contentEl.replaceChildren(wrap);
   }
 
+  private syncDetailPlayButton(): void {
+    const dp = this.detailPlayer;
+    if (!dp) return;
+    const s = getStrings(this.lang);
+    dp.playBtn.replaceChildren(makeIcon(dp.playing ? 'pause' : 'play', 15));
+    const label = dp.playing ? s.mechanism.pause : s.mechanism.play;
+    dp.playBtn.setAttribute('aria-label', label);
+    dp.playBtn.title = label;
+  }
+
+  private updateDetailPlayerFrame(frameIdx: number): void {
+    const dp = this.detailPlayer;
+    if (!dp) return;
+    const clamped = ((frameIdx % dp.frameCount) + dp.frameCount) % dp.frameCount;
+    this.drawPreviewCanvas(
+      dp.canvas,
+      dp.state,
+      dp.direction,
+      clamped,
+      dp.frameCount,
+      50,
+      64,
+      64
+    );
+    dp.counterEl.textContent = `#${clamped + 1} / ${dp.frameCount}`;
+    dp.frameCells.forEach((cell, idx) => {
+      cell.classList.toggle('is-highlighted', idx === clamped);
+    });
+  }
+
   private makeFrameCell(
     state: SkinState,
+    effectiveDir: Direction8,
     frameIndex: number,
     frameCount: number,
     displaySize: number,
     cssW: number,
     cssH: number,
-    showIndexBadge: boolean
+    showIndexBadge: boolean,
+    isStripCell: boolean
   ): HTMLDivElement {
     const cell = document.createElement('div');
-    cell.className = `ss-frame-cell ${this.isDarkBg(this.verifyBg) ? 'is-bg-dark' : 'is-bg-light'}`;
-    cell.style.backgroundColor = this.verifyBg;
+    cell.className = `ss-frame-cell ${this.isDarkBg(this.verifyBg) ? 'is-bg-dark' : 'is-bg-light'}${isStripCell ? ' is-strip-cell' : ''}`;
+    if (!isStripCell) {
+      cell.style.backgroundColor = this.verifyBg;
+    }
 
     const halo = document.createElement('div');
     halo.className = 'ss-frame-halo';
@@ -394,25 +764,16 @@ export class SpriteSheetTab {
     canvas.style.width = `${cssW}px`;
     canvas.style.height = `${cssH}px`;
 
-    const ctx = prepareHiDpiCanvas(canvas, cssW, cssH);
-    if (ctx) {
-      this.renderer.renderPose(ctx, {
-        skin: this.skin,
-        state,
-        direction: this.direction,
-        frameIndex,
-        frameCount,
-        displaySize,
-        canvasWidth: cssW,
-        canvasHeight: cssH,
-        anchorY: Math.round(cssH * 0.86),
-        showShadow: true,
-        showBaseline: this.showBaseline,
-        showEffects: true,
-        showSpeechBubble: state === 'voice' && frameIndex >= Math.floor(frameCount * 0.2),
-        language: this.lang,
-      });
-    }
+    this.drawPreviewCanvas(
+      canvas,
+      state,
+      effectiveDir,
+      frameIndex,
+      frameCount,
+      displaySize,
+      cssW,
+      cssH
+    );
 
     if (showIndexBadge) {
       const idxEl = document.createElement('span');
@@ -431,9 +792,7 @@ export class SpriteSheetTab {
     let filename = '';
 
     if (this.selectedAnim) {
-      const effectiveDir: Direction8 = this.skin.manifest.animations[this.selectedAnim]?.directional
-        ? this.direction
-        : 'S';
+      const effectiveDir = this.getEffectiveDirection(this.selectedAnim);
       dataUrl = this.renderer.exportAnimationGridDataUrl(
         this.skin,
         this.selectedAnim,
@@ -464,11 +823,12 @@ export class SpriteSheetTab {
 
   private downloadJson(): void {
     const s = getStrings(this.lang);
+    const effectiveDir = this.selectedAnim ? this.getEffectiveDirection(this.selectedAnim) : null;
     const payload = this.selectedAnim
       ? {
           skinId: this.skin.id,
           animation: this.selectedAnim,
-          direction: this.direction,
+          direction: effectiveDir,
           spec: this.skin.manifest.animations[this.selectedAnim],
           atlasFrames: this.skin.atlas?.frames?.[this.selectedAnim] ?? null,
           rigAnimation: this.skin.rig?.animations?.[this.selectedAnim] ?? null,
@@ -479,7 +839,7 @@ export class SpriteSheetTab {
         };
 
     const filename = this.selectedAnim
-      ? `${this.skin.id}-${this.selectedAnim}.json`
+      ? `${this.skin.id}-${this.selectedAnim}-${effectiveDir}.json`
       : `${this.skin.id}-spritesheet.json`;
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -489,5 +849,13 @@ export class SpriteSheetTab {
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     this.callbacks.onToast(s.toast.downloadedJson(filename), 'ok');
+  }
+
+  destroy(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.reducedMotionMq?.removeEventListener?.('change', this.handleReducedMotionChange);
   }
 }

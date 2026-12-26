@@ -11,11 +11,12 @@ import {
 import { getStrings } from '../i18n/strings';
 import { PetStageRenderer, prepareHiDpiCanvas } from '../render/petStageRenderer';
 import type { RegisteredSkinEntry } from '../services/skinRegistry';
-import { makeIcon } from '../ui/icons';
+import { makeIcon, type IconKey } from '../ui/icons';
 
 interface DesktopFileItem {
   id: string;
   name: string;
+  kind: 'txt' | 'zip';
   x: number;
   y: number;
   isCopy: boolean;
@@ -24,12 +25,39 @@ interface DesktopFileItem {
   userEdited: boolean;
 }
 
+interface TrashedFileEntry {
+  file: DesktopFileItem;
+  respawnTimer: number | null;
+}
+
 interface DockActionDef {
   id: string;
   previewState: SkinState;
   matchStates: readonly SkinState[];
   isSwitchSkin?: boolean;
-  getLabel: (skin: LoadedSkin, lang: LanguageCode) => string;
+  getLabel: (skin: LoadedSkin, lang: LanguageCode, isTouch: boolean) => string;
+}
+
+interface DockThumbRuntime {
+  action: DockActionDef;
+  btn: HTMLButtonElement;
+  canvas: HTMLCanvasElement;
+  targetSkin: LoadedSkin;
+  previewDir: 'S' | 'W';
+  frameCount: number;
+  fps: number;
+  staticFrame: number;
+  lastFrame: number;
+  isPortraitOnly: boolean;
+  portraitImg: HTMLImageElement | null;
+}
+
+interface StageRipple {
+  x: number;
+  y: number;
+  startMs: number;
+  color: string;
+  maxRadius?: number;
 }
 
 const DOCK_ACTIONS: readonly DockActionDef[] = [
@@ -43,19 +71,26 @@ const DOCK_ACTIONS: readonly DockActionDef[] = [
     id: 'left_paw',
     previewState: 'left_paw',
     matchStates: ['left_paw'],
-    getLabel: (_skin, lang) => getStrings(lang).playground.dockLeftClick,
+    getLabel: (_skin, lang, isTouch) =>
+      isTouch ? getStrings(lang).playground.dockTap : getStrings(lang).playground.dockLeftClick,
   },
   {
     id: 'right_paw',
     previewState: 'right_paw',
     matchStates: ['right_paw'],
-    getLabel: (_skin, lang) => getStrings(lang).playground.dockRightClick,
+    getLabel: (_skin, lang, isTouch) =>
+      isTouch
+        ? getStrings(lang).playground.dockLongPress
+        : getStrings(lang).playground.dockRightClick,
   },
   {
     id: 'both_paws',
     previewState: 'both_paws',
     matchStates: ['both_paws'],
-    getLabel: (_skin, lang) => getStrings(lang).playground.dockMiddleClick,
+    getLabel: (_skin, lang, isTouch) =>
+      isTouch
+        ? getStrings(lang).playground.dockTwoFingers
+        : getStrings(lang).playground.dockMiddleClick,
   },
   {
     id: 'drag_toy',
@@ -75,7 +110,8 @@ const DOCK_ACTIONS: readonly DockActionDef[] = [
     id: 'roll',
     previewState: 'roll',
     matchStates: ['roll'],
-    getLabel: (_skin, lang) => getStrings(lang).playground.dockScroll,
+    getLabel: (_skin, lang, isTouch) =>
+      isTouch ? getStrings(lang).playground.dockSwipe : getStrings(lang).playground.dockScroll,
   },
   {
     id: 'voice',
@@ -111,10 +147,14 @@ const DOCK_ACTIONS: readonly DockActionDef[] = [
 ];
 
 const FINDER_TAG_COLORS = ['#EF4444', '#F97316', '#F5B731', '#22C55E', '#3B82F6', '#A855F7', '#94A3B8'];
+const INTRO_DURATION_MS = 1200;
+const RIPPLE_DURATION_MS = 420;
+const SOLO_SPOTLIGHT_MS = 2800;
 
 export interface PlaygroundCallbacks {
   onSwitchNextSkin: () => void;
   onVolumeChange: (volume: number) => void;
+  onToggleMute: () => void;
   onToast: (message: string, tone?: 'ok' | 'warn' | 'err') => void;
 }
 
@@ -122,18 +162,20 @@ export class PlaygroundTab {
   readonly el: HTMLElement;
   private stageEl!: HTMLDivElement;
   private statusBannerEl!: HTMLDivElement;
+  private fxCanvasEl!: HTMLCanvasElement;
   private reducedMotionCanvasEl!: HTMLCanvasElement;
   private filesLayerEl!: HTMLDivElement;
-  private propEl!: HTMLDivElement;
-  private propVisualEl!: HTMLDivElement;
-  private propHintEl!: HTMLSpanElement;
+  private volumeOsdEl!: HTMLDivElement;
+  private volumeHandleEl!: HTMLButtonElement;
   private volumeRailEl!: HTMLDivElement;
   private volumeFillEl!: HTMLDivElement;
   private volumeIconEl!: HTMLDivElement;
   private volumeValEl!: HTMLSpanElement;
   private dockEl!: HTMLDivElement;
   private actRowEl!: HTMLDivElement;
+  private toyBtnEl!: HTMLButtonElement;
   private dockButtons = new Map<string, HTMLButtonElement>();
+  private dockRuntimes: DockThumbRuntime[] = [];
   private contextMenuEl: HTMLDivElement | null = null;
   private contextMenuFileId: string | null = null;
   private contextMenuPos: { x: number; y: number } | null = null;
@@ -149,35 +191,50 @@ export class PlaygroundTab {
   private mode: CursorMode = 'companion';
   private muted = false;
   private volume = 0.75;
+  private baseScale = 64;
+  private menuHoverShrink = false;
   private active = true;
   private liveState: SkinState = 'idle';
   private reducedMotion = false;
+  private reducedMotionMq: MediaQueryList | null = null;
+  private isCoarsePointer = false;
+  private coarsePointerMq: MediaQueryList | null = null;
   private restCycleIdx = 0;
 
-  // Desktop files (snowball.txt + duplicates)
+  // Desktop files (snowball.txt + duplicates + .zip archives + undo stack)
   private files: DesktopFileItem[] = [];
   private selectedFileId: string | null = null;
+  private renamingFileId: string | null = null;
   private copyCounter = 0;
+  private trashUndoStack: TrashedFileEntry[] = [];
 
-  // Physics state for draggable/throwable carrot or yarn ball
-  private propX = 0;
-  private propY = 0;
-  private propVx = 0;
-  private propVy = 0;
-  private propAngle = 0;
-  private propAngularVel = 0;
-  private propDragging = false;
-  private propLastPointerX = 0;
-  private propLastPointerY = 0;
-  private propLastTime = 0;
-  private propInitialized = false;
-  private propRafId: number | null = null;
-  private propLastFrameTs = 0;
-  private propChaseActive = false;
+  /** The toy is thrown once by itself when the stage is first seen. */
+  private toyShown = false;
 
-  // Volume drag state
+  // Intro scale-in + stage ripples + live dock loop
+  private introDone = false;
+  private introActive = false;
+  private introStartMs = 0;
+  private ripples: StageRipple[] = [];
+  private stageRafId: number | null = null;
+  private lastDockTickMs = 0;
+  private hoveredDockId: string | null = null;
+  private soloCycleStartMs = performance.now();
+  private soloIndex = 0;
+
+  // Status banner auto-fade
+  private statusHideTimer: number | null = null;
+  private statusHoverTop = false;
+
+  // Volume OSD auto-hide + drag state
   private volumeDragging = false;
+  private volumeHovered = false;
+  private volumeOsdTimer: number | null = null;
   private lastVoicePingTs = 0;
+
+  // Act click queue until background readActs() resolves
+  private queuedAct: { skinId: string; actId: ActId; queuedAt: number } | null = null;
+  private queuedActTimer: number | null = null;
 
   constructor(
     private renderer: PetStageRenderer,
@@ -188,13 +245,37 @@ export class PlaygroundTab {
     this.el.id = 'panel-playground';
     this.el.setAttribute('role', 'tabpanel');
     this.el.setAttribute('aria-labelledby', 'tab-playground');
+
+    this.reducedMotionMq = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
+    this.reducedMotion = Boolean(this.reducedMotionMq?.matches);
+    if (this.reducedMotion) this.introDone = true;
+
+    this.coarsePointerMq = window.matchMedia?.('(pointer: coarse)') ?? null;
+    this.isCoarsePointer = Boolean(this.coarsePointerMq?.matches);
+
     this.buildDom();
+
+    this.reducedMotionMq?.addEventListener?.('change', this.handleReducedMotionChange);
+    this.coarsePointerMq?.addEventListener?.('change', this.handleCoarsePointerChange);
+    window.addEventListener('resize', this.handleWindowResize);
+    window.addEventListener('keydown', this.handleGlobalKeydown);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
 
   private buildDom(): void {
     this.stageEl = document.createElement('div');
     this.stageEl.className = 'playground-stage';
     this.stageEl.addEventListener('pointerdown', (ev) => {
+      if (this.introActive) this.finishIntro();
+
+      // Expanding ground click ripple ring synced to paw impact / MMB slam touchdown (disabled under reduced-motion)
+      if (
+        !this.reducedMotion &&
+        !(ev.target as HTMLElement).closest('.mac-window, .mac-context-menu, .volume-osd, .action-dock-wrap')
+      ) {
+        this.spawnClickRipples(ev.clientX, ev.clientY, ev.button === 1 ? 'both_paws' : ev.button === 2 ? 'right_paw' : 'left_paw', true);
+      }
+
       if (ev.target === this.stageEl) {
         this.selectedFileId = null;
         this.closeContextMenu();
@@ -202,31 +283,56 @@ export class PlaygroundTab {
       }
     });
 
-    // Subtle top-center live status pill
+    this.stageEl.addEventListener('pointermove', (ev) => {
+      const rect = this.stageEl.getBoundingClientRect();
+      const nearTop = ev.clientY - rect.top < 54 && Math.abs(ev.clientX - (rect.left + rect.width * 0.5)) < 200;
+      if (nearTop !== this.statusHoverTop) {
+        this.statusHoverTop = nearTop;
+        this.syncStatusVisibility();
+      }
+    });
+
+    this.stageEl.addEventListener('pointerleave', () => {
+      if (this.statusHoverTop) {
+        this.statusHoverTop = false;
+        this.syncStatusVisibility();
+      }
+    });
+
+    // Subtle top-center live status pill (fades out while calm idle in companion mode)
     this.statusBannerEl = document.createElement('div');
     this.statusBannerEl.className = 'pg-status-banner';
+
+    // Stage FX canvas (1.2s hero scale-in intro + subtle ground click ripples)
+    this.fxCanvasEl = document.createElement('canvas');
+    this.fxCanvasEl.className = 'pg-fx-canvas';
+    this.fxCanvasEl.setAttribute('aria-hidden', 'true');
 
     // Calm static stage canvas shown ONLY when OS prefers-reduced-motion: reduce is active
     this.reducedMotionCanvasEl = document.createElement('canvas');
     this.reducedMotionCanvasEl.className = 'pg-pet-canvas';
     this.reducedMotionCanvasEl.hidden = true;
 
-    // Desktop files layer (snowball.txt, copies)
+    // Desktop files layer (snowball.txt, copies, .zip archives)
     this.filesLayerEl = document.createElement('div');
     this.filesLayerEl.className = 'desktop-files-layer';
 
-    // Draggable Physics Prop (Carrot / Yarn ball)
-    this.propEl = document.createElement('div');
-    this.propEl.className = 'prop-toy';
-    this.propEl.setAttribute('role', 'button');
-    this.propEl.tabIndex = 0;
-    this.propVisualEl = document.createElement('div');
-    this.propHintEl = document.createElement('span');
-    this.propHintEl.className = 'prop-toy-hint';
-    this.propEl.append(this.propVisualEl, this.propHintEl);
-    this.bindPropInteraction();
+    // Auto-hiding left-edge Volume OSD (slides in on edge hover, drag, or hardware Volume keys)
+    this.volumeOsdEl = document.createElement('div');
+    this.volumeOsdEl.className = 'volume-osd';
 
-    // Left Vertical Volume Slider (inspired directly by sample1.mp4 00:24)
+    this.volumeHandleEl = document.createElement('button');
+    this.volumeHandleEl.type = 'button';
+    this.volumeHandleEl.className = 'volume-osd-handle';
+    const handleBar = document.createElement('span');
+    handleBar.className = 'volume-osd-handle-bar';
+    this.volumeHandleEl.append(handleBar);
+    this.volumeHandleEl.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.wakeVolumeOsd(2600);
+      this.volumeRailEl.focus();
+    });
+
     const volWrap = document.createElement('div');
     volWrap.className = 'volume-rail-wrap';
 
@@ -250,40 +356,135 @@ export class PlaygroundTab {
     this.volumeValEl.className = 'volume-value-pill tabular-nums';
 
     volWrap.append(this.volumeRailEl, this.volumeValEl);
+    this.volumeOsdEl.append(this.volumeHandleEl, volWrap);
     this.bindVolumeInteraction();
 
-    // Bottom 12-Action Dock
+    // Bottom 12-Action Borderless Dock
     const dockWrap = document.createElement('div');
     dockWrap.className = 'action-dock-wrap';
 
     this.dockEl = document.createElement('div');
     this.dockEl.className = 'action-dock';
     this.dockEl.setAttribute('role', 'toolbar');
+
     this.actRowEl = document.createElement('div');
     this.actRowEl.className = 'act-row';
     this.actRowEl.setAttribute('role', 'toolbar');
-    dockWrap.append(this.actRowEl, this.dockEl);
+
+    this.toyBtnEl = document.createElement('button');
+    this.toyBtnEl.type = 'button';
+    this.toyBtnEl.className = 'pill-btn is-ghost pressable toy-btn';
+    this.toyBtnEl.addEventListener('click', () => this.controller?.toggleToy());
+
+    const playRow = document.createElement('div');
+    playRow.className = 'play-row';
+    playRow.append(this.toyBtnEl, this.actRowEl);
+    dockWrap.append(playRow, this.dockEl);
 
     this.stageEl.append(
       this.statusBannerEl,
+      this.fxCanvasEl,
       this.reducedMotionCanvasEl,
       this.filesLayerEl,
-      this.propEl,
-      volWrap,
+      this.volumeOsdEl,
       dockWrap
     );
     this.el.append(this.stageEl);
-
-    const rmMq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    this.reducedMotion = Boolean(rmMq?.matches);
-    rmMq?.addEventListener?.('change', this.handleReducedMotionChange);
-    window.addEventListener('resize', this.handleWindowResize);
   }
 
   private handleReducedMotionChange = (ev: MediaQueryListEvent): void => {
     this.reducedMotion = ev.matches;
+    if (this.reducedMotion) {
+      if (this.introActive) this.finishIntro();
+      this.ripples = [];
+      this.clearFxCanvas();
+      this.clearQueuedAct();
+    }
+    this.syncToyButton();
+    this.syncActButtons();
     this.renderReducedMotionPet();
+    this.ensureStageLoop();
   };
+
+  private handleCoarsePointerChange = (ev: MediaQueryListEvent): void => {
+    this.isCoarsePointer = ev.matches;
+    this.renderDock();
+    this.syncDockActiveState();
+  };
+
+  private handleVisibilityChange = (): void => {
+    this.ensureStageLoop();
+  };
+
+  private handleGlobalKeydown = (ev: KeyboardEvent): void => {
+    if (!this.active) return;
+
+    // Hardware volume keys wake Volume OSD and trigger pet voice
+    if (ev.key === 'AudioVolumeUp' || ev.key === 'VolumeUp') {
+      ev.preventDefault();
+      this.adjustVolumeBy(0.08);
+      return;
+    }
+    if (ev.key === 'AudioVolumeDown' || ev.key === 'VolumeDown') {
+      ev.preventDefault();
+      this.adjustVolumeBy(-0.08);
+      return;
+    }
+    if (ev.key === 'AudioVolumeMute' || ev.key === 'VolumeMute') {
+      ev.preventDefault();
+      this.callbacks.onToggleMute();
+      this.wakeVolumeOsd(1600);
+      return;
+    }
+
+    if (this.introActive) this.finishIntro();
+
+    const target = ev.target instanceof Element ? ev.target : null;
+    const isTyping =
+      Boolean(target?.closest('input, textarea, select, [contenteditable="true"]')) ||
+      Boolean(document.querySelector('.modal-backdrop.is-open, dialog[open]'));
+    if (isTyping) return;
+
+    // Ctrl/Cmd+Z: Undo Move to Trash on Finder desktop files
+    if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'z') {
+      if (this.trashUndoStack.length > 0) {
+        ev.preventDefault();
+        this.undoLastTrash();
+      }
+      return;
+    }
+
+    // L shortcut: trigger Loading animation
+    if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.repeat && ev.key.toLowerCase() === 'l') {
+      ev.preventDefault();
+      this.triggerState('loading', { durationMs: 2600 });
+      return;
+    }
+
+    // F2: inline rename selected desktop file
+    if (ev.key === 'F2' && this.selectedFileId) {
+      const targetFile = this.files.find((f) => f.id === this.selectedFileId);
+      if (targetFile) {
+        ev.preventDefault();
+        this.startInlineRename(targetFile);
+      }
+    }
+  };
+
+  private adjustVolumeBy(delta: number): void {
+    const next = Math.max(0, Math.min(1, Math.round((this.volume + delta) * 100) / 100));
+    this.volume = next;
+    this.callbacks.onVolumeChange(next);
+    this.syncVolumeUi();
+    this.wakeVolumeOsd(1600);
+    if (next > 0.01) {
+      const now = performance.now();
+      if (now - this.lastVoicePingTs > 280) {
+        this.lastVoicePingTs = now;
+        this.controller?.triggerState('voice', { volume: next });
+      }
+    }
+  }
 
   private handleWindowResize = (): void => {
     const rect = this.stageEl.getBoundingClientRect();
@@ -292,7 +493,7 @@ export class PlaygroundTab {
     let movedAny = false;
     const placed: Array<{ x: number; y: number }> = [];
     for (const file of this.files) {
-      let clampedX = Math.max(8, Math.min(w - 122, file.x));
+      const clampedX = Math.max(8, Math.min(w - 122, file.x));
       let clampedY = Math.max(16, Math.min(h - 210, file.y));
       for (const prev of placed) {
         if (Math.abs(clampedX - prev.x) < 60 && Math.abs(clampedY - prev.y) < 70) {
@@ -309,8 +510,6 @@ export class PlaygroundTab {
     if (movedAny) this.renderFiles();
     this.clampFloatingWindow(this.openNoteWinEl);
     this.clampFloatingWindow(this.openInfoWinEl);
-    this.clampPropToStage();
-    this.positionPropDom();
     this.renderReducedMotionPet();
   };
 
@@ -340,14 +539,15 @@ export class PlaygroundTab {
     this.mode = opts.mode;
     this.muted = opts.muted;
     this.volume = opts.volume;
+    this.baseScale = skin.manifest.displaySizePx ?? 64;
 
     this.initDefaultDesktopFiles();
 
-    // Mount real @mycursorpet/web controller inside Shadow DOM overlay!
+    // Mount real @mycursorpet/web controller inside Shadow DOM overlay
     this.controller = createCursorPet({
       skin,
       mode: opts.mode,
-      scale: skin.manifest.displaySizePx ?? 64,
+      scale: this.baseScale,
       volume: opts.volume,
       muted: opts.muted,
       language: opts.lang,
@@ -357,10 +557,7 @@ export class PlaygroundTab {
     });
 
     this.renderAll();
-    requestAnimationFrame(() => {
-      this.placeInitialPropAndFiles();
-      this.startPropPhysicsLoop();
-    });
+    requestAnimationFrame(() => this.placeInitialFiles());
   }
 
   private initDefaultDesktopFiles(): void {
@@ -374,6 +571,7 @@ export class PlaygroundTab {
         {
           id: 'primary-file',
           name: baseName,
+          kind: 'txt',
           x: 0,
           y: 24,
           isCopy: false,
@@ -383,35 +581,23 @@ export class PlaygroundTab {
         },
       ];
     } else {
-      // Update primary file name & content (when user has not manually edited it — U12)
       const primary = this.files.find((f) => f.id === 'primary-file');
       if (primary) {
-        primary.name = baseName;
         if (!primary.userEdited) {
+          primary.name = baseName;
           primary.content = defaultNote;
         }
       }
     }
   }
 
-  private placeInitialPropAndFiles(): void {
-    const rect = this.stageEl.getBoundingClientRect();
-    const w = rect.width || window.innerWidth;
-    const h = rect.height || window.innerHeight - 58;
-
+  private placeInitialFiles(): void {
+    const w = this.stageEl.getBoundingClientRect().width || window.innerWidth;
     const primary = this.files.find((f) => f.id === 'primary-file');
     if (primary && primary.x === 0) {
       primary.x = Math.max(16, w - 134);
       primary.y = 24;
       this.renderFiles();
-    }
-
-    if (!this.propInitialized) {
-      this.propInitialized = true;
-      this.propX = Math.round(w * 0.68);
-      this.propY = Math.round(Math.min(h - 210, h * 0.56));
-      this.clampPropToStage();
-      this.positionPropDom();
     }
   }
 
@@ -425,12 +611,18 @@ export class PlaygroundTab {
   }): void {
     const skinChanged = this.skin?.id !== params.skin.id || this.skin !== params.skin;
     const langChanged = this.lang !== params.lang;
+    const modeChanged = this.mode !== params.mode;
     this.skin = params.skin;
     this.nextSkinEntry = params.nextSkinEntry;
     this.lang = params.lang;
     this.mode = params.mode;
     this.muted = params.muted;
     this.volume = params.volume;
+    this.baseScale = params.skin.manifest.displaySizePx ?? 64;
+
+    if (skinChanged) {
+      this.clearQueuedAct();
+    }
 
     if (skinChanged || langChanged) {
       this.initDefaultDesktopFiles();
@@ -442,12 +634,15 @@ export class PlaygroundTab {
       this.controller.setMuted(params.muted);
       this.controller.setVolume(params.volume);
       this.controller.setLanguage(params.lang);
-      this.controller.setScale(params.skin.manifest.displaySizePx ?? 64);
+      this.applyEffectiveScale();
     }
 
     this.renderAll();
 
-    // Sync open Note window, Info window, and Context Menu on skin/lang switch (U12 + B16)
+    if (modeChanged) {
+      this.syncStatusVisibility();
+    }
+
     if (skinChanged || langChanged) {
       this.syncOpenWindows();
     }
@@ -457,6 +652,15 @@ export class PlaygroundTab {
         this.openContextMenu(targetFile, this.contextMenuPos.x, this.contextMenuPos.y);
       }
     }
+  }
+
+  private applyEffectiveScale(): void {
+    if (!this.controller) return;
+    const scale =
+      this.menuHoverShrink && this.mode !== 'replace'
+        ? Math.max(28, Math.round(this.baseScale * 0.62))
+        : this.baseScale;
+    this.controller.setScale(scale);
   }
 
   private syncOpenWindows(): void {
@@ -483,19 +687,54 @@ export class PlaygroundTab {
 
   setActive(active: boolean): void {
     this.active = active;
-    this.controller?.setEnabled(active);
-    if (!active) {
+    if (active) {
+      if (!this.introDone && !this.reducedMotion && this.skin) {
+        this.startIntro();
+      } else {
+        this.controller?.setEnabled(true);
+        if (!this.toyShown) this.toyShown = this.controller?.toggleToy() ?? false;
+      }
+    } else {
+      if (this.introActive) this.finishIntro(false);
+      this.controller?.setEnabled(false);
       this.closeContextMenu();
+      this.clearQueuedAct();
+    }
+    this.ensureStageLoop();
+  }
+
+  private startIntro(): void {
+    this.introActive = true;
+    this.introStartMs = performance.now();
+    this.controller?.setEnabled(false);
+    this.ensureStageLoop();
+  }
+
+  private finishIntro(enableController = true): void {
+    if (!this.introActive) return;
+    this.introActive = false;
+    this.introDone = true;
+    this.clearFxCanvas();
+    if (enableController && this.active) {
+      this.controller?.setEnabled(true);
+      if (!this.toyShown) this.toyShown = this.controller?.toggleToy() ?? false;
     }
   }
 
+  private clearFxCanvas(): void {
+    const ctx = this.fxCanvasEl.getContext('2d');
+    if (ctx) ctx.clearRect(0, 0, this.fxCanvasEl.width, this.fxCanvasEl.height);
+  }
+
   triggerState(state: SkinState, opts?: { durationMs?: number | null }): void {
+    this.clearQueuedAct();
     this.controller?.triggerState(state, {
       durationMs: opts?.durationMs,
       volume: this.muted ? 0 : this.volume,
     });
     this.liveState = state;
     this.syncStatusBanner();
+    this.flashStatusBanner();
     this.syncDockActiveState();
   }
 
@@ -510,6 +749,13 @@ export class PlaygroundTab {
   }
 
   closePopups(): boolean {
+    if (this.renamingFileId) {
+      const returnId = this.renamingFileId;
+      this.renamingFileId = null;
+      this.renderFiles();
+      this.focusFinderFile(returnId);
+      return true;
+    }
     if (this.contextMenuEl) {
       const returnId = this.contextMenuFileId;
       this.closeContextMenu();
@@ -536,21 +782,31 @@ export class PlaygroundTab {
   }
 
   private handlePetStateChange(snap: PetSnapshot): void {
+    const prevState = this.liveState;
     this.liveState = snap.state;
     this.syncStatusBanner();
+    if (snap.state !== prevState && snap.state !== 'idle') {
+      this.flashStatusBanner();
+    } else if (snap.state === 'idle') {
+      this.scheduleStatusFade();
+    }
     this.syncDockActiveState();
+    this.syncToyButton();
     this.renderReducedMotionPet();
+    this.ensureStageLoop();
   }
 
   private renderAll(): void {
     if (!this.skin) return;
     this.syncStatusBanner();
+    this.syncStatusVisibility();
     this.renderFiles();
-    this.renderPropVisual();
+    this.syncToyButton();
     this.syncVolumeUi();
     this.renderDock();
     this.syncDockActiveState();
     this.renderReducedMotionPet();
+    this.ensureStageLoop();
   }
 
   /**
@@ -612,17 +868,253 @@ export class PlaygroundTab {
     this.statusBannerEl.append(dot, text);
   }
 
+  private flashStatusBanner(): void {
+    this.statusBannerEl.classList.add('is-visible');
+    this.scheduleStatusFade();
+  }
+
+  private scheduleStatusFade(): void {
+    if (this.statusHideTimer !== null) {
+      window.clearTimeout(this.statusHideTimer);
+      this.statusHideTimer = null;
+    }
+    if (this.mode === 'replace' || this.statusHoverTop) {
+      this.statusBannerEl.classList.add('is-visible');
+      return;
+    }
+    this.statusHideTimer = window.setTimeout(() => {
+      this.statusHideTimer = null;
+      this.syncStatusVisibility();
+    }, 1500);
+  }
+
+  private syncStatusVisibility(): void {
+    const shouldShow =
+      this.mode === 'replace' ||
+      this.statusHoverTop ||
+      (this.liveState !== 'idle' && this.statusHideTimer !== null);
+    this.statusBannerEl.classList.toggle('is-visible', shouldShow);
+  }
+
   // ---------------------------------------------------------------------------
-  // macOS Desktop Files (snowball.txt + Context Menu + Draggable Note/Info Win)
+  // Stage Loop: 1.2s Hero Intro + Ground Click Ripples + Live Dock Thumbnails
+  // ---------------------------------------------------------------------------
+
+  private ensureStageLoop(): void {
+    const shouldRun =
+      this.active &&
+      !document.hidden &&
+      !this.reducedMotion &&
+      Boolean(this.skin);
+
+    if (shouldRun && this.stageRafId === null) {
+      this.stageRafId = requestAnimationFrame(this.stageTick);
+    } else if (!shouldRun && this.stageRafId !== null) {
+      cancelAnimationFrame(this.stageRafId);
+      this.stageRafId = null;
+    }
+  }
+
+  private readonly stageTick = (now: number): void => {
+    this.stageRafId = null;
+    if (!this.active || document.hidden || this.reducedMotion || !this.skin) return;
+
+    // 1. Stage FX canvas: 1.2s hero scale-in intro + subtle expanding click ripples
+    const needsFx = this.introActive || this.ripples.length > 0;
+    if (needsFx) {
+      this.renderFxFrame(now);
+    } else if (this.fxCanvasEl.width > 0) {
+      this.clearFxCanvas();
+    }
+
+    // 2. Live Dock thumbnails (throttled to ~24 FPS for ultra-low CPU)
+    if (now - this.lastDockTickMs >= 41) {
+      this.lastDockTickMs = now;
+      this.updateLiveDockThumbs(now);
+    }
+
+    this.stageRafId = requestAnimationFrame(this.stageTick);
+  };
+
+  private renderFxFrame(now: number): void {
+    const rect = this.stageEl.getBoundingClientRect();
+    const w = Math.max(240, Math.round(rect.width || window.innerWidth));
+    const h = Math.max(240, Math.round(rect.height || window.innerHeight - 58));
+    const ctx = prepareHiDpiCanvas(this.fxCanvasEl, w, h);
+    if (!ctx) return;
+
+    // Expanding ground click ripples (supports contact-delayed paw & MMB slam touchdown rings)
+    if (this.ripples.length > 0) {
+      const alive: StageRipple[] = [];
+      for (const r of this.ripples) {
+        const t = (now - r.startMs) / RIPPLE_DURATION_MS;
+        if (t < 0) {
+          alive.push(r);
+          continue;
+        }
+        if (t >= 1) continue;
+        alive.push(r);
+        const eased = 1 - Math.pow(1 - t, 3);
+        const radius = 6 + eased * (r.maxRadius ?? 38);
+        const alpha = (1 - t) * 0.68;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = Math.max(1, 2.3 * (1 - t * 0.55));
+        ctx.beginPath();
+        ctx.ellipse(r.x, r.y, radius, radius * 0.44, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      this.ripples = alive;
+    }
+
+    // Smooth 1.2s Hero Scale-In Intro
+    if (this.introActive) {
+      const elapsed = now - this.introStartMs;
+      const t = Math.min(1, elapsed / INTRO_DURATION_MS);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const scaleMult = 2.35 - 1.35 * eased;
+      const displaySize = Math.round(this.baseScale * scaleMult);
+      const cx = w * 0.5;
+      const anchorY = Math.round(h * 0.52);
+
+      // Subtle warm honey-gold welcome glow under the hero pet
+      ctx.save();
+      ctx.globalAlpha = (1 - t) * 0.34;
+      ctx.fillStyle = '#F5B731';
+      ctx.beginPath();
+      ctx.ellipse(cx, anchorY + 2, displaySize * 0.44, displaySize * 0.14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      const introState: SkinState = t < 0.72 ? 'loading' : 'idle';
+      const count = this.renderer.getFrameCount(this.skin, introState, 'S');
+      const fps = this.renderer.getPlaybackFps(this.skin, introState, 'S');
+      const frameIdx = Math.floor((elapsed / 1000) * fps) % Math.max(1, count);
+
+      this.renderer.renderPose(ctx, {
+        skin: this.skin,
+        state: introState,
+        direction: 'S',
+        frameIndex: frameIdx,
+        frameCount: count,
+        displaySize,
+        canvasWidth: w,
+        canvasHeight: h,
+        anchorY,
+        showShadow: true,
+        showEffects: true,
+        language: this.lang,
+      });
+
+      if (t >= 1) {
+        this.finishIntro(true);
+      }
+    }
+  }
+
+  private updateLiveDockThumbs(now: number): void {
+    const animItems = this.dockRuntimes.filter((r) => !r.action.isSwitchSkin);
+    if (animItems.length === 0) return;
+
+    // Gentle idle solo preview spotlight cycles every 2.8s when user is not hovering and pet is idle
+    const useSolo = !this.hoveredDockId && this.liveState === 'idle';
+    if (useSolo) {
+      const elapsedSolo = now - this.soloCycleStartMs;
+      if (elapsedSolo >= SOLO_SPOTLIGHT_MS) {
+        this.soloCycleStartMs = now;
+        this.soloIndex = (this.soloIndex + 1) % animItems.length;
+      }
+    }
+    const soloId = useSolo ? animItems[this.soloIndex % animItems.length]?.action.id ?? null : null;
+
+    for (const rt of this.dockRuntimes) {
+      const isHovered = this.hoveredDockId === rt.action.id;
+      const isActive = rt.action.matchStates.includes(this.liveState);
+      const isSolo = soloId === rt.action.id;
+      const shouldAnimate = isHovered || isActive || isSolo;
+
+      rt.btn.classList.toggle('is-spotlight', isSolo && !isActive && !isHovered);
+
+      if (rt.action.id === 'loading') {
+        const loadDeg = isActive || isHovered ? Math.round(((now / 1200) % 1) * 360) : 0;
+        rt.btn.style.setProperty('--load-deg', `${loadDeg}deg`);
+      }
+
+      if (rt.isPortraitOnly) continue;
+
+      const targetFrame = shouldAnimate
+        ? Math.floor((now / 1000) * rt.fps) % Math.max(1, rt.frameCount)
+        : rt.staticFrame;
+
+      if (targetFrame !== rt.lastFrame) {
+        rt.lastFrame = targetFrame;
+        this.drawDockThumb(rt, targetFrame, now);
+      }
+    }
+  }
+
+  private drawDockThumb(rt: DockThumbRuntime, frameIndex: number, timeMs?: number): void {
+    const ctx = prepareHiDpiCanvas(rt.canvas, 52, 52);
+    if (!ctx) return;
+
+    if (rt.isPortraitOnly) {
+      if (rt.portraitImg && rt.portraitImg.complete && rt.portraitImg.naturalWidth > 0) {
+        ctx.drawImage(rt.portraitImg, 5, 4, 42, 42);
+      }
+      return;
+    }
+
+    const { action, targetSkin, previewDir, frameCount } = rt;
+    this.renderer.renderPose(ctx, {
+      skin: targetSkin,
+      state: action.previewState,
+      direction: previewDir,
+      frameIndex,
+      frameCount,
+      displaySize: 44,
+      canvasWidth: 52,
+      canvasHeight: 52,
+      anchorY: 46,
+      timeMs,
+      showShadow: false,
+      showEffects:
+        action.previewState === 'sleep' ||
+        action.previewState === 'spin_fall' ||
+        action.previewState === 'purr_turn' ||
+        action.previewState === 'left_paw' ||
+        action.previewState === 'right_paw' ||
+        action.previewState === 'both_paws',
+      showSpeechBubble: false,
+      language: this.lang,
+    });
+
+    if (
+      action.previewState === 'drag_toy' &&
+      targetSkin.propImage &&
+      this.renderer.getEffectiveMode(targetSkin, 'drag_toy', previewDir) === 'rig'
+    ) {
+      ctx.save();
+      ctx.translate(38, 36);
+      ctx.rotate(-0.22);
+      ctx.drawImage(targetSkin.propImage, -11, -11, 22, 22);
+      ctx.restore();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // macOS Desktop Files (Rename, Compress .zip, Trash + Ctrl/Cmd+Z Undo, Menu Shrink)
   // ---------------------------------------------------------------------------
 
   private renderFiles(): void {
     const activeEl = document.activeElement as HTMLElement | null;
     const focusedFileId = activeEl?.closest<HTMLElement>('.finder-file')?.dataset.fileId ?? null;
     this.filesLayerEl.replaceChildren();
+
     for (const file of this.files) {
       const item = document.createElement('div');
-      item.className = `finder-file${this.selectedFileId === file.id ? ' is-selected' : ''}`;
+      item.className = `finder-file${this.selectedFileId === file.id ? ' is-selected' : ''}${file.kind === 'zip' ? ' is-zip' : ''}`;
       item.dataset.fileId = file.id;
       item.style.left = `${file.x}px`;
       item.style.top = `${file.y}px`;
@@ -631,18 +1123,83 @@ export class PlaygroundTab {
       item.setAttribute('aria-label', file.name);
 
       const docIcon = document.createElement('div');
-      docIcon.className = 'finder-doc-icon';
-      const lines = document.createElement('div');
-      lines.className = 'finder-doc-lines';
-      lines.append(
-        document.createElement('span'),
-        document.createElement('span'),
-        document.createElement('span')
-      );
-      const ext = document.createElement('span');
-      ext.className = 'finder-doc-ext';
-      ext.textContent = 'TXT';
-      docIcon.append(lines, ext);
+      docIcon.className = `finder-doc-icon${file.kind === 'zip' ? ' is-zip' : ''}`;
+
+      if (file.kind === 'zip') {
+        const zipper = document.createElement('div');
+        zipper.className = 'finder-zip-track';
+        zipper.setAttribute('aria-hidden', 'true');
+        const pull = document.createElement('span');
+        pull.className = 'finder-zip-pull';
+        zipper.append(pull);
+        const ext = document.createElement('span');
+        ext.className = 'finder-doc-ext is-zip';
+        ext.textContent = 'ZIP';
+        docIcon.append(zipper, ext);
+      } else {
+        const lines = document.createElement('div');
+        lines.className = 'finder-doc-lines';
+        lines.append(
+          document.createElement('span'),
+          document.createElement('span'),
+          document.createElement('span')
+        );
+        const ext = document.createElement('span');
+        ext.className = 'finder-doc-ext';
+        ext.textContent = 'TXT';
+        docIcon.append(lines, ext);
+      }
+
+      if (this.renamingFileId === file.id) {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'finder-rename-input';
+        input.value = file.name;
+        input.maxLength = 48;
+        input.setAttribute('aria-label', getStrings(this.lang).playground.fileMenuRename);
+        let settled = false;
+        const commit = () => {
+          if (settled) return;
+          settled = true;
+          const nextName = input.value.trim();
+          this.renamingFileId = null;
+          if (nextName && nextName !== file.name) {
+            file.name = nextName;
+            file.userEdited = true;
+            this.syncOpenWindows();
+            this.callbacks.onToast(getStrings(this.lang).toast.renamedFile(nextName), 'ok');
+          }
+          this.renderFiles();
+          this.focusFinderFile(file.id);
+        };
+        const cancel = () => {
+          if (settled) return;
+          settled = true;
+          this.renamingFileId = null;
+          this.renderFiles();
+          this.focusFinderFile(file.id);
+        };
+        input.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+        input.addEventListener('keydown', (ev) => {
+          ev.stopPropagation();
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            commit();
+          } else if (ev.key === 'Escape') {
+            ev.preventDefault();
+            cancel();
+          }
+        });
+        input.addEventListener('blur', commit);
+        item.append(docIcon, input);
+        this.filesLayerEl.append(item);
+        requestAnimationFrame(() => {
+          input.focus();
+          const dotIdx = file.name.lastIndexOf('.');
+          input.setSelectionRange(0, dotIdx > 0 ? dotIdx : file.name.length);
+        });
+        continue;
+      }
 
       const nameEl = document.createElement('span');
       nameEl.className = 'finder-file-name';
@@ -683,7 +1240,11 @@ export class PlaygroundTab {
         startY = ev.clientY;
         origX = file.x;
         origY = file.y;
-        item.setPointerCapture(ev.pointerId);
+        try {
+          item.setPointerCapture(ev.pointerId);
+        } catch {
+          // ignore synthetic pointer events
+        }
       });
 
       item.addEventListener('pointermove', (ev) => {
@@ -717,13 +1278,15 @@ export class PlaygroundTab {
 
       item.addEventListener('dblclick', (ev) => {
         ev.stopPropagation();
-        this.openNoteWindow(file);
+        if (file.kind === 'zip') this.openInfoWindow(file);
+        else this.openNoteWindow(file);
       });
 
       item.addEventListener('keydown', (ev) => {
         if (ev.key === 'Enter' || ev.key === ' ') {
           ev.preventDefault();
-          this.openNoteWindow(file);
+          if (file.kind === 'zip') this.openInfoWindow(file);
+          else this.openNoteWindow(file);
         } else if (ev.key === 'ContextMenu' || (ev.shiftKey && ev.key === 'F10')) {
           ev.preventDefault();
           const r = item.getBoundingClientRect();
@@ -741,9 +1304,103 @@ export class PlaygroundTab {
 
       this.filesLayerEl.append(item);
     }
-    if (focusedFileId) {
+
+    if (focusedFileId && !this.renamingFileId) {
       this.focusFinderFile(focusedFileId);
     }
+  }
+
+  private startInlineRename(file: DesktopFileItem): void {
+    this.selectedFileId = file.id;
+    this.renamingFileId = file.id;
+    this.renderFiles();
+  }
+
+  private compressFile(source: DesktopFileItem): void {
+    const s = getStrings(this.lang);
+    const stem = source.name.replace(/\.(txt|zip)$/i, '');
+    let candidate = `${stem}.zip`;
+    let n = 2;
+    while (this.files.some((f) => f.name.toLowerCase() === candidate.toLowerCase())) {
+      candidate = `${stem} ${n}.zip`;
+      n += 1;
+    }
+
+    const rect = this.stageEl.getBoundingClientRect();
+    const newX = Math.max(76, Math.min((rect.width || 900) - 120, source.x - 108));
+    const newY = Math.max(24, Math.min((rect.height || 500) - 220, source.y + 44));
+
+    const archive: DesktopFileItem = {
+      id: `zip-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
+      name: candidate,
+      kind: 'zip',
+      x: newX,
+      y: newY,
+      isCopy: true,
+      tagColor: source.tagColor,
+      content: source.content,
+      userEdited: true,
+    };
+    this.files.push(archive);
+    this.selectedFileId = archive.id;
+    this.renderFiles();
+    this.controller?.triggerState('both_paws', { volume: this.muted ? 0 : this.volume });
+    this.callbacks.onToast(s.toast.compressedFile(candidate), 'ok');
+  }
+
+  private moveFileToTrash(file: DesktopFileItem): void {
+    const s = getStrings(this.lang);
+    this.files = this.files.filter((f) => f.id !== file.id);
+    if (this.selectedFileId === file.id) this.selectedFileId = null;
+
+    if (this.openNoteFileId === file.id && this.openNoteWinEl) {
+      this.openNoteWinEl.remove();
+      this.openNoteWinEl = null;
+      this.openNoteFileId = null;
+    }
+    if (this.openInfoFileId === file.id && this.openInfoWinEl) {
+      this.openInfoWinEl.remove();
+      this.openInfoWinEl = null;
+      this.openInfoFileId = null;
+    }
+
+    const entry: TrashedFileEntry = { file: { ...file }, respawnTimer: null };
+    this.trashUndoStack.push(entry);
+
+    // Auto-respawn primary file (or if desktop becomes empty) after 4s unless undone first
+    if (!file.isCopy || this.files.length === 0) {
+      entry.respawnTimer = window.setTimeout(() => {
+        entry.respawnTimer = null;
+        const idx = this.trashUndoStack.indexOf(entry);
+        if (idx >= 0) {
+          this.trashUndoStack.splice(idx, 1);
+          this.restoreFileEntry(entry.file);
+        }
+      }, 4000);
+    }
+
+    this.renderFiles();
+    this.callbacks.onToast(s.toast.trashedFile(file.name), 'ok');
+  }
+
+  private undoLastTrash(): void {
+    const entry = this.trashUndoStack.pop();
+    if (!entry) return;
+    if (entry.respawnTimer !== null) {
+      window.clearTimeout(entry.respawnTimer);
+      entry.respawnTimer = null;
+    }
+    this.restoreFileEntry(entry.file);
+  }
+
+  private restoreFileEntry(file: DesktopFileItem): void {
+    if (!this.files.some((f) => f.id === file.id)) {
+      this.files.push(file);
+    }
+    this.selectedFileId = file.id;
+    this.renderFiles();
+    this.controller?.triggerState('purr_turn', { volume: this.muted ? 0 : this.volume });
+    this.callbacks.onToast(getStrings(this.lang).toast.restoredFile(file.name), 'ok');
   }
 
   private openContextMenu(file: DesktopFileItem, clientX: number, clientY: number): void {
@@ -754,9 +1411,19 @@ export class PlaygroundTab {
     menu.className = 'mac-context-menu';
     menu.setAttribute('role', 'menu');
 
+    // Pet shrinks softly (62%) while pointer is over an open context menu
+    menu.addEventListener('pointerenter', () => {
+      this.menuHoverShrink = true;
+      this.applyEffectiveScale();
+    });
+    menu.addEventListener('pointerleave', () => {
+      this.menuHoverShrink = false;
+      this.applyEffectiveScale();
+    });
+
     const makeItem = (
       label: string,
-      iconKey: 'fileText' | 'copyPlus' | 'info' | 'trash',
+      iconKey: IconKey,
       shortcut: string,
       onClick: () => void,
       danger = false
@@ -784,28 +1451,30 @@ export class PlaygroundTab {
     };
 
     menu.append(
-      makeItem(s.playground.fileMenuOpen, 'fileText', '⌘O', () => this.openNoteWindow(file)),
+      makeItem(
+        s.playground.fileMenuOpen,
+        file.kind === 'zip' ? 'fileArchive' : 'fileText',
+        '⌘O',
+        () => (file.kind === 'zip' ? this.openInfoWindow(file) : this.openNoteWindow(file))
+      ),
+      makeItem(s.playground.fileMenuRename, 'pencil', '↩', () => this.startInlineRename(file)),
       makeItem(s.playground.fileMenuDuplicate, 'copyPlus', '⌘D', () => this.duplicateFile(file)),
+      makeItem(s.playground.fileMenuCompress, 'fileArchive', '', () => this.compressFile(file)),
       makeItem(s.playground.fileMenuInfo, 'info', '⌘I', () => this.openInfoWindow(file))
     );
 
-    if (file.isCopy) {
-      const sepDelete = document.createElement('div');
-      sepDelete.className = 'mac-menu-sep';
-      menu.append(
-        sepDelete,
-        makeItem(
-          s.playground.fileMenuDeleteCopy,
-          'trash',
-          '⌫',
-          () => {
-            this.files = this.files.filter((f) => f.id !== file.id);
-            this.renderFiles();
-          },
-          true
-        )
-      );
-    }
+    const sepDelete = document.createElement('div');
+    sepDelete.className = 'mac-menu-sep';
+    menu.append(
+      sepDelete,
+      makeItem(
+        s.playground.fileMenuTrash,
+        'trash',
+        '⌘⌫',
+        () => this.moveFileToTrash(file),
+        true
+      )
+    );
 
     const sepTags = document.createElement('div');
     sepTags.className = 'mac-menu-sep';
@@ -833,8 +1502,8 @@ export class PlaygroundTab {
     document.body.append(menu);
 
     // Clamp menu cleanly inside viewport
-    const mw = menu.offsetWidth || 224;
-    const mh = menu.offsetHeight || 168;
+    const mw = menu.offsetWidth || 236;
+    const mh = menu.offsetHeight || 240;
     const left = Math.max(8, Math.min(window.innerWidth - mw - 8, clientX));
     const top = Math.max(8, Math.min(window.innerHeight - mh - 8, clientY));
     menu.style.left = `${left}px`;
@@ -848,6 +1517,10 @@ export class PlaygroundTab {
   }
 
   private closeContextMenu(): void {
+    if (this.menuHoverShrink) {
+      this.menuHoverShrink = false;
+      this.applyEffectiveScale();
+    }
     if (this.contextMenuEl) {
       this.contextMenuEl.remove();
       this.contextMenuEl = null;
@@ -859,9 +1532,10 @@ export class PlaygroundTab {
   private duplicateFile(source: DesktopFileItem): void {
     const s = getStrings(this.lang);
     this.copyCounter += 1;
-    const stem = source.name.replace(/\.txt$/i, '').replace(/ copy(?: \d+)?$/i, '');
+    const ext = source.kind === 'zip' ? '.zip' : '.txt';
+    const stem = source.name.replace(/\.(txt|zip)$/i, '').replace(/ copy(?: \d+)?$/i, '');
     const copyName =
-      this.copyCounter === 1 ? `${stem} copy.txt` : `${stem} copy ${this.copyCounter}.txt`;
+      this.copyCounter === 1 ? `${stem} copy${ext}` : `${stem} copy ${this.copyCounter}${ext}`;
     const rect = this.stageEl.getBoundingClientRect();
     const newX = Math.max(76, Math.min((rect.width || 900) - 120, source.x - 110 - (this.copyCounter % 3) * 26));
     const newY = Math.max(24, Math.min((rect.height || 500) - 220, source.y + (this.copyCounter % 3) * 18));
@@ -869,6 +1543,7 @@ export class PlaygroundTab {
     const copy: DesktopFileItem = {
       id: `copy-${Date.now()}-${this.copyCounter}`,
       name: copyName,
+      kind: source.kind,
       x: newX,
       y: newY,
       isCopy: true,
@@ -938,7 +1613,11 @@ export class PlaygroundTab {
       startY = ev.clientY;
       baseX = parseFloat(win.style.left) || initX;
       baseY = parseFloat(win.style.top) || initY;
-      bar.setPointerCapture(ev.pointerId);
+      try {
+        bar.setPointerCapture(ev.pointerId);
+      } catch {
+        // ignore
+      }
     });
     bar.addEventListener('pointermove', (ev) => {
       if (!dragging) return;
@@ -1053,7 +1732,7 @@ export class PlaygroundTab {
     const grid = document.createElement('div');
     grid.className = 'mac-info-grid';
     const pairs: [string, string][] = [
-      [s.playground.infoKind, s.playground.infoKindVal],
+      [s.playground.infoKind, file.kind === 'zip' ? s.playground.infoKindZip : s.playground.infoKindVal],
       [s.playground.infoSkin, this.skin.manifest.name[this.lang] ?? this.skin.manifest.name.en],
       [s.playground.infoVersion, `v${this.skin.manifest.version}`],
       [s.playground.infoAnims, '17 × 8'],
@@ -1081,174 +1760,61 @@ export class PlaygroundTab {
     this.clampFloatingWindow(win);
   }
 
+  private syncToyButton(): void {
+    if (!this.skin) return;
+    const { toyThrow, toyPutAway, toyHint } = getStrings(this.lang).playground;
+    const { label } = this.skin.manifest.prop;
+    this.toyBtnEl.textContent = this.controller?.getSnapshot().toyPresent ? toyPutAway : toyThrow;
+    this.toyBtnEl.title = `${label[this.lang] ?? label.en}: ${toyHint}`;
+    this.toyBtnEl.disabled = this.reducedMotion;
+  }
+
   // ---------------------------------------------------------------------------
-  // Physics Draggable & Throwable Prop (Carrot / Yarn Ball)
+  // Auto-Hide Left Volume OSD (slides in on hover / drag / hardware Volume keys)
   // ---------------------------------------------------------------------------
 
-  private renderPropVisual(): void {
-    const s = getStrings(this.lang);
-    const propLabel = this.skin.manifest.prop.label[this.lang] ?? this.skin.manifest.prop.label.en;
-    this.propEl.setAttribute('aria-label', `${propLabel} — ${s.playground.propDragHint}`);
-    this.propHintEl.textContent = `${propLabel} · ${s.playground.propDragHint}`;
-
-    this.propVisualEl.replaceChildren();
-    const canvas = document.createElement('canvas');
-    canvas.style.width = '58px';
-    canvas.style.height = '58px';
-    const ctx = prepareHiDpiCanvas(canvas, 58, 58);
-    if (ctx && this.skin.propImage) {
-      ctx.drawImage(this.skin.propImage, 3, 3, 52, 52);
+  private wakeVolumeOsd(durationMs = 1600): void {
+    this.volumeOsdEl.classList.add('is-open');
+    if (this.volumeOsdTimer !== null) {
+      window.clearTimeout(this.volumeOsdTimer);
+      this.volumeOsdTimer = null;
     }
-    this.propVisualEl.append(canvas);
-  }
-
-  private bindPropInteraction(): void {
-    this.propEl.addEventListener('pointerdown', (ev) => {
-      if (ev.button !== 0) return;
-      ev.stopPropagation();
-      this.propDragging = true;
-      this.propChaseActive = false;
-      this.propVx = 0;
-      this.propVy = 0;
-      this.propLastPointerX = ev.clientX;
-      this.propLastPointerY = ev.clientY;
-      this.propLastTime = performance.now();
-      this.propEl.classList.add('is-dragging');
-      this.propEl.setPointerCapture(ev.pointerId);
-      this.controller?.dispatchEvent({
-        type: 'drag_start',
-        propId: this.skin?.manifest.prop.id ?? 'carrot',
-        dtMs: 16,
-      });
-    });
-
-    this.propEl.addEventListener('pointermove', (ev) => {
-      if (!this.propDragging) return;
-      const now = performance.now();
-      const dt = Math.max(8, now - this.propLastTime) / 1000;
-      const dx = ev.clientX - this.propLastPointerX;
-      const dy = ev.clientY - this.propLastPointerY;
-
-      this.propX += dx;
-      this.propY += dy;
-      this.clampPropToStage();
-
-      // Exponential smoothing on throw velocity
-      const instVx = dx / dt;
-      const instVy = dy / dt;
-      this.propVx = this.propVx * 0.55 + instVx * 0.45;
-      this.propVy = this.propVy * 0.55 + instVy * 0.45;
-      this.propAngularVel = Math.max(-14, Math.min(14, dx * 0.25));
-
-      this.propLastPointerX = ev.clientX;
-      this.propLastPointerY = ev.clientY;
-      this.propLastTime = now;
-      this.positionPropDom();
-    });
-
-    const releaseProp = () => {
-      if (!this.propDragging) return;
-      this.propDragging = false;
-      this.propEl.classList.remove('is-dragging');
-      const speed = Math.hypot(this.propVx, this.propVy);
-      if (speed > 140) {
-        // Pet chases the tossed prop!
-        this.propChaseActive = true;
-        this.controller?.triggerState('drag_toy', {
-          durationMs: 950,
-          volume: this.muted ? 0 : this.volume,
-        });
-      } else {
-        this.controller?.dispatchEvent({ type: 'drag_end', dtMs: 16 });
+    this.volumeOsdTimer = window.setTimeout(() => {
+      this.volumeOsdTimer = null;
+      if (!this.volumeHovered && !this.volumeDragging && !this.volumeOsdEl.contains(document.activeElement)) {
+        this.volumeOsdEl.classList.remove('is-open');
       }
-    };
-    this.propEl.addEventListener('pointerup', releaseProp);
-    this.propEl.addEventListener('pointercancel', releaseProp);
-
-    // Keyboard toss support
-    this.propEl.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter' || ev.key === ' ') {
-        ev.preventDefault();
-        this.propVx = (Math.random() > 0.5 ? 1 : -1) * 480;
-        this.propVy = -340;
-        this.propAngularVel = 9;
-        this.propChaseActive = true;
-        this.controller?.triggerState('drag_toy', {
-          durationMs: 900,
-          volume: this.muted ? 0 : this.volume,
-        });
-      }
-    });
+    }, durationMs);
   }
-
-  private clampPropToStage(): void {
-    const rect = this.stageEl.getBoundingClientRect();
-    const w = rect.width || window.innerWidth;
-    const h = rect.height || window.innerHeight - 58;
-    const minX = 64;
-    const maxX = Math.max(minX, w - 76);
-    const minY = 56;
-    const maxY = Math.max(minY, h - 188);
-
-    if (this.propX < minX) {
-      this.propX = minX;
-      this.propVx = Math.abs(this.propVx) * 0.72;
-    } else if (this.propX > maxX) {
-      this.propX = maxX;
-      this.propVx = -Math.abs(this.propVx) * 0.72;
-    }
-    if (this.propY < minY) {
-      this.propY = minY;
-      this.propVy = Math.abs(this.propVy) * 0.72;
-    } else if (this.propY > maxY) {
-      this.propY = maxY;
-      this.propVy = -Math.abs(this.propVy) * 0.72;
-    }
-  }
-
-  private positionPropDom(): void {
-    this.propEl.style.transform = `translate3d(${Math.round(this.propX)}px, ${Math.round(this.propY)}px, 0) rotate(${this.propAngle.toFixed(2)}rad)`;
-  }
-
-  private startPropPhysicsLoop(): void {
-    if (this.propRafId !== null) return;
-    this.propLastFrameTs = performance.now();
-    const step = (now: number) => {
-      this.propRafId = requestAnimationFrame(step);
-      const dt = Math.min(0.05, Math.max(0.001, (now - this.propLastFrameTs) / 1000));
-      this.propLastFrameTs = now;
-
-      if (!this.active || this.propDragging) return;
-      const speed = Math.hypot(this.propVx, this.propVy);
-      if (speed > 6 || Math.abs(this.propAngularVel) > 0.05) {
-        this.propX += this.propVx * dt;
-        this.propY += this.propVy * dt;
-        this.propAngle += this.propAngularVel * dt;
-
-        // Smooth friction & wall bounce
-        const friction = Math.pow(0.08, dt);
-        this.propVx *= friction;
-        this.propVy *= friction;
-        this.propAngularVel *= Math.pow(0.12, dt);
-
-        this.clampPropToStage();
-        this.positionPropDom();
-
-        // When tossed prop settles, release drag_toy cleanly
-        if (this.propChaseActive && Math.hypot(this.propVx, this.propVy) < 28) {
-          this.propChaseActive = false;
-          this.controller?.dispatchEvent({ type: 'drag_end', dtMs: 16 });
-        }
-      }
-    };
-    this.propRafId = requestAnimationFrame(step);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Left Vertical Volume Slider (triggers voice + comic speech bubble!)
-  // ---------------------------------------------------------------------------
 
   private bindVolumeInteraction(): void {
+    this.volumeOsdEl.addEventListener('pointerenter', () => {
+      this.volumeHovered = true;
+      this.volumeOsdEl.classList.add('is-open');
+      if (this.volumeOsdTimer !== null) {
+        window.clearTimeout(this.volumeOsdTimer);
+        this.volumeOsdTimer = null;
+      }
+    });
+
+    this.volumeOsdEl.addEventListener('pointerleave', () => {
+      this.volumeHovered = false;
+      if (!this.volumeDragging) {
+        this.wakeVolumeOsd(800);
+      }
+    });
+
+    this.volumeOsdEl.addEventListener('focusin', () => {
+      this.volumeOsdEl.classList.add('is-open');
+    });
+
+    this.volumeOsdEl.addEventListener('focusout', (ev) => {
+      const next = ev.relatedTarget as Node | null;
+      if (!next || !this.volumeOsdEl.contains(next)) {
+        this.wakeVolumeOsd(600);
+      }
+    });
+
     const applyFromClientY = (clientY: number, emitVoice: boolean) => {
       const rect = this.volumeRailEl.getBoundingClientRect();
       const ratio = 1 - (clientY - rect.top) / Math.max(1, rect.height);
@@ -1267,7 +1833,12 @@ export class PlaygroundTab {
     this.volumeRailEl.addEventListener('pointerdown', (ev) => {
       ev.stopPropagation();
       this.volumeDragging = true;
-      this.volumeRailEl.setPointerCapture(ev.pointerId);
+      this.volumeOsdEl.classList.add('is-open');
+      try {
+        this.volumeRailEl.setPointerCapture(ev.pointerId);
+      } catch {
+        // ignore
+      }
       applyFromClientY(ev.clientY, true);
     });
 
@@ -1277,7 +1848,9 @@ export class PlaygroundTab {
     });
 
     const endVol = () => {
+      if (!this.volumeDragging) return;
       this.volumeDragging = false;
+      if (!this.volumeHovered) this.wakeVolumeOsd(1400);
     };
     this.volumeRailEl.addEventListener('pointerup', endVol);
     this.volumeRailEl.addEventListener('pointercancel', endVol);
@@ -1291,6 +1864,7 @@ export class PlaygroundTab {
       this.volume = next;
       this.callbacks.onVolumeChange(next);
       this.syncVolumeUi();
+      this.wakeVolumeOsd(1600);
       if (next > 0.01) {
         this.controller?.triggerState('voice', { volume: next });
       }
@@ -1300,6 +1874,8 @@ export class PlaygroundTab {
   private syncVolumeUi(): void {
     const s = getStrings(this.lang);
     const pct = this.muted ? 0 : Math.round(this.volume * 100);
+    this.volumeHandleEl.title = s.playground.volumeHandleHint;
+    this.volumeHandleEl.setAttribute('aria-label', s.playground.volumeHandleHint);
     this.volumeRailEl.classList.toggle('is-muted', this.muted || pct === 0);
     this.volumeRailEl.setAttribute('aria-label', s.playground.volumeLabel);
     this.volumeRailEl.setAttribute('aria-valuenow', String(pct));
@@ -1309,10 +1885,56 @@ export class PlaygroundTab {
   }
 
   // ---------------------------------------------------------------------------
-  // Bottom 12-Action Dock (with live Honey Gold Oval Halo)
+  // Acts Row (guarded against reduced-motion and background readActs() race)
   // ---------------------------------------------------------------------------
 
-  /** Extra movements the skin declares; they are played on top of the 17 states. */
+  private clearQueuedAct(): void {
+    this.queuedAct = null;
+    if (this.queuedActTimer !== null) {
+      window.clearTimeout(this.queuedActTimer);
+      this.queuedActTimer = null;
+    }
+  }
+
+  private triggerActWithGuard(id: ActId): void {
+    if (this.reducedMotion || !this.active || !this.skin) return;
+    if (this.skin.acts?.frames?.[id]?.S?.length) {
+      this.clearQueuedAct();
+      this.controller?.triggerState('idle');
+      this.controller?.playAct(id);
+      return;
+    }
+    // Queue until background readActs() resolves on loadSkinFromUrl
+    this.clearQueuedAct();
+    this.queuedAct = { skinId: this.skin.id, actId: id, queuedAt: performance.now() };
+    const poll = () => {
+      this.queuedActTimer = null;
+      const q = this.queuedAct;
+      if (!q || !this.active || this.reducedMotion || !this.skin || this.skin.id !== q.skinId) {
+        this.queuedAct = null;
+        return;
+      }
+      if (this.skin.acts?.frames?.[q.actId]?.S?.length) {
+        this.queuedAct = null;
+        this.controller?.triggerState('idle');
+        this.controller?.playAct(q.actId);
+        return;
+      }
+      if (performance.now() - q.queuedAt < 5000) {
+        this.queuedActTimer = window.setTimeout(poll, 60);
+      } else {
+        this.queuedAct = null;
+      }
+    };
+    this.queuedActTimer = window.setTimeout(poll, 60);
+  }
+
+  private syncActButtons(): void {
+    this.actRowEl.querySelectorAll<HTMLButtonElement>('button[data-act]').forEach((btn) => {
+      btn.disabled = this.reducedMotion;
+    });
+  }
+
   private renderActRow(): void {
     const { actsLabel, acts } = getStrings(this.lang).playground;
     const ids = Object.keys(this.skin.manifest.acts?.clips ?? {}) as ActId[];
@@ -1326,30 +1948,37 @@ export class PlaygroundTab {
       ...ids.map((id) => {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'pill-btn pressable';
+        btn.className = 'pill-btn is-ghost pressable act-pill-btn';
         btn.dataset.act = id;
+        btn.disabled = this.reducedMotion;
         btn.textContent = acts[id];
-        btn.addEventListener('click', () => {
-          this.controller?.triggerState('idle');
-          this.controller?.playAct(id);
-        });
+        btn.addEventListener('click', () => this.triggerActWithGuard(id));
         return btn;
       })
     );
   }
 
+  // ---------------------------------------------------------------------------
+  // Bottom 12-Action Living Borderless Dock
+  // ---------------------------------------------------------------------------
+
   private renderDock(): void {
     this.renderActRow();
+    const s = getStrings(this.lang);
     const activeEl = document.activeElement as HTMLElement | null;
     const focusedAction = activeEl?.closest<HTMLElement>('.dock-item')?.dataset.action ?? null;
     this.dockEl.replaceChildren();
     this.dockButtons.clear();
+    this.dockRuntimes = [];
 
     for (const action of DOCK_ACTIONS) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'dock-item';
+      btn.className = `dock-item${action.id === 'loading' ? ' is-loading-item' : ''}`;
       btn.dataset.action = action.id;
+      if (action.id === 'loading') {
+        btn.title = s.playground.loadingShortcutHint;
+      }
 
       const thumbWrap = document.createElement('div');
       thumbWrap.className = 'dock-thumb-wrap';
@@ -1362,59 +1991,47 @@ export class PlaygroundTab {
       canvas.style.width = '52px';
       canvas.style.height = '52px';
 
-      const targetSkin = (action.isSwitchSkin && this.nextSkinEntry.skin) || this.skin;
-      const ctx = prepareHiDpiCanvas(canvas, 52, 52);
-      if (action.isSwitchSkin && !this.nextSkinEntry.skin) {
-        // The next skin's pictures are not loaded: its portrait stands in
-        const face = new Image();
-        face.onload = () => ctx?.drawImage(face, 5, 4, 42, 42);
-        face.src = this.nextSkinEntry.avatarUrl ?? '';
-      } else if (ctx) {
-        const previewDir = action.previewState === 'walk' ? 'W' : 'S';
-        const count = this.renderer.getFrameCount(targetSkin, action.previewState, previewDir);
-        const poseFrame =
-          action.previewState === 'left_paw' ||
-          action.previewState === 'right_paw' ||
-          action.previewState === 'both_paws'
-            ? Math.floor(count * 0.42)
-            : action.previewState === 'purr_turn' || action.previewState === 'spin_fall'
-              ? Math.floor(count * 0.45)
-              : Math.floor(count * 0.28);
-        this.renderer.renderPose(ctx, {
-          skin: targetSkin,
-          state: action.previewState,
-          direction: previewDir,
-          frameIndex: poseFrame,
-          frameCount: count,
-          displaySize: 44,
-          canvasWidth: 52,
-          canvasHeight: 52,
-          anchorY: 46,
-          showShadow: false,
-          showEffects:
-            action.previewState === 'sleep' ||
-            action.previewState === 'spin_fall' ||
-            action.previewState === 'purr_turn' ||
-            action.previewState === 'left_paw' ||
-            action.previewState === 'right_paw' ||
-            action.previewState === 'both_paws',
-          showSpeechBubble: false,
-          language: this.lang,
-        });
+      const hasLoadedNextSkin = Boolean(action.isSwitchSkin && this.nextSkinEntry?.skin);
+      const portraitUrl = action.isSwitchSkin && !hasLoadedNextSkin ? this.nextSkinEntry?.avatarUrl : undefined;
+      const isPortraitOnly = Boolean(portraitUrl);
+      const targetSkin = (hasLoadedNextSkin ? this.nextSkinEntry.skin : null) ?? this.skin;
+      const previewDir: 'S' | 'W' = action.previewState === 'walk' ? 'W' : 'S';
+      const frameCount = this.renderer.getFrameCount(targetSkin, action.previewState, previewDir);
+      const fps = this.renderer.getPlaybackFps(targetSkin, action.previewState, previewDir);
+      const staticFrame =
+        action.previewState === 'left_paw' ||
+        action.previewState === 'right_paw' ||
+        action.previewState === 'both_paws'
+          ? Math.floor(frameCount * 0.42)
+          : action.previewState === 'purr_turn' || action.previewState === 'spin_fall'
+            ? Math.floor(frameCount * 0.45)
+            : Math.floor(frameCount * 0.28);
 
-        // Overlay mini prop in Dock for rig-only drag_toy skins (sheet skins already draw the prop) (U9)
-        if (
-          action.previewState === 'drag_toy' &&
-          targetSkin.propImage &&
-          this.renderer.getEffectiveMode(targetSkin, 'drag_toy', previewDir) === 'rig'
-        ) {
-          ctx.save();
-          ctx.translate(38, 36);
-          ctx.rotate(-0.22);
-          ctx.drawImage(targetSkin.propImage, -11, -11, 22, 22);
-          ctx.restore();
-        }
+      let portraitImg: HTMLImageElement | null = null;
+      if (portraitUrl) {
+        portraitImg = new Image();
+        portraitImg.onload = () => {
+          const ctx = prepareHiDpiCanvas(canvas, 52, 52);
+          ctx?.drawImage(portraitImg!, 5, 4, 42, 42);
+        };
+        portraitImg.src = portraitUrl;
       }
+
+      const rt: DockThumbRuntime = {
+        action,
+        btn,
+        canvas,
+        targetSkin,
+        previewDir,
+        frameCount,
+        fps,
+        staticFrame,
+        lastFrame: staticFrame,
+        isPortraitOnly,
+        portraitImg,
+      };
+      this.drawDockThumb(rt, staticFrame);
+      this.dockRuntimes.push(rt);
 
       thumbWrap.append(halo, canvas);
       if (action.previewState === 'voice') {
@@ -1433,9 +2050,18 @@ export class PlaygroundTab {
 
       const labelEl = document.createElement('span');
       labelEl.className = 'dock-label';
-      labelEl.textContent = action.getLabel(this.skin, this.lang);
+      labelEl.textContent = action.getLabel(this.skin, this.lang, this.isCoarsePointer);
 
       btn.append(thumbWrap, labelEl);
+      btn.addEventListener('pointerenter', () => {
+        this.hoveredDockId = action.id;
+        this.ensureStageLoop();
+      });
+      btn.addEventListener('pointerleave', () => {
+        if (this.hoveredDockId === action.id) {
+          this.hoveredDockId = null;
+        }
+      });
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
         this.handleDockClick(action);
@@ -1444,6 +2070,7 @@ export class PlaygroundTab {
       this.dockButtons.set(action.id, btn);
       this.dockEl.append(btn);
     }
+
     if (focusedAction) {
       this.dockButtons.get(focusedAction)?.focus();
     }
@@ -1460,35 +2087,101 @@ export class PlaygroundTab {
       const restStates: readonly SkinState[] = ['sit', 'lie_down', 'sleep'];
       const target = restStates[this.restCycleIdx % restStates.length]!;
       this.restCycleIdx += 1;
-      this.controller?.triggerState(target, { durationMs: 2600, volume: vol });
+      this.triggerState(target, { durationMs: 2600 });
       return;
     }
 
     if (action.id === 'loading') {
-      this.controller?.triggerState('loading', { durationMs: 2400, volume: vol });
+      this.triggerState('loading', { durationMs: 2600 });
       return;
     }
 
     if (action.id === 'drag_toy') {
-      // Gently nudge the carrot/yarn prop too for joyful visual feedback!
-      this.propVx = (Math.random() > 0.5 ? 1 : -1) * 260;
-      this.propVy = -180;
-      this.propAngularVel = 6;
-      this.controller?.triggerState('drag_toy', { durationMs: 1400, volume: vol });
+      // Chase/bat the live toy when thrown (or toss it fresh in companion mode)
+      if (!this.reducedMotion && this.mode === 'companion' && this.controller) {
+        if (this.controller.getSnapshot().toyPresent) {
+          this.controller.toggleToy();
+        }
+        this.controller.toggleToy();
+        this.toyShown = true;
+        this.syncToyButton();
+        this.flashStatusBanner();
+      } else {
+        this.triggerState('drag_toy', { durationMs: 1400 });
+      }
       return;
     }
 
     if (action.id === 'move') {
       this.controller?.triggerState('walk', { direction: 'SW', durationMs: 1500, volume: vol });
+      this.flashStatusBanner();
       return;
     }
 
     if (action.id === 'roll') {
-      this.controller?.triggerState('roll', { durationMs: 1200, volume: vol });
+      this.triggerState('roll', { durationMs: 900 });
+      const snap = this.controller?.getSnapshot();
+      if (snap && !this.reducedMotion) {
+        this.spawnStageRipple(snap.x, snap.y, 'rgba(56, 189, 248, 0.54)', 0, 40);
+      }
       return;
     }
 
+    if (action.id === 'left_paw' || action.id === 'right_paw' || action.id === 'both_paws') {
+      this.controller?.triggerState(action.previewState, { volume: vol });
+      const snap = this.controller?.getSnapshot();
+      if (snap && !this.reducedMotion) {
+        this.spawnClickRipples(snap.pointerX, snap.pointerY, action.id, false);
+      }
+      this.flashStatusBanner();
+      return;
+    }
+
+    if (action.id === 'voice') {
+      this.wakeVolumeOsd(1600);
+    }
+
     this.controller?.triggerState(action.previewState, { volume: vol });
+    this.flashStatusBanner();
+  }
+
+  private spawnStageRipple(
+    clientX: number,
+    clientY: number,
+    color: string,
+    delayMs = 0,
+    maxRadius = 38
+  ): void {
+    if (this.reducedMotion) return;
+    const rect = this.stageEl.getBoundingClientRect();
+    this.ripples.push({
+      x: clientX - rect.left,
+      y: clientY - rect.top,
+      startMs: performance.now() + delayMs,
+      color,
+      maxRadius,
+    });
+    this.ensureStageLoop();
+  }
+
+  private spawnClickRipples(
+    clientX: number,
+    clientY: number,
+    kind: 'left_paw' | 'right_paw' | 'both_paws',
+    withImmediateTap: boolean
+  ): void {
+    if (this.reducedMotion) return;
+    if (kind === 'both_paws') {
+      if (withImmediateTap) this.spawnStageRipple(clientX, clientY, 'rgba(249, 115, 22, 0.32)', 0, 26);
+      // Double concentric ground ripple timed to MMB parabolic slam touchdown at t=0.40 (220ms)
+      this.spawnStageRipple(clientX, clientY, 'rgba(249, 115, 22, 0.72)', 220, 52);
+      this.spawnStageRipple(clientX, clientY, 'rgba(245, 183, 49, 0.58)', 275, 38);
+    } else {
+      const color = kind === 'right_paw' ? 'rgba(249, 115, 22, 0.62)' : 'rgba(245, 183, 49, 0.62)';
+      if (withImmediateTap) this.spawnStageRipple(clientX, clientY, color, 0, 28);
+      // Paw contact ripple at t=0.38..0.40 (135ms)
+      this.spawnStageRipple(clientX, clientY, color, 135, 40);
+    }
   }
 
   private syncDockActiveState(): void {
@@ -1503,14 +2196,21 @@ export class PlaygroundTab {
 
   destroy(): void {
     window.removeEventListener('resize', this.handleWindowResize);
-    window.matchMedia?.('(prefers-reduced-motion: reduce)').removeEventListener?.(
-      'change',
-      this.handleReducedMotionChange
-    );
-    if (this.propRafId !== null) {
-      cancelAnimationFrame(this.propRafId);
-      this.propRafId = null;
+    window.removeEventListener('keydown', this.handleGlobalKeydown);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    this.reducedMotionMq?.removeEventListener?.('change', this.handleReducedMotionChange);
+    this.coarsePointerMq?.removeEventListener?.('change', this.handleCoarsePointerChange);
+    if (this.stageRafId !== null) {
+      cancelAnimationFrame(this.stageRafId);
+      this.stageRafId = null;
     }
+    if (this.statusHideTimer !== null) window.clearTimeout(this.statusHideTimer);
+    if (this.volumeOsdTimer !== null) window.clearTimeout(this.volumeOsdTimer);
+    for (const entry of this.trashUndoStack) {
+      if (entry.respawnTimer !== null) window.clearTimeout(entry.respawnTimer);
+    }
+    this.trashUndoStack = [];
+    this.clearQueuedAct();
     this.closeContextMenu();
     this.controller?.destroy();
     this.controller = null;

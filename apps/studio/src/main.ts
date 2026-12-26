@@ -14,6 +14,7 @@ import './styles/shell.css';
 import './styles/playground.css';
 import './styles/spritesheet.css';
 import './styles/mechanism.css';
+import './styles/customize.css';
 
 import { StudioApp } from './App';
 

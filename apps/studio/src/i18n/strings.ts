@@ -1,4 +1,5 @@
-import type { ActId, LanguageCode, SkinState } from '@mycursorpet/web';
+import type { ActId, CanonicalView5, LanguageCode, SkinState } from '@mycursorpet/web';
+import type { CharacterDesign, ColorSlot, Mark, PresetId } from '../services/characterDesign';
 
 export interface StudioStrings {
   appTitle: string;
@@ -6,6 +7,7 @@ export interface StudioStrings {
     playground: string;
     spritesheet: string;
     mechanism: string;
+    customize: string;
   };
   topbar: {
     soundOn: string;
@@ -29,15 +31,23 @@ export interface StudioStrings {
     statusPrefix: string;
     replaceHint: string;
     volumeLabel: string;
-    propDragHint: string;
+    volumeHandleHint: string;
+    loadingShortcutHint: string;
+    toyThrow: string;
+    toyPutAway: string;
+    toyHint: string;
     fileMenuOpen: string;
+    fileMenuRename: string;
     fileMenuDuplicate: string;
+    fileMenuCompress: string;
     fileMenuInfo: string;
+    fileMenuTrash: string;
     fileMenuDeleteCopy: string;
     fileMenuTags: string;
     infoTitleSuffix: string;
     infoKind: string;
     infoKindVal: string;
+    infoKindZip: string;
     infoSkin: string;
     infoVersion: string;
     infoAnims: string;
@@ -50,6 +60,10 @@ export interface StudioStrings {
     dockRightClick: string;
     dockMiddleClick: string;
     dockScroll: string;
+    dockTap: string;
+    dockLongPress: string;
+    dockTwoFingers: string;
+    dockSwipe: string;
     dockVoice: string;
     dockShakeGently: string;
     dockShakeHard: string;
@@ -71,6 +85,8 @@ export interface StudioStrings {
     modeRig: string;
     modeSheet: string;
     clickToInspect: string;
+    hoverScrubHint: string;
+    livePreview: string;
     bgNames: Record<string, string>;
   };
   mechanism: {
@@ -107,6 +123,8 @@ export interface StudioStrings {
     noteNpm: string;
     noteReact: string;
     noteExtension: string;
+    customSkinWarningTitle: string;
+    customSkinWarningBody: (skinId: string) => string;
     close: string;
   };
   imageSkin: {
@@ -125,6 +143,45 @@ export interface StudioStrings {
     unreadable: string;
     failed: (reason: string) => string;
   };
+  customize: {
+    presetGroup: string;
+    presets: Record<PresetId, string>;
+    presetHint: string;
+    random: string;
+    reset: string;
+    shapeGroup: string;
+    ears: string;
+    earKinds: Record<CharacterDesign['ears'], string>;
+    tail: string;
+    tailKinds: Record<CharacterDesign['tail'], string>;
+    muzzle: string;
+    muzzleKinds: Record<CharacterDesign['muzzle'], string>;
+    pupil: string;
+    pupilKinds: Record<CharacterDesign['pupil'], string>;
+    socks: string;
+    sockKinds: Record<CharacterDesign['socks'], string>;
+    accessory: string;
+    accessoryKinds: Record<CharacterDesign['accessory'], string>;
+    marks: string;
+    markKinds: Record<Mark, string>;
+    colorGroup: string;
+    colors: Record<ColorSlot, string>;
+    movement: string;
+    view: string;
+    views: Record<CanonicalView5, string>;
+    fixedView: string;
+    preview: string;
+    drawing: string;
+    name: string;
+    defaultName: (preset: string) => string;
+    use: string;
+    save: string;
+    progress: (done: number, total: number) => string;
+    packing: string;
+    noWebgl: string;
+    fallback2dNote: string;
+    failed: (reason: string) => string;
+  };
   dropzone: {
     title: string;
     subtitle: string;
@@ -135,6 +192,10 @@ export interface StudioStrings {
     petpackError: (reason: string) => string;
     copiedCode: string;
     duplicatedFile: (name: string) => string;
+    renamedFile: (name: string) => string;
+    compressedFile: (name: string) => string;
+    trashedFile: (name: string) => string;
+    restoredFile: (name: string) => string;
     downloadedPng: (name: string) => string;
     downloadedJson: (name: string) => string;
     modeChanged: (modeLabel: string) => string;
@@ -149,6 +210,7 @@ const VI_STRINGS: StudioStrings = {
     playground: 'Sân chơi',
     spritesheet: 'Bảng khung hình',
     mechanism: 'Cơ chế 1:1',
+    customize: 'Tùy biến',
   },
   topbar: {
     soundOn: 'Tắt âm thanh',
@@ -172,15 +234,23 @@ const VI_STRINGS: StudioStrings = {
     statusPrefix: 'Trạng thái:',
     replaceHint: 'Đang thay con trỏ — nhấn Ctrl+Alt+Shift+P để khôi phục nhanh',
     volumeLabel: 'Âm lượng',
-    propDragHint: 'Kéo hoặc ném',
+    volumeHandleHint: 'Âm lượng (rê chuột hoặc phím âm lượng)',
+    loadingShortcutHint: 'Phím tắt: L',
+    toyThrow: 'Ném đồ chơi',
+    toyPutAway: 'Cất đồ chơi',
+    toyHint: 'kéo và thả để ném, bấm chuột phải để cất',
     fileMenuOpen: 'Mở',
+    fileMenuRename: 'Đổi tên',
     fileMenuDuplicate: 'Nhân bản',
+    fileMenuCompress: 'Nén thành .zip',
     fileMenuInfo: 'Thông tin',
+    fileMenuTrash: 'Chuyển vào Thùng rác',
     fileMenuDeleteCopy: 'Xoá bản sao',
     fileMenuTags: 'Thẻ màu',
     infoTitleSuffix: 'Thông tin',
     infoKind: 'Loại tệp',
     infoKindVal: 'Ghi chú văn bản thuần (.txt)',
+    infoKindZip: 'Tệp nén ZIP (.zip)',
     infoSkin: 'Nhân vật',
     infoVersion: 'Phiên bản',
     infoAnims: 'Hoạt cảnh',
@@ -193,6 +263,10 @@ const VI_STRINGS: StudioStrings = {
     dockRightClick: 'Nhấp phải',
     dockMiddleClick: 'Nhấp giữa',
     dockScroll: 'Cuộn lăn',
+    dockTap: 'Chạm',
+    dockLongPress: 'Nhấn giữ',
+    dockTwoFingers: 'Hai ngón',
+    dockSwipe: 'Vuốt cuộn',
     dockVoice: 'Âm thanh',
     dockShakeGently: 'Lắc nhẹ',
     dockShakeHard: 'Lắc mạnh',
@@ -216,6 +290,8 @@ const VI_STRINGS: StudioStrings = {
     modeRig: 'Khung xương',
     modeSheet: 'Bảng khung',
     clickToInspect: 'Bấm để phóng to lưới khung',
+    hoverScrubHint: 'Rê chuột để xem động · bấm để mở toàn bộ khung',
+    livePreview: 'Xem động',
     bgNames: {
       '#FFFFFF': 'Trắng tinh #FFFFFF',
       '#EDEDED': 'Xám sáng #EDEDED',
@@ -261,6 +337,9 @@ const VI_STRINGS: StudioStrings = {
       'Tự quản lý vòng đời mount/unmount trong React 18+, cập nhật tức thì khi đổi props skin, mode, scale hoặc language.',
     noteExtension:
       'Cài đặt thư mục apps/extension/ ở chế độ Developer Mode (Load unpacked) trên Chrome hoặc Edge để mang thú cưng lên mọi trang web.',
+    customSkinWarningTitle: 'Skin cục bộ (chưa lưu trên máy chủ /skins)',
+    customSkinWarningBody: (skinId) =>
+      `Skin "${skinId}" là gói .petpack nạp cục bộ trong phiên trình duyệt này, nên đường dẫn /skins/${skinId} không tồn tại sẵn. Hãy tải tệp .petpack và nạp bằng setSkin(blob) hoặc giải nén vào máy chủ của bạn.`,
     close: 'Đóng hộp thoại',
   },
   imageSkin: {
@@ -279,6 +358,45 @@ const VI_STRINGS: StudioStrings = {
     unreadable: 'Không đọc được ảnh. Chọn tệp PNG, JPG, WebP hoặc SVG.',
     failed: (reason) => `Không tạo được skin: ${reason}`,
   },
+  customize: {
+    presetGroup: 'Mẫu gốc',
+    presets: { muc: 'Mực', com: 'Cốm', que: 'Quế', khoai: 'Khoai', dau: 'Đậu' },
+    presetHint: 'Chọn mẫu để nạp lại toàn bộ thiết kế và tiếng kêu của mẫu đó.',
+    random: 'Ngẫu nhiên',
+    reset: 'Đặt lại',
+    shapeGroup: 'Hình dáng',
+    ears: 'Tai',
+    earKinds: { cat: 'Mèo', lop: 'Thỏ cụp', tall: 'Cáo', round: 'Gấu', drop: 'Chó cụp' },
+    tail: 'Đuôi',
+    tailKinds: { slim: 'Mảnh', long: 'Dài', bushy: 'Xù to', puff: 'Tròn ngắn' },
+    muzzle: 'Mõm',
+    muzzleKinds: { flat: 'Phẳng', short: 'Ngắn', medium: 'Vừa', long: 'Dài' },
+    pupil: 'Con ngươi',
+    pupilKinds: { slit: 'Khe dọc', round: 'Tròn' },
+    socks: 'Tất chân',
+    sockKinds: { none: 'Không', one: 'Một chân', front: 'Hai chân trước', all: 'Bốn chân' },
+    accessory: 'Phụ kiện',
+    accessoryKinds: { none: 'Không', scarf: 'Khăn quàng', collar: 'Vòng cổ', bow: 'Nơ' },
+    marks: 'Hoa văn',
+    markKinds: { belly: 'Bụng sáng', patches: 'Đốm lông', moon: 'Trăng ngực', tailTip: 'Chót đuôi sáng', notch: 'Khuyết tai' },
+    colorGroup: 'Màu sắc',
+    colors: { fur: 'Lông chính', fur2: 'Lông phụ', patch: 'Đốm lông', eyeTop: 'Mắt, phần trên', eyeBottom: 'Mắt, phần dưới', nose: 'Mũi', line: 'Nét miệng', acc: 'Phụ kiện' },
+    movement: 'Động tác',
+    view: 'Góc nhìn',
+    views: { S: 'Trước', SW: 'Chéo trước', W: 'Ngang', NW: 'Chéo sau', N: 'Sau' },
+    fixedView: 'Góc nhìn: cố định ở động tác này',
+    preview: 'Xem trước nhân vật',
+    drawing: 'Đang dựng hình xem trước',
+    name: 'Tên nhân vật',
+    defaultName: (preset) => `${preset} tùy biến`,
+    use: 'Tạo và dùng',
+    save: 'Tải .petpack',
+    progress: (done, total) => `Đang vẽ khung ${done} / ${total}`,
+    packing: 'Đang đóng gói',
+    noWebgl: 'Trình duyệt không hỗ trợ WebGL2 nên không dựng được nhân vật. Bật tăng tốc đồ họa trong cài đặt trình duyệt, sau đó tải lại trang.',
+    fallback2dNote: 'Xem trước 2D dự phòng (WebGL2 không khả dụng)',
+    failed: (reason) => `Không dựng được nhân vật: ${reason}`,
+  },
   dropzone: {
     title: 'Thả tệp .petpack hoặc ảnh để thêm skin',
     subtitle: 'Không cần sửa mã nguồn — tự đọc manifest.json, khung hình, khung xương và âm thanh.',
@@ -289,6 +407,10 @@ const VI_STRINGS: StudioStrings = {
     petpackError: (reason) => `Không đọc được tệp .petpack: ${reason}`,
     copiedCode: 'Đã sao chép đoạn mã vào bộ nhớ tạm.',
     duplicatedFile: (name) => `Đã tạo bản sao ${name}.`,
+    renamedFile: (name) => `Đã đổi tên thành ${name}.`,
+    compressedFile: (name) => `Đã nén tệp ${name}.`,
+    trashedFile: (name) => `Đã chuyển ${name} vào Thùng rác (Ctrl+Z để hoàn tác).`,
+    restoredFile: (name) => `Đã khôi phục ${name}.`,
     downloadedPng: (name) => `Đã xuất ảnh ${name}.`,
     downloadedJson: (name) => `Đã xuất dữ liệu ${name}.`,
     modeChanged: (modeLabel) => `Đã chuyển chế độ con trỏ: ${modeLabel}.`,
@@ -321,6 +443,7 @@ const EN_STRINGS: StudioStrings = {
     playground: 'Playground',
     spritesheet: 'Sprite sheet',
     mechanism: 'Mechanism',
+    customize: 'Customize',
   },
   topbar: {
     soundOn: 'Mute sound',
@@ -344,15 +467,23 @@ const EN_STRINGS: StudioStrings = {
     statusPrefix: 'State:',
     replaceHint: 'Replace cursor active — press Ctrl+Alt+Shift+P to restore immediately',
     volumeLabel: 'Volume',
-    propDragHint: 'Drag or toss',
+    volumeHandleHint: 'Volume (hover or press hardware volume keys)',
+    loadingShortcutHint: 'Shortcut: L',
+    toyThrow: 'Throw toy',
+    toyPutAway: 'Put toy away',
+    toyHint: 'drag and release to throw, right-click to put away',
     fileMenuOpen: 'Open',
+    fileMenuRename: 'Rename',
     fileMenuDuplicate: 'Duplicate',
+    fileMenuCompress: 'Compress to .zip',
     fileMenuInfo: 'Get Info',
+    fileMenuTrash: 'Move to Trash',
     fileMenuDeleteCopy: 'Move Copy to Trash',
     fileMenuTags: 'Tags',
     infoTitleSuffix: 'Info',
     infoKind: 'Kind',
     infoKindVal: 'Plain Text Document (.txt)',
+    infoKindZip: 'ZIP Archive (.zip)',
     infoSkin: 'Character',
     infoVersion: 'Version',
     infoAnims: 'Animations',
@@ -365,6 +496,10 @@ const EN_STRINGS: StudioStrings = {
     dockRightClick: 'Right click',
     dockMiddleClick: 'Middle click',
     dockScroll: 'Scroll',
+    dockTap: 'Tap',
+    dockLongPress: 'Long press',
+    dockTwoFingers: 'Two fingers',
+    dockSwipe: 'Swipe',
     dockVoice: 'Voice',
     dockShakeGently: 'Shake gently',
     dockShakeHard: 'Shake hard',
@@ -388,6 +523,8 @@ const EN_STRINGS: StudioStrings = {
     modeRig: '2.5D Rig',
     modeSheet: 'Sprite Sheet',
     clickToInspect: 'Click to inspect frame grid',
+    hoverScrubHint: 'Hover to scrub live · click to inspect all frames',
+    livePreview: 'Live preview',
     bgNames: {
       '#FFFFFF': 'Pure White #FFFFFF',
       '#EDEDED': 'Light Gray #EDEDED',
@@ -433,6 +570,9 @@ const EN_STRINGS: StudioStrings = {
       'Manages mount/unmount lifecycle cleanly in React 18+ and reacts to skin, mode, scale, and language prop updates.',
     noteExtension:
       'Load apps/extension/ via Chrome or Edge Extensions → Developer Mode → Load unpacked to bring your pet to every website.',
+    customSkinWarningTitle: 'Local browser session skin',
+    customSkinWarningBody: (skinId) =>
+      `"${skinId}" is a local .petpack loaded only in this browser session — /skins/${skinId} is not hosted yet. Download the .petpack file and pass it to setSkin(blob), or unzip it to your own /skins/${skinId}/ directory.`,
     close: 'Close dialog',
   },
   imageSkin: {
@@ -451,6 +591,45 @@ const EN_STRINGS: StudioStrings = {
     unreadable: 'Cannot read the image. Choose a PNG, JPG, WebP or SVG file.',
     failed: (reason) => `Cannot create the skin: ${reason}`,
   },
+  customize: {
+    presetGroup: 'Template',
+    presets: { muc: 'Muc', com: 'Com', que: 'Que', khoai: 'Khoai', dau: 'Dau' },
+    presetHint: 'Select a template to load its full design and its voice.',
+    random: 'Random',
+    reset: 'Reset',
+    shapeGroup: 'Shape',
+    ears: 'Ears',
+    earKinds: { cat: 'Cat', lop: 'Lop rabbit', tall: 'Fox', round: 'Bear', drop: 'Drop dog' },
+    tail: 'Tail',
+    tailKinds: { slim: 'Slim', long: 'Long', bushy: 'Bushy', puff: 'Short puff' },
+    muzzle: 'Muzzle',
+    muzzleKinds: { flat: 'Flat', short: 'Short', medium: 'Medium', long: 'Long' },
+    pupil: 'Pupils',
+    pupilKinds: { slit: 'Slit', round: 'Round' },
+    socks: 'Socks',
+    sockKinds: { none: 'None', one: 'One paw', front: 'Front paws', all: 'All paws' },
+    accessory: 'Accessory',
+    accessoryKinds: { none: 'None', scarf: 'Scarf', collar: 'Collar', bow: 'Bow' },
+    marks: 'Markings',
+    markKinds: { belly: 'Light belly', patches: 'Patches', moon: 'Chest moon', tailTip: 'Light tail tip', notch: 'Ear notch' },
+    colorGroup: 'Colors',
+    colors: { fur: 'Main fur', fur2: 'Second fur', patch: 'Patches', eyeTop: 'Eyes, upper part', eyeBottom: 'Eyes, lower part', nose: 'Nose', line: 'Mouth line', acc: 'Accessory' },
+    movement: 'Movement',
+    view: 'View',
+    views: { S: 'Front', SW: 'Front side', W: 'Side', NW: 'Back side', N: 'Back' },
+    fixedView: 'View: fixed for this movement',
+    preview: 'Character preview',
+    drawing: 'Drawing the preview',
+    name: 'Character name',
+    defaultName: (preset) => `Custom ${preset}`,
+    use: 'Create and use',
+    save: 'Download .petpack',
+    progress: (done, total) => `Drawing frame ${done} / ${total}`,
+    packing: 'Packing',
+    noWebgl: 'This browser does not support WebGL2, so characters cannot be drawn. Turn on graphics acceleration in the browser settings, then reload the page.',
+    fallback2dNote: '2D fallback preview (WebGL2 unavailable)',
+    failed: (reason) => `The character could not be drawn: ${reason}`,
+  },
   dropzone: {
     title: 'Drop a .petpack or an image to add a skin',
     subtitle: 'Zero code edits — parses manifest.json, sprites, 2.5D rig, and audio automatically.',
@@ -461,6 +640,10 @@ const EN_STRINGS: StudioStrings = {
     petpackError: (reason) => `Failed to load .petpack: ${reason}`,
     copiedCode: 'Snippet copied to clipboard.',
     duplicatedFile: (name) => `Created duplicate ${name}.`,
+    renamedFile: (name) => `Renamed to ${name}.`,
+    compressedFile: (name) => `Compressed ${name}.`,
+    trashedFile: (name) => `Moved ${name} to Trash (Ctrl+Z to undo).`,
+    restoredFile: (name) => `Restored ${name}.`,
     downloadedPng: (name) => `Exported ${name}.`,
     downloadedJson: (name) => `Exported ${name}.`,
     modeChanged: (modeLabel) => `Cursor mode set to ${modeLabel}.`,

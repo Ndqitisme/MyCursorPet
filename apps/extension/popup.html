@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" href="icons/icon32.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/icon32.png" />
     <title>MyCursorPet</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
@@ -11,7 +11,7 @@
     <div class="popup">
       <header class="header">
         <div class="brand">
-          <img class="brand-icon" src="icons/icon32.png" alt="MyCursorPet" width="28" height="28" />
+          <img class="brand-icon" src="icons/icon48.png" srcset="icons/icon32.png 1x, icons/icon128.png 2x" alt="MyCursorPet" width="26" height="26" />
           <div class="brand-copy">
             <h1 class="brand-title">MyCursorPet</h1>
             <span class="brand-sub" id="site-label">Mọi trang web</span>
@@ -43,6 +43,16 @@
             <input id="toggle-site" type="checkbox" checked />
             <span class="slider"></span>
           </label>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="row-toggle">
+          <div class="row-meta">
+            <span class="row-title" data-i18n="toyLabel">Đồ chơi</span>
+            <span class="row-desc" id="toy-desc" role="status">—</span>
+          </div>
+          <button id="btn-toy" class="pill-btn toy-btn" type="button" disabled>Ném đồ chơi</button>
         </div>
       </section>
 
@@ -76,35 +86,31 @@
           </div>
         </div>
 
-        <div class="control-block">
+        <div class="control-inline">
           <span class="section-title" data-i18n="sizeLabel">Kích thước</span>
-          <div class="segmented" role="radiogroup" aria-label="Pet size">
+          <div class="segmented size-seg" role="radiogroup" aria-label="Pet size">
             <button class="seg-btn" type="button" data-size="48">48px</button>
             <button class="seg-btn active" type="button" data-size="64">64px</button>
             <button class="seg-btn" type="button" data-size="96">96px</button>
           </div>
         </div>
 
-        <div class="control-block">
-          <div class="volume-head">
-            <span class="section-title" data-i18n="soundLabel">Âm thanh</span>
-            <span class="vol-num" id="vol-readout">70%</span>
-          </div>
-          <div class="volume-row">
-            <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle sound">
-              <svg id="icon-vol-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-              </svg>
-              <svg id="icon-vol-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                <line x1="23" y1="9" x2="17" y2="15" />
-                <line x1="17" y1="9" x2="23" y2="15" />
-              </svg>
-            </button>
-            <input id="range-volume" class="range-input" type="range" min="0" max="100" step="5" value="70" />
-          </div>
+        <div class="volume-row">
+          <span class="section-title vol-label" data-i18n="soundLabel">Âm thanh</span>
+          <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle sound">
+            <svg id="icon-vol-on" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </svg>
+            <svg id="icon-vol-off" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <line x1="23" y1="9" x2="17" y2="15" />
+              <line x1="17" y1="9" x2="23" y2="15" />
+            </svg>
+          </button>
+          <input id="range-volume" class="range-input" type="range" min="0" max="100" step="5" value="70" />
+          <span class="vol-num" id="vol-readout">70%</span>
         </div>
 
         <div class="divider"></div>

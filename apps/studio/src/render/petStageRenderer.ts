@@ -27,13 +27,24 @@ export interface PoseDrawOptions {
   /** Ground anchor Y inside logical canvas (defaults to 84% height) */
   anchorY?: number;
   timeMs?: number;
+  /** Optional continuous normalized phase [0, 1) (overrides frameIndex on AtlasRenderer when set) */
+  phase?: number;
+  /** Optional continuous roll angle in degrees for smooth roll scrub previews */
+  rollAngleDeg?: number;
+  /** Optional monotonic clock ms to enable zero-RAM transition crossfade on live stage previews */
+  crossfadeNowMs?: number;
   showShadow?: boolean;
   showBones?: boolean;
+  bonesOnly?: boolean;
   showBaseline?: boolean;
   showEffects?: boolean;
   showSpeechBubble?: boolean;
   language?: LanguageCode;
   speechText?: string;
+  /** Optional turntable horizontal foreshortening squeeze (default 1) */
+  turnScaleX?: number;
+  /** Optional turntable inertial banking tilt in degrees (default 0) */
+  turnTiltDeg?: number;
 }
 
 export class PetStageRenderer {
@@ -106,10 +117,36 @@ export class PetStageRenderer {
     const progress = count <= 1 ? 0 : clampedIdx / (count - 1);
     const animSpec = skin.manifest.animations[state];
     const fps = this.getPlaybackFps(skin, state, direction);
-    const timeMs = opts.timeMs ?? (clampedIdx / Math.max(1, fps)) * 1000;
-    const rollAngleDeg = state === 'roll' ? progress * 360 : undefined;
+    const clipElapsedMs = (clampedIdx / Math.max(1, fps)) * 1000;
+    const timeMs = opts.timeMs ?? clipElapsedMs;
+    // Looping roll maps frames evenly across [0, 360) without duplicating 0°/360°; continuous rollAngleDeg overrides cleanly.
+    const rollAngleDeg =
+      state === 'roll'
+        ? opts.rollAngleDeg ?? (count <= 1 ? 0 : (clampedIdx / count) * 360)
+        : undefined;
     const cm = CANONICAL_DIRECTION_MAP[direction] ?? CANONICAL_DIRECTION_MAP.S;
     const expression: ExpressionId = animSpec?.expression ?? STATE_DEFS[state].expression;
+
+    if (opts.bonesOnly) {
+      this.rigRenderer.render(ctx, {
+        x: cx,
+        y: anchorY,
+        size: displaySize,
+        state,
+        direction,
+        progress,
+        timeMs,
+        expression,
+        rollAngleDeg,
+        showBones: true,
+        bonesOnly: true,
+      });
+      return {
+        expression,
+        flipX: cm.flipX,
+        usedMode: animSpec?.mode === 'sheet' ? 'sheet' : 'rig',
+      };
+    }
 
     if (opts.showShadow !== false) {
       this.atlasRenderer.renderShadow(
@@ -123,15 +160,29 @@ export class PetStageRenderer {
     }
 
     let drewSheet = false;
+    const hasTurnTransform =
+      (opts.turnScaleX !== undefined && Math.abs(opts.turnScaleX - 1) > 0.002) ||
+      (opts.turnTiltDeg !== undefined && Math.abs(opts.turnTiltDeg) > 0.05);
+    if (hasTurnTransform) {
+      ctx.save();
+      ctx.translate(cx, anchorY);
+      if (opts.turnTiltDeg) ctx.rotate((opts.turnTiltDeg * Math.PI) / 180);
+      if (opts.turnScaleX !== undefined) ctx.scale(opts.turnScaleX, 1);
+      ctx.translate(-cx, -anchorY);
+    }
+
     if (animSpec?.mode === 'sheet' && skin.atlasImage && skin.atlas) {
+      const continuousRollScrub = state === 'roll' && opts.rollAngleDeg !== undefined;
       drewSheet = this.atlasRenderer.render(ctx, {
         x: cx,
         y: anchorY,
         size: displaySize,
         state,
         direction,
-        frameIndex: clampedIdx,
+        frameIndex: continuousRollScrub || opts.phase !== undefined ? undefined : clampedIdx,
+        phase: opts.phase,
         rollAngleDeg,
+        nowMs: opts.crossfadeNowMs,
         showBaseline: opts.showBaseline,
       });
     }
@@ -167,6 +218,10 @@ export class PetStageRenderer {
       });
     }
 
+    if (hasTurnTransform) {
+      ctx.restore();
+    }
+
     // Optional state particle effects (Zzz, hearts, stars, sweat, paw bursts)
     if (opts.showEffects) {
       const effect = animSpec?.effect ?? STATE_DEFS[state].effect;
@@ -178,7 +233,8 @@ export class PetStageRenderer {
           anchorY,
           displaySize,
           timeMs,
-          timeMs
+          clipElapsedMs,
+          cm.flipX
         );
       }
     }
@@ -218,7 +274,8 @@ export class PetStageRenderer {
     rx: number,
     ry: number,
     direction: Direction8,
-    theme: 'light' | 'dark'
+    theme: 'light' | 'dark',
+    continuousYawDeg?: number
   ): void {
     const discFill = theme === 'dark' ? '#232731' : '#E4E5EA';
     const discStroke = theme === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(24, 26, 31, 0.08)';
@@ -257,7 +314,11 @@ export class PetStageRenderer {
       N: -Math.PI * 0.5,
       NE: -Math.PI * 0.25,
     };
-    const ang = dirAngles[direction] ?? Math.PI * 0.5;
+    // Continuous yawDeg (S=0°, SW=45°, W=90°, NW=135°, N=180°, NE=225°, E=270°, SE=315°)
+    const ang =
+      continuousYawDeg !== undefined
+        ? Math.PI * 0.5 + (continuousYawDeg * Math.PI) / 180
+        : (dirAngles[direction] ?? Math.PI * 0.5);
     const dotX = cx + Math.cos(ang) * (rx * 0.86);
     const dotY = cy + Math.sin(ang) * (ry * 0.86);
 

@@ -18,7 +18,7 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
+  overflow-x: clip; /* hidden would make body a scroll box and stop sticky elements */
   transition: background-color 180ms var(--ease-out), color 180ms var(--ease-out);
 }
 

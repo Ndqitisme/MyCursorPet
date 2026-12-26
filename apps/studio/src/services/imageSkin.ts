@@ -2,17 +2,14 @@
  * Builds a complete .petpack from one still picture (photo, logo, emoji).
  * The picture is squashed, tilted and lifted for each of the 17 states; sounds, toy and labels come from the bundled "muc" pack.
  */
-import type { ActClip, ActId, AtlasFrameRect, SkinManifest, SkinState } from '@mycursorpet/web';
-import { makeZip } from './zipWriter';
+import type { ActClip, ActId, SkinManifest, SkinState } from '@mycursorpet/web';
+import { BASELINE, FRAME, canvas, encode, fetchTemplateManifest, finishPetpack, opaqueBounds, packAtlas, skinIdFromName, type FrameSet } from './skinPack';
 
-const TEMPLATE_URL = '/skins/muc';
-const FRAME = 192;
-const BASELINE = 168;
+const TEMPLATE_ID = 'muc';
 const SPRITE = 112;
 const OUTLINE = 3;
 const WORK = 288;
 const ATLAS_WIDTH = 1536;
-const PAD = 4;
 
 /** Offsets from the picture standing on the ground: lift in frame pixels, rot in degrees about its middle, scale x / y. */
 interface Pose {
@@ -79,29 +76,6 @@ export interface ImageSkinSource {
   file?: File;
   emoji?: string;
   removeBackground: boolean;
-}
-
-function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  return [c, c.getContext('2d', { willReadFrequently: true })!];
-}
-
-function opaqueBounds(ctx: CanvasRenderingContext2D): { x: number; y: number; w: number; h: number } | null {
-  const { width, height } = ctx.canvas;
-  const { data } = ctx.getImageData(0, 0, width, height);
-  let x0 = width, y0 = height, x1 = -1, y1 = -1;
-  for (let y = 0, i = 3; y < height; y++) {
-    for (let x = 0; x < width; x++, i += 4) {
-      if (data[i]! < 12) continue;
-      if (x < x0) x0 = x;
-      if (x > x1) x1 = x;
-      if (y < y0) y0 = y;
-      y1 = y;
-    }
-  }
-  return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 
 /** Clears the plain colour that touches the picture's edge. Leaves pictures that are already cut out, or have no plain edge, as they are. */
@@ -208,71 +182,26 @@ function drawPose(sticker: HTMLCanvasElement, pose: Pose, shadow: boolean): HTML
   return frame;
 }
 
-/** Browsers that cannot write WebP return PNG bytes, which every reader still recognises by content. */
-async function encode(c: HTMLCanvasElement, type: 'image/png' | 'image/webp'): Promise<Uint8Array> {
-  const blob = await new Promise<Blob | null>((resolve) => c.toBlob(resolve, type, 0.92));
-  if (!blob) throw new Error(`${type} encoding failed`);
-  return new Uint8Array(await blob.arrayBuffer());
-}
-
-/** Trims every frame and packs them row by row. */
-async function packAtlas(skinId: string, name: string, motions: Record<string, Motion>, sticker: HTMLCanvasElement): Promise<{ json: unknown; png: Uint8Array; webp: Uint8Array }> {
-  const placed: { frame: HTMLCanvasElement; rect: AtlasFrameRect }[] = [];
-  const frames: Record<string, { S: AtlasFrameRect[] }> = {};
-  let x = PAD, y = PAD, rowH = 0;
-  for (const [id, m] of Object.entries(motions)) {
-    const list: AtlasFrameRect[] = [];
-    for (let i = 0; i < m.frames; i++) {
-      const frame = drawPose(sticker, m.pose(i / (ONCE.has(id) ? m.frames - 1 : m.frames)), id !== 'roll' && id !== 'pounce');
-      const b = opaqueBounds(frame.getContext('2d')!)!;
-      if (x + b.w + PAD > ATLAS_WIDTH) {
-        x = PAD;
-        y += rowH + PAD;
-        rowH = 0;
-      }
-      const rect: AtlasFrameRect = { index: i, x, y, w: b.w, h: b.h, anchorX: FRAME / 2, anchorY: BASELINE, offsetX: b.x, offsetY: b.y, sourceW: FRAME, sourceH: FRAME };
-      list.push(rect);
-      placed.push({ frame, rect });
-      x += b.w + PAD;
-      rowH = Math.max(rowH, b.h);
-    }
-    frames[id] = { S: list };
-  }
-  const [sheet, ctx] = canvas(ATLAS_WIDTH, y + rowH + PAD);
-  for (const { frame, rect: r } of placed) ctx.drawImage(frame, r.offsetX!, r.offsetY!, r.w, r.h, r.x, r.y, r.w, r.h);
-  return {
-    png: await encode(sheet, 'image/png'),
-    webp: await encode(sheet, 'image/webp'),
-    json: {
-      schemaVersion: '1.0.0', skinId, imageWebp: `${name}.webp`, imagePng: `${name}.png`, atlasWidth: sheet.width, atlasHeight: sheet.height,
-      frameWidth: FRAME, frameHeight: FRAME, baselineY: BASELINE, baselineTolerancePx: 2, paddingPx: PAD, frames,
-    },
-  };
-}
-
-function skinIdFromName(name: string): string {
-  const slug = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/, '');
-  // Different names can share a slug ("猫", "犬"), and a pack with a known id replaces the old one
-  let hash = 0;
-  for (const ch of name) hash = (hash * 31 + ch.codePointAt(0)!) % 0x10000;
-  return `image-${slug || 'pet'}-${hash.toString(16).padStart(4, '0')}`;
-}
-
-async function fetchTemplate(rel: string): Promise<Response> {
-  const res = await fetch(`${TEMPLATE_URL}/${rel}`);
-  if (!res.ok) throw new Error(`${TEMPLATE_URL}/${rel}: HTTP ${res.status}`);
-  return res;
+function drawFrames(motions: Record<string, Motion>, sticker: HTMLCanvasElement): FrameSet {
+  return Object.fromEntries(
+    Object.entries(motions).map(([id, m]) => [id, {
+      S: Array.from({ length: m.frames }, (_, i) => {
+        const ctx = drawPose(sticker, m.pose(i / (ONCE.has(id) ? m.frames - 1 : m.frames)), id !== 'roll' && id !== 'pounce').getContext('2d')!;
+        const b = opaqueBounds(ctx)!;
+        return { image: ctx.getImageData(b.x, b.y, b.w, b.h), x: b.x, y: b.y };
+      }),
+    }])
+  );
 }
 
 export async function buildImagePetpack(name: string, sticker: HTMLCanvasElement): Promise<File> {
-  const id = skinIdFromName(name);
-  const base = (await (await fetchTemplate('manifest.json')).json()) as SkinManifest;
-  const rig = (await (await fetchTemplate('rig/rig.json')).json()) as Record<string, unknown>;
+  const id = skinIdFromName('image', name);
+  const base = await fetchTemplateManifest(TEMPLATE_ID);
 
   const acts = Object.entries(ACT_MOTIONS) as [ActId, Motion & { spec: Partial<ActClip> }][];
   const [states, extra] = await Promise.all([
-    packAtlas(id, 'atlas', STATE_MOTIONS, sticker),
-    packAtlas(id, 'acts', Object.fromEntries(acts), sticker),
+    packAtlas(id, 'atlas', drawFrames(STATE_MOTIONS, sticker), ATLAS_WIDTH),
+    packAtlas(id, 'acts', drawFrames(Object.fromEntries(acts), sticker), ATLAS_WIDTH),
   ]);
 
   const animations = Object.fromEntries(
@@ -281,9 +210,9 @@ export async function buildImagePetpack(name: string, sticker: HTMLCanvasElement
       const { frames, secs } = STATE_MOTIONS[st];
       return [st, { ...anim, mode: 'sheet', fps: Math.round((frames / secs) * 100) / 100, frameCount: frames, directional: false }];
     })
-  );
+  ) as SkinManifest['animations'];
   const hello = { vi: ['Xin chào!'], en: ['Hello!'] };
-  const manifest = {
+  const manifest: SkinManifest = {
     ...base,
     id,
     author: 'MyCursorPet Studio',
@@ -303,21 +232,10 @@ export async function buildImagePetpack(name: string, sticker: HTMLCanvasElement
 
   const [avatar, actx] = canvas(128, 128);
   actx.drawImage(sticker, 64 - sticker.width / 2, 64 - sticker.height / 2);
-  const json = (doc: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(doc, null, 2) + '\n');
-  const copied = [...new Set([...Object.values(base.sounds), base.prop.icon, base.prop.sprite].filter((p): p is string => Boolean(p)))];
-
-  const files: Record<string, Uint8Array> = {
-    'manifest.json': json(manifest),
-    'atlas/atlas.json': json(states.json),
-    'atlas/atlas.png': states.png,
-    'atlas/atlas.webp': states.webp,
-    'atlas/acts.json': json(extra.json),
-    'atlas/acts.png': extra.png,
-    'atlas/acts.webp': extra.webp,
-    'rig/rig.json': json({ ...rig, skinId: id }),
+  return finishPetpack(TEMPLATE_ID, manifest, {
+    ...states,
+    ...extra,
     'rig/parts/body.png': await encode(drawPose(sticker, {}, true), 'image/png'),
     'preview/avatar.png': await encode(avatar, 'image/png'),
-  };
-  await Promise.all(copied.map(async (rel) => { files[rel] = new Uint8Array(await (await fetchTemplate(rel)).arrayBuffer()); }));
-  return new File([makeZip(files)], `${id}.petpack`, { type: 'application/zip' });
+  });
 }

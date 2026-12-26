@@ -128,31 +128,29 @@
   color: var(--accent-ink);
 }
 
-/* 2-Column Overview Grid of all 17 Animations */
+/* 2-Column Borderless Editorial Overview Strips (flattened — no card-inside-card chrome) */
 .ss-overview-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
+  gap: 0 var(--space-8);
 }
 
 .ss-anim-card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  gap: var(--space-2);
+  padding: var(--space-4) 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
   text-align: left;
   cursor: pointer;
-  transition: border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out),
-    transform 160ms var(--ease-out);
+  transition: border-color 160ms var(--ease-out);
 }
 
 .ss-anim-card:hover {
-  border-color: var(--accent);
-  box-shadow: var(--shadow-sm);
-  transform: translateY(-1px);
+  border-bottom-color: var(--accent);
 }
 
 .ss-anim-head {
@@ -185,23 +183,75 @@
 
 .ss-sample-row {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-2);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+  transition: border-color 150ms var(--ease-out);
 }
 
-/* Frame Cell (used in both Overview & Detail) */
+.ss-anim-card:hover .ss-sample-row {
+  border-color: var(--border-strong);
+}
+
+/* Frame Cell (borderless inside overview strip; clean single-card in detail grid) */
 .ss-frame-cell {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 98px;
+  min-height: 96px;
   padding: var(--space-2);
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   overflow: hidden;
   transition: border-color 140ms var(--ease-out), transform 140ms var(--ease-spring);
+}
+
+.ss-frame-cell.is-strip-cell,
+.ss-frame-cell.ss-live-cell {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  min-height: 92px;
+  padding: 6px 2px;
+}
+
+.ss-frame-cell.ss-live-cell {
+  border-right: 1px solid rgba(128, 134, 148, 0.2);
+}
+
+.ss-live-badge {
+  position: absolute;
+  top: 5px;
+  left: 6px;
+  z-index: 2;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  opacity: 0.58;
+  pointer-events: none;
+  transition: opacity 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.ss-frame-cell.is-bg-dark .ss-live-badge {
+  color: #E5E7EB;
+}
+
+.ss-frame-cell.is-bg-light .ss-live-badge {
+  color: #374151;
+}
+
+.ss-anim-card.is-previewing .ss-live-badge {
+  opacity: 1;
+  color: var(--accent-text);
+}
+
+.ss-frame-cell.is-bg-dark .ss-live-badge {
+  color: #F6C851;
 }
 
 .ss-frame-cell.is-highlighted {
@@ -210,11 +260,11 @@
 
 .ss-frame-halo {
   position: absolute;
-  bottom: 18px;
+  bottom: 14px;
   left: 50%;
-  width: 52%;
+  width: 54%;
   max-width: 78px;
-  height: 15px;
+  height: 14px;
   border-radius: 50%;
   background: var(--accent);
   transform: translateX(-50%) scale(0.7);
@@ -223,11 +273,48 @@
   transition: opacity 140ms var(--ease-out), transform 180ms var(--ease-spring);
 }
 
-.ss-anim-card:hover .ss-frame-cell:first-child .ss-frame-halo,
+.ss-anim-card.is-previewing .ss-live-cell .ss-frame-halo,
+.ss-frame-cell.is-tracking .ss-frame-halo,
 .ss-frame-cell:hover .ss-frame-halo,
 .ss-frame-cell.is-highlighted .ss-frame-halo {
   opacity: 0.92;
   transform: translateX(-50%) scale(1);
+}
+
+.ss-detail-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px 4px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-xs);
+}
+
+.ss-detail-live-stage {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.ss-live-play-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.ss-live-play-btn:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
 .ss-frame-canvas {
@@ -349,6 +436,10 @@
   }
 
   .ss-sample-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ss-frame-cell.ss-live-cell {
+    border-right: none;
   }
 }

@@ -35,6 +35,13 @@
       globalDesc: "Hiển thị thú cưng trên mọi trang web",
       siteToggle: "Bật trên trang này",
       siteUnavailable: "Trang nội bộ trình duyệt",
+      toyLabel: "Đồ chơi",
+      toyThrow: "Ném đồ chơi",
+      toyPutAway: "Cất đồ chơi",
+      toyDesc: "Thú cưng đuổi theo và vờn đồ chơi",
+      toyPetOff: "Bật thú cưng trên trang này để ném đồ chơi",
+      toyForeignHost: "Trang này đã có sẵn thú cưng",
+      toyReload: "Tải lại trang này để ném đồ chơi",
       skinLabel: "Nhân vật (Skin)",
       importBtn: "Nạp .petpack",
       customTag: "Gói .petpack",
@@ -60,6 +67,13 @@
       globalDesc: "Show cursor pet across websites",
       siteToggle: "Enable on this site",
       siteUnavailable: "Browser internal page",
+      toyLabel: "Toy",
+      toyThrow: "Throw toy",
+      toyPutAway: "Put toy away",
+      toyDesc: "The pet chases the toy and bats it",
+      toyPetOff: "Enable the pet on this site to throw the toy",
+      toyForeignHost: "This page already embeds its own pet",
+      toyReload: "Reload this page to throw the toy",
       skinLabel: "Character (Skin)",
       importBtn: "Import .petpack",
       customTag: "Custom .petpack",
@@ -84,6 +98,10 @@
   let settings = { ...DEFAULT_SETTINGS };
   let customSkins = {};
   let activeHost = "";
+  let activeTabId = null;
+  let pageActive = false;
+  let toyPresent = false;
+  let toyNote = "toyDesc";
 
   const hasChromeStorage = Boolean(
     typeof chrome !== "undefined" && chrome.storage && chrome.storage.local
@@ -95,6 +113,8 @@
   const currentHostEl = document.getElementById("current-host");
   const toggleGlobal = document.getElementById("toggle-global");
   const toggleSite = document.getElementById("toggle-site");
+  const btnToy = document.getElementById("btn-toy");
+  const toyDescEl = document.getElementById("toy-desc");
   const skinListEl = document.getElementById("skin-list");
   const petpackInput = document.getElementById("petpack-input");
   const statusBanner = document.getElementById("status-banner");
@@ -163,10 +183,15 @@
     return storageSet({ [CUSTOM_SKINS_KEY]: customSkins });
   }
 
-  // IndexedDB helpers for full-size .petpack binary storage (up to 20 MB)
+  // Cached IndexedDB connection for full-size .petpack binary storage (up to 20 MB)
+  let dbPromise = null;
+  let cachedDb = null;
+
   function openPetpackDb() {
-    return new Promise((resolve, reject) => {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
       if (typeof indexedDB === "undefined") {
+        dbPromise = null;
         reject(new Error("IndexedDB unavailable"));
         return;
       }
@@ -177,10 +202,41 @@
           db.createObjectStore(IDB_STORE);
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error || new Error("IndexedDB open failed"));
+      req.onsuccess = () => {
+        const db = req.result;
+        cachedDb = db;
+        db.onversionchange = () => {
+          db.close();
+          cachedDb = null;
+          dbPromise = null;
+        };
+        db.onclose = () => {
+          cachedDb = null;
+          dbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        dbPromise = null;
+        reject(req.error || new Error("IndexedDB open failed"));
+      };
     });
+    return dbPromise;
   }
+
+  function closePetpackDb() {
+    if (cachedDb) {
+      try {
+        cachedDb.close();
+      } catch {
+        // ignore
+      }
+      cachedDb = null;
+    }
+    dbPromise = null;
+  }
+
+  window.addEventListener("pagehide", closePetpackDb);
 
   async function idbPutPetpack(skinId, arrayBuffer) {
     const db = await openPetpackDb();
@@ -292,9 +348,9 @@
         const img = document.createElement("img");
         img.src = card.avatar;
         img.alt = card.name;
-        img.width = 30;
-        img.height = 30;
-        img.style.borderRadius = "6px";
+        img.width = 22;
+        img.height = 22;
+        img.style.borderRadius = "5px";
         img.style.objectFit = "contain";
         img.onerror = () => {
           dot.textContent = card.badge;
@@ -364,6 +420,38 @@
     iconVolOff.hidden = !muted;
   }
 
+  function renderToy() {
+    const siteOff = Array.isArray(settings.disabledHosts) && settings.disabledHosts.includes(activeHost);
+    const petOn = settings.enabled && !siteOff;
+    btnToy.disabled = activeTabId === null || !petOn || !pageActive;
+    btnToy.textContent = t(petOn && pageActive && toyPresent ? "toyPutAway" : "toyThrow");
+    toyDescEl.textContent = t(activeTabId === null ? "siteUnavailable" : petOn ? toyNote : "toyPetOff");
+  }
+
+  /** type: MCP_PING to read the toy's state, MCP_TOGGLE_TOY to throw it or put it away. */
+  function askToy(type) {
+    if (activeTabId === null) return;
+    chrome.tabs.sendMessage(activeTabId, { type }, (resp) => {
+      // A page opened before the extension was installed has no content script to answer.
+      if (getLastErrorMessage() || !resp) {
+        pageActive = false;
+        toyNote = "toyReload";
+      } else if (type === "MCP_PING") {
+        pageActive = Boolean(resp.active);
+        toyNote = pageActive ? "toyDesc" : resp.skippedForeignHost ? "toyForeignHost" : "toyPetOff";
+      } else {
+        pageActive = Boolean(resp.ok || resp.toyPresent);
+        toyNote = resp.ok ? "toyDesc" : "toyPetOff";
+      }
+      toyPresent = Boolean(resp && resp.toyPresent);
+      renderToy();
+    });
+  }
+
+  function refreshToyPing() {
+    if (activeTabId !== null) setTimeout(() => askToy("MCP_PING"), 80);
+  }
+
   function renderControls() {
     toggleGlobal.checked = Boolean(settings.enabled);
     if (!activeHost) {
@@ -387,11 +475,14 @@
     }
 
     toggleBones.checked = Boolean(settings.showBones);
+    renderToy();
     renderI18n();
     renderSkins();
   }
 
   // Event bindings
+  btnToy.addEventListener("click", () => askToy("MCP_TOGGLE_TOY"));
+
   btnLang.addEventListener("click", () => {
     settings.language = settings.language === "vi" ? "en" : "vi";
     void persistSettings().catch(() => {});
@@ -400,7 +491,9 @@
 
   toggleGlobal.addEventListener("change", () => {
     settings.enabled = toggleGlobal.checked;
-    void persistSettings().catch(() => {});
+    toyPresent = false;
+    toyNote = "toyDesc";
+    void persistSettings().then(refreshToyPing).catch(() => {});
     renderControls();
   });
 
@@ -413,7 +506,10 @@
       set.add(activeHost);
     }
     settings.disabledHosts = Array.from(set);
-    void persistSettings().catch(() => {});
+    toyPresent = false;
+    toyNote = "toyDesc";
+    void persistSettings().then(refreshToyPing).catch(() => {});
+    renderToy();
   });
 
   for (const b of modeBtns) {
@@ -560,6 +656,8 @@
             if (url && /^https?:\/\//i.test(url)) {
               try {
                 activeHost = new URL(url).hostname;
+                activeTabId = tabs[0].id;
+                askToy("MCP_PING");
               } catch {
                 activeHost = "";
               }
@@ -573,6 +671,25 @@
     } else {
       finishLoad();
     }
+  }
+
+  if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local") return;
+      let dirty = false;
+      if (changes[STORAGE_KEY]) {
+        settings = { ...DEFAULT_SETTINGS, ...(changes[STORAGE_KEY].newValue || {}) };
+        dirty = true;
+      }
+      if (changes[CUSTOM_SKINS_KEY]) {
+        customSkins = changes[CUSTOM_SKINS_KEY].newValue || {};
+        dirty = true;
+      }
+      if (dirty) {
+        renderControls();
+        refreshToyPing();
+      }
+    });
   }
 
   fetch("skins/index.json")
