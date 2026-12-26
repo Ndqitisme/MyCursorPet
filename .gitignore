@@ -71,3 +71,8 @@ references/origin_repo/
 
 # Packed skins: rebuilt from the skin folders by tools/pet-forge
 skins/*/preview/*.petpack
+
+# Working sources and reference material: keep local, never publish
+references/
+skins/*/raw/
+skins/*/processed/
