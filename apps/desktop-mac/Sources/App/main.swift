@@ -29,7 +29,11 @@ if let flagIndex = cliArgs.firstIndex(of: "--logictest") {
     let explicitPath: String? = (flagIndex + 1 < cliArgs.count && !cliArgs[flagIndex + 1].hasPrefix("-"))
         ? cliArgs[flagIndex + 1]
         : nil
-    let exitCode = LogicTestRunner.run(testsPath: explicitPath)
+    var exitCode = LogicTestRunner.run(testsPath: explicitPath)
+    if !AppSettings.oldFileStillLoads() {
+        fputs("[MyCursorPet macOS --logictest] SETTINGS FAILED: a settings.json without the newer keys lost its values\n", stderr)
+        exitCode = 1
+    }
     exit(exitCode)
 }
 

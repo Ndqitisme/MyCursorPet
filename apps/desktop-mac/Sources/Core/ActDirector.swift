@@ -91,6 +91,9 @@ public final class ActDirector {
     private var ritualWaitMs: Double = 6000
     private var pounceWaitMs: Double = 0
     private var startleWaitMs: Double = 0
+    private var pending: PetAct?
+    /// Petting asked for by code has no hand to keep it going, so it runs for this long.
+    private var pinnedMs: Double = 0
     private var armed = false
     private var from: (x: Double, y: Double) = (x: 0, y: 0)
     private var to: (x: Double, y: Double) = (x: 0, y: 0)
@@ -98,6 +101,11 @@ public final class ActDirector {
 
     public init(random: @escaping () -> Double = { Double.random(in: 0..<1) }) {
         self.random = random
+    }
+
+    /// Play an act on request. A pounce with nowhere to go is a hop on the spot.
+    public func play(_ id: PetAct) {
+        pending = id
     }
 
     /// `durations`: length in ms of each act the skin really has.
@@ -112,6 +120,7 @@ public final class ActDirector {
             speed += (step / i.dtMs * 1000 - speed) * (1 - exp(-i.dtMs / 40))
         }
 
+        pinnedMs = max(0, pinnedMs - i.dtMs)
         let dist = hypot(i.pointerX - i.petX, i.pointerY - i.petY) / i.size
         ritualWaitMs = max(0, ritualWaitMs - i.dtMs)
         pounceWaitMs = max(0, pounceWaitMs - i.dtMs)
@@ -131,7 +140,7 @@ public final class ActDirector {
 
         if let current = act {
             actMs += i.dtMs
-            let over = current == .pet ? (!resting || charge <= 0.1) : actMs >= (durations[current] ?? 0)
+            let over = current == .pet ? (!resting || (pinnedMs <= 0 && charge <= 0.1)) : actMs >= (durations[current] ?? 0)
             let allowed: Bool
             switch current {
             case .pounce: allowed = Self.isMoving(i.state)
@@ -146,7 +155,12 @@ public final class ActDirector {
 
         let wantsPet = canPet && charge >= 0.65
         let canInterrupt = act != .pet && act != .pounce && act != .startle
-        if act == nil || (canInterrupt && wantsPet) {
+        if let asked = pending, let askedMs = durations[asked] {
+            act = asked
+            actMs = 0
+            if asked == .pet { pinnedMs = 2 * askedMs }
+            aim(i)
+        } else if act == nil || (canInterrupt && wantsPet) {
             let next = wantsPet
                 ? PetAct.pet
                 : choose(i, durations: durations, resting: resting, dist: dist, stepX: stepX, stepY: stepY, step: step)
@@ -155,6 +169,7 @@ public final class ActDirector {
                 actMs = 0
             }
         }
+        pending = nil
         if i.state != .sit { ritualAtMs = -1 }
 
         let reaching = dist < 1.0 && speed < Self.reachSpeed

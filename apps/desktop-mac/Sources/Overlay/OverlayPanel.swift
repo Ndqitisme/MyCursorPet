@@ -36,6 +36,52 @@ public enum ScreenCoordinates {
         }
         return NSScreen.main ?? NSScreen.screens.first
     }
+
+    /// Usable part (without menu bar and Dock) of the screen nearest to a Y-down point, in Y-down coordinates.
+    public static func usableBounds(nearestToX x: Double, y: Double) -> ToyBounds {
+        let point: NSPoint = yDownToCocoa(x: x, y: y)
+        var usable = NSRect(x: 0, y: 0, width: 1920, height: primaryScreenHeight())
+        var nearest = CGFloat.greatestFiniteMagnitude
+        for screen in NSScreen.screens {
+            let area: NSRect = screen.frame
+            let dx: CGFloat = max(area.minX - point.x, 0, point.x - area.maxX)
+            let dy: CGFloat = max(area.minY - point.y, 0, point.y - area.maxY)
+            let gap: CGFloat = hypot(dx, dy)
+            if gap < nearest {
+                nearest = gap
+                usable = screen.visibleFrame
+            }
+        }
+        let h0: Double = primaryScreenHeight()
+        return ToyBounds(
+            left: Double(usable.minX),
+            top: h0 - Double(usable.maxY),
+            right: Double(usable.maxX),
+            bottom: h0 - Double(usable.minY)
+        )
+    }
+}
+
+extension NSPanel {
+    /// Floats over all Spaces and full-screen apps, lets clicks through and never takes focus.
+    func applyOverlayAttributes() {
+        level = .screenSaver
+        collectionBehavior = [
+            .canJoinAllSpaces,
+            .fullScreenAuxiliary,
+            .stationary,
+            .ignoresCycle,
+        ]
+        ignoresMouseEvents = true
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        hidesOnDeactivate = false
+        isMovable = false
+        isMovableByWindowBackground = false
+        animationBehavior = .none
+        isReleasedWhenClosed = false
+    }
 }
 
 // MARK: - Non-Activating Click-Through Overlay NSPanel
@@ -50,7 +96,7 @@ public final class OverlayPanel: NSPanel {
     public override var canBecomeMain: Bool { false }
 
     public convenience init(skin: LoadedSkin, displaySizePx: Int, language: AppLanguage) {
-        let initialSize = Self.panelSize(forDisplaySizePx: displaySizePx)
+        let initialSize = OverlayPanel.panelSize(forDisplaySizePx: displaySizePx)
         let initialRect = NSRect(origin: .zero, size: initialSize)
 
         self.init(
@@ -70,26 +116,7 @@ public final class OverlayPanel: NSPanel {
         self.petView = renderer
         self.contentView = renderer
 
-        configureOverlayAttributes()
-    }
-
-    private func configureOverlayAttributes() {
-        level = .screenSaver
-        collectionBehavior = [
-            .canJoinAllSpaces,
-            .fullScreenAuxiliary,
-            .stationary,
-            .ignoresCycle,
-        ]
-        ignoresMouseEvents = true
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = false
-        hidesOnDeactivate = false
-        isMovable = false
-        isMovableByWindowBackground = false
-        animationBehavior = .none
-        isReleasedWhenClosed = false
+        applyOverlayAttributes()
     }
 
     public static func panelSize(forDisplaySizePx sizePx: Int) -> NSSize {

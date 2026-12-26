@@ -45,6 +45,9 @@ let package = Package(
                 .linkedFramework("QuartzCore"),
                 .linkedFramework("AVFoundation"),
                 .linkedFramework("Carbon"),
+                .linkedFramework("AudioToolbox"),
+                .linkedFramework("CoreAudio"),
+                .linkedFramework("ServiceManagement"),
             ]
         ),
     ]

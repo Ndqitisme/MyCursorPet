@@ -567,13 +567,13 @@ public final class SkinLoader {
 
     /// Returns candidate skin directories ordered from highest priority (user-installed) to workspace fallback.
     public func searchDirectories() -> [(url: URL, source: SkinSource)] {
-        var result: [(URL, SkinSource)] = []
+        var result: [(url: URL, source: SkinSource)] = []
         var seenPaths = Set<String>()
 
         func appendIfUnique(_ url: URL, source: SkinSource) {
             let std = url.standardizedFileURL
             if seenPaths.insert(std.path).inserted {
-                result.append((std, source))
+                result.append((url: std, source: source))
             }
         }
 
@@ -674,7 +674,7 @@ public final class SkinLoader {
 
         // Load atlas JSON + PNG/WebP sprite sheet
         let (loadedAtlas, loadedAtlasImage) = loadAtlas(manifest.resolvedAtlasPath, in: rootURL)
-        let (actsAtlas, actsImage) = manifest.acts.map { loadAtlas($0.atlasPath, in: rootURL) } ?? (nil, nil)
+        let (actsAtlas, actsImage): (AtlasData?, CGImage?) = manifest.acts.map { loadAtlas($0.atlasPath, in: rootURL) } ?? (nil, nil)
 
         // Load prop sprite & optional avatar
         var propImage: CGImage? = nil

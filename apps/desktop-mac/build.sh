@@ -105,6 +105,8 @@ if [[ -d "${SKINS_SRC}" ]]; then
   done
 fi
 
+cp -R "${SCRIPT_DIR}/Resources/pointers" "${APP_BUNDLE}/Contents/Resources/pointers"
+
 # Ad-hoc sign so Apple Silicon (arm64) executes cleanly without linker signature errors
 if command -v codesign >/dev/null 2>&1; then
   echo "[MyCursorPet macOS] Ad-hoc signing MyCursorPet.app..."

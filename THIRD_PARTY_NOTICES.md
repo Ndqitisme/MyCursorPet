@@ -7,7 +7,7 @@ Nguồn: https://github.com/miniongk/PawCursor (bản sao đã đọc: `referenc
 Dùng ở đâu:
 
 - Hình và âm thanh của các skin `paw-black`, `paw-orange`, `paw-white`, `paw-calico`, `paw-silver`, `paw-tabby`, `paw-siamese`. Hình được dựng bằng chính mã vẽ mèo của PawCursor qua `tools/pawcursor-import`. Riêng `step.wav` do dự án này tạo.
-- Hình con trỏ đồ chơi trong `apps/desktop-win/assets/pointers`.
+- Hình con trỏ đồ chơi trong `apps/desktop-win/assets/pointers` và `apps/desktop-mac/Resources/pointers`.
 - Ý tưởng và một phần con số của các động tác phụ (vuốt ve, rửa mặt, nhồi chân, gãi tai, ngó con bọ, nhảy vồ, giật mình) và của phần đọc trạng thái máy trên Windows.
 
 ```

@@ -45,10 +45,17 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
     private let followerPhysics = FollowerPhysics()
     private let actDirector = ActDirector()
     private var act = ActOutput()
+    private var toy = ThrowToy()
+    private var desktopSense = DesktopSense()
     private let menuBarController = MenuBarController()
     private let notificationTokens = NotificationTokenBag()
 
     private var overlayPanel: OverlayPanel!
+    private var toyPanel: SpritePanel!
+    private var pointerPanel: SpritePanel!
+    private var pointerImage: CGImage?
+    /// Opacity on screen now; follows `targetAlpha()`.
+    private var petAlpha: Double = 1
     private var hotkeyManager: HotkeyManager?
     private var frameTimer: Timer?
     private var scrollMonitor: Any?
@@ -79,9 +86,12 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
     private var leftHeldMs: Double = 0
     private var leftHeldDistPx: Double = 0
     private var syntheticDragActive: Bool = false
+    /// The buttons now down went down on the toy: the pet does not react to them.
+    private var isToyPress: Bool = false
 
     private var isSystemCursorHidden: Bool = false
     private var isMenuOrDialogOpen: Bool = false
+    private var isMenuOpen: Bool = false
 
     public override init() {
         self.currentSettings = settingsStore.load()
@@ -109,6 +119,13 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
             displaySizePx: currentSettings.displaySizePx,
             language: currentSettings.language
         )
+
+        toyPanel = SpritePanel()
+        toyPanel.onPress = { [weak self] in self?.toy.grab() }
+        toyPanel.onRightPress = { [weak self] in self?.toy.putAway() }
+        pointerPanel = SpritePanel()
+        pointerImage = Self.loadPointerImage(currentSettings.pointer)
+        applyCaptureVisibility()
 
         menuBarController.delegate = self
         menuBarController.rebuildMenu()
@@ -165,6 +182,8 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
         resetDragTracking(emitDragEnd: false)
         restoreSystemCursor()
         overlayPanel?.hideOverlay()
+        toyPanel?.setShown(false)
+        pointerPanel?.setShown(false)
 
         sigIntSource?.cancel()
         sigIntSource = nil
@@ -215,6 +234,13 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
         let cocoaMouse = NSEvent.mouseLocation
         let mouseYDown = ScreenCoordinates.cocoaToYDown(cocoaMouse)
         let buttons = NSEvent.pressedMouseButtons
+        let newlyPressed = buttons & ~previousPressedButtons
+        previousPressedButtons = buttons
+        if buttons == 0 {
+            isToyPress = false
+        } else if newlyPressed != 0 && !toyPanel.ignoresMouseEvents {
+            isToyPress = true
+        }
 
         let moveDx: Double
         let moveDy: Double
@@ -226,43 +252,51 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
             moveDy = 0
         }
         let moveDist = hypot(moveDx, moveDy)
+        lastMouseYDown = mouseYDown
+
+        let size = Double(currentSettings.displaySizePx)
+        senseDesktop(now: now, mouse: mouseYDown)
+        updateAlpha(dtMs: rawDtMs)
+        let toyOutput = stepToy(mouse: mouseYDown, buttons: buttons, dtMs: rawDtMs, size: size)
+        showPointerToy(at: mouseYDown)
+        // While the pet plays with the toy it follows a stand-in pointer.
+        let pointer: (x: Double, y: Double) = toyOutput.look ?? mouseYDown
 
         var latestSnapshot = stateMachine.snapshot()
 
         // Extra movements: petting, idle rituals, pounce, startle. They work with the pet's middle, not its feet.
-        let size = Double(currentSettings.displaySizePx)
         let feet = size * 0.38
         let wasHeld = act.hold
         let resting = followerPhysics.state
-        let heading = followerPhysics.targetPosition(cursorX: followPointer?.x ?? mouseYDown.x, cursorY: followPointer?.y ?? mouseYDown.y)
+        let heading = followerPhysics.targetPosition(cursorX: followPointer?.x ?? pointer.x, cursorY: followPointer?.y ?? pointer.y)
         act = actDirector.update(
             ActInput(
                 dtMs: rawDtMs, state: latestSnapshot.state, stateElapsedMs: latestSnapshot.stateElapsedMs,
                 companion: currentSettings.mode == .companion && !latestSnapshot.reducedMotion, size: size,
-                pointerX: mouseYDown.x, pointerY: mouseYDown.y,
+                pointerX: pointer.x, pointerY: pointer.y,
                 petX: resting.x, petY: resting.y - feet, petVx: resting.vx, petVy: resting.vy,
                 targetX: heading.x, targetY: heading.y - feet
             ),
             durations: currentSkin.actDurations
         )
         if act.started, let id = act.act, let cue = currentSkin.manifest.acts?.clips[id.rawValue]?.sound {
-            soundEngine.play(cue: cue)
+            playCue(cue)
         }
         if act.hold {
             // The pointer is reaching over to the pet: it stays, and the machine sees no motion.
-            sampledPointer = mouseYDown
-            stateMachine.syncPointer(x: mouseYDown.x, y: mouseYDown.y)
+            sampledPointer = pointer
+            stateMachine.syncPointer(x: pointer.x, y: pointer.y)
         }
 
         // 2. Advance deterministic StateMachine clock ONCE via pointerMove or tick
-        let sampled = sampledPointer ?? (x: Double(mouseYDown.x), y: Double(mouseYDown.y))
+        let sampled = sampledPointer ?? pointer
         sampledPointer = sampled
-        let pending = hypot(mouseYDown.x - sampled.x, mouseYDown.y - sampled.y)
+        let pending = hypot(pointer.x - sampled.x, pointer.y - sampled.y)
         sampleMs += rawDtMs
         if pending > 0.01 {
             if sampleMs >= 100 || (sampleMs >= 32 && pending >= 4) {
-                latestSnapshot = stateMachine.step(.pointerMove(x: mouseYDown.x, y: mouseYDown.y, dtMs: sampleMs))
-                sampledPointer = (x: Double(mouseYDown.x), y: Double(mouseYDown.y))
+                latestSnapshot = stateMachine.step(.pointerMove(x: pointer.x, y: pointer.y, dtMs: sampleMs))
+                sampledPointer = pointer
                 sampleMs = 0
                 playSnapshotSoundIfNeeded(latestSnapshot)
             }
@@ -271,13 +305,11 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
             sampleMs = 0
             playSnapshotSoundIfNeeded(latestSnapshot)
         }
-        lastMouseYDown = mouseYDown
 
         // 3. Rising-edge click detection (dtMs: 0 — clock already advanced in step 2)
-        let newlyPressed = buttons & ~previousPressedButtons
-        previousPressedButtons = buttons
-
-        if (newlyPressed & (1 << 0)) != 0 {
+        if isToyPress {
+            // The press belongs to the toy.
+        } else if (newlyPressed & (1 << 0)) != 0 {
             latestSnapshot = stateMachine.step(.mouseDown(button: .left, dtMs: 0))
             playSnapshotSoundIfNeeded(latestSnapshot)
         } else if (newlyPressed & (1 << 1)) != 0 {
@@ -288,8 +320,13 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
             playSnapshotSoundIfNeeded(latestSnapshot)
         }
 
+        if let paw = toyOutput.paw {
+            latestSnapshot = stateMachine.step(.mouseDown(button: paw, dtMs: 0))
+            playSnapshotSoundIfNeeded(latestSnapshot)
+        }
+
         // 4. Sustained left-button drag -> drag_toy (matches Windows OverlayWindow.cs: >=280ms & >=40px)
-        let leftHeld = (buttons & (1 << 0)) != 0
+        let leftHeld = (buttons & (1 << 0)) != 0 && !isToyPress
         if leftHeld {
             if !leftWasHeld {
                 leftWasHeld = true
@@ -327,10 +364,10 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
 
         // 6. Smooth follower physics & overlay update
         // A dizzy pet stays where it fell unless the pointer has gone far away.
-        var follow = followPointer ?? (x: Double(mouseYDown.x), y: Double(mouseYDown.y))
-        let isFarAway = hypot(mouseYDown.x - follow.x, mouseYDown.y - follow.y) > size * 4
+        var follow = followPointer ?? pointer
+        let isFarAway = hypot(pointer.x - follow.x, pointer.y - follow.y) > size * 4
         if !act.hold && (currentSettings.mode == .replace || latestSnapshot.state != .spin_fall || isFarAway) {
-            follow = (x: Double(mouseYDown.x), y: Double(mouseYDown.y))
+            follow = pointer
             if wasHeld { latestSnapshot = stepAfterHold(latestSnapshot, pointer: follow, size: size) }
         }
         followPointer = follow
@@ -357,7 +394,114 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
                 latestSnapshot = stateMachine.step(.forceState(state: .idle, dtMs: 0))
             }
         }
-        overlayPanel.petView.update(snapshot: latestSnapshot, clockSec: now, speedPxPerSec: physicsState.speedPxPerSec, act: act)
+        if petAlpha > 0 {
+            overlayPanel.petView.update(snapshot: latestSnapshot, clockSec: now, speedPxPerSec: physicsState.speedPxPerSec, act: act)
+        }
+    }
+
+    // MARK: - Toy, Pointer Picture & Desktop Awareness
+
+    /// Moves and shows the loose toy.
+    private func stepToy(mouse: (x: Double, y: Double), buttons: Int, dtMs: Double, size: Double) -> ToyOutput {
+        if currentSkin.propImage == nil { toy.putAway() }
+        let propSize: Int = currentSkin.manifest.prop.displaySizePx ?? 36
+        let side: Double = Double(propSize) * size / 64
+        let radius: Double = max(12, side / 2)
+        let pet: FollowerState = followerPhysics.state
+        let feet: Double = size * 0.38
+        let restX: Double = followerPhysics.config.companionOffsetX
+        let restY: Double = followerPhysics.config.companionOffsetY - feet
+        let mayMove: Bool = !stateMachine.snapshot().reducedMotion && petAlpha > 0
+        let canChase: Bool = currentSettings.mode == .companion && mayMove
+        let bounds: ToyBounds = ScreenCoordinates.usableBounds(nearestToX: toy.x, y: toy.y)
+        let output: ToyOutput = toy.update(
+            ToyInput(
+                dtMs: dtMs, unit: 1, size: size, radius: radius,
+                pointerX: mouse.x, pointerY: mouse.y, down: (buttons & 1) != 0,
+                petX: pet.x, petY: pet.y - feet,
+                offsetX: restX, offsetY: restY, canChase: canChase, bounds: bounds
+            )
+        )
+
+        var takesMouse = false
+        if let image = currentSkin.propImage, toy.present, petAlpha > 0 {
+            let hitRadius: Double = max(16, radius)
+            toyPanel.setPicture(image, side: radius * 2, hitRadius: hitRadius)
+            toyPanel.place(centerX: output.x, centerY: output.y, spin: output.spin)
+            toyPanel.setShown(true)
+            // A drag that started elsewhere passes over the toy, and our menu stays usable under it.
+            let isFree: Bool = !isMenuOpen && (buttons == 0 || isToyPress)
+            let distance: Double = hypot(mouse.x - output.x, mouse.y - output.y)
+            takesMouse = isFree && (output.held || distance <= hitRadius)
+        } else {
+            toyPanel.setShown(false)
+        }
+        if toyPanel.ignoresMouseEvents == takesMouse { toyPanel.ignoresMouseEvents = !takesMouse }
+        return output
+    }
+
+    /// The arrow stays on top of everything, so the toy sits up and to the left of its tip, away from the arrow
+    /// and the pet; the laser dot glows around the tip.
+    private func showPointerToy(at mouse: (x: Double, y: Double)) {
+        guard let image = pointerImage, currentSettings.mode == .companion, petAlpha > 0 else {
+            pointerPanel.setShown(false)
+            return
+        }
+        let side: Double = 32
+        let shift: Double = currentSettings.pointer == .laser ? 0 : -side / 2
+        pointerPanel.setPicture(image, side: side)
+        pointerPanel.place(centerX: mouse.x + shift, centerY: mouse.y + shift)
+        pointerPanel.setShown(true)
+    }
+
+    private func senseDesktop(now: TimeInterval, mouse: (x: Double, y: Double)) {
+        if currentSettings.hideOnFullScreen {
+            desktopSense.checkFullScreen(now: now, pointer: mouse)
+            updateSystemCursorVisibility()
+        }
+        if currentSettings.reactToVolume && desktopSense.volumeChanged(now: now) {
+            let voice: Double = currentSettings.soundEnabled ? currentSettings.volume : 0
+            playSnapshotSoundIfNeeded(stateMachine.step(.voiceTrigger(volume: voice, dtMs: 0)))
+        }
+    }
+
+    private func targetAlpha() -> Double {
+        let full: Double = currentSettings.opacity
+        if currentSettings.hideOnFullScreen && desktopSense.isFullScreen { return 0 }
+        if currentSettings.mode == .replace { return full }   // the pet is the pointer: it has to stay visible
+        if isMenuOpen { return min(full, 0.25) }
+        if currentSettings.fadeWhileTyping && desktopSense.isTyping() { return min(full, 0.2) }
+        return full
+    }
+
+    private func updateAlpha(dtMs: Double) {
+        let target: Double = targetAlpha()
+        guard petAlpha != target else { return }
+        petAlpha += (target - petAlpha) * (1 - exp(-dtMs / 90))
+        if abs(target - petAlpha) < 0.01 { petAlpha = target }
+        let panels: [NSPanel] = [overlayPanel, toyPanel, pointerPanel]
+        for panel in panels {
+            panel.alphaValue = CGFloat(petAlpha)
+        }
+    }
+
+    private func applyCaptureVisibility() {
+        let panels: [NSPanel] = [overlayPanel, toyPanel, pointerPanel]
+        let sharing: NSWindow.SharingType = currentSettings.hideFromCapture ? .none : .readOnly
+        for panel in panels {
+            panel.sharingType = sharing
+        }
+    }
+
+    /// `Resources/pointers` sits beside the binary's folder in the app bundle, and above `.build` for `swift run`.
+    private static func loadPointerImage(_ pointer: PointerToy) -> CGImage? {
+        guard pointer != .arrow, var folder = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return nil }
+        for _ in 0..<7 {
+            folder = folder.deletingLastPathComponent()
+            let file = folder.appendingPathComponent("Resources/pointers/\(pointer.rawValue).png")
+            if let image = SkinLoader.loadCGImage(from: file) { return image }
+        }
+        return nil
     }
 
     /// Let go after a hold with the pointer barely moving: the pet walks over instead of sliding.
@@ -368,7 +512,9 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
         let gap = hypot(dx, dy) / size
         let isUp = snapshot.state == .idle || snapshot.state == .sit || snapshot.state == .lie_down
         guard gap >= 0.25, act.speed <= 60, isUp else { return snapshot }
-        let moved = stateMachine.step(.forceState(state: gap > 3 ? .run : .walk, direction: PetDirection.fromDelta(dx: dx, dy: dy), durationMs: 260, dtMs: 0))
+        let gait: PetState = gap > 3 ? .run : .walk
+        let facing: PetDirection = PetDirection.fromDelta(dx: dx, dy: dy)
+        let moved = stateMachine.step(.forceState(state: gait, direction: facing, durationMs: 260, dtMs: 0))
         playSnapshotSoundIfNeeded(moved)
         return moved
     }
@@ -387,9 +533,12 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
     }
 
     private func playSnapshotSoundIfNeeded(_ snapshot: StateSnapshot) {
-        if let cue = snapshot.sound {
-            soundEngine.play(cue: cue)
-        }
+        if let cue = snapshot.sound { playCue(cue) }
+    }
+
+    /// Hidden behind a full-screen app: no sound from a pet nobody sees.
+    private func playCue(_ cue: String) {
+        if targetAlpha() > 0 { soundEngine.play(cue: cue) }
     }
 
     // MARK: - Hotkey, Optional Scroll Monitor & Cursor Safety Guards
@@ -451,7 +600,7 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
 
         let intSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
         intSource.setEventHandler { [weak self] in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 self?.shutdown()
                 NSApplication.shared.terminate(nil)
             }
@@ -461,7 +610,7 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
 
         let termSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         termSource.setEventHandler { [weak self] in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 self?.shutdown()
                 NSApplication.shared.terminate(nil)
             }
@@ -477,7 +626,8 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
     }
 
     private func updateSystemCursorVisibility() {
-        let shouldHide = currentSettings.enabled && currentSettings.mode == .replace && !isMenuOrDialogOpen
+        let isPetVisible = targetAlpha() > 0
+        let shouldHide = currentSettings.enabled && currentSettings.mode == .replace && !isMenuOrDialogOpen && isPetVisible
         if shouldHide && !isSystemCursorHidden {
             NSCursor.hide()
             isSystemCursorHidden = true
@@ -572,6 +722,13 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
             resetDragTracking(emitDragEnd: true)
             restoreSystemCursor()
             overlayPanel.hideOverlay()
+            // Start over when the pet comes back: the toy is put away and nothing measured before the pause counts.
+            toy = ThrowToy()
+            toyPanel.setShown(false)
+            toyPanel.ignoresMouseEvents = true
+            pointerPanel.setShown(false)
+            isToyPress = false
+            desktopSense = DesktopSense()
         }
 
         updateSystemCursorVisibility()
@@ -607,6 +764,75 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
         overlayPanel.resize(forDisplaySizePx: currentSettings.displaySizePx)
         configureSkinRuntime(currentSkin)
         menuBarController.rebuildMenu()
+    }
+
+    public var isToyOut: Bool { toy.present }
+
+    public func menuBarDidSelectOpacity(_ opacity: Double) {
+        currentSettings.opacity = opacity
+        settingsStore.save(currentSettings)
+        menuBarController.rebuildMenu()
+    }
+
+    public func menuBarDidSelectPointer(_ pointer: PointerToy) {
+        pointerImage = Self.loadPointerImage(pointer)
+        let isMissing = pointer != .arrow && pointerImage == nil
+        currentSettings.pointer = isMissing ? .arrow : pointer
+        settingsStore.save(currentSettings)
+        menuBarController.rebuildMenu()
+        if isMissing {
+            showWarning(title: L10n.pointerErrorTitle(currentSettings.language), text: L10n.pointerErrorBody(currentSettings.language))
+        }
+    }
+
+    public func menuBarDidPlayAct(_ act: PetAct) {
+        actDirector.play(act)
+    }
+
+    public func menuBarDidToggleToy() {
+        if toy.present {
+            toy.putAway()
+        } else {
+            let mouse = ScreenCoordinates.cocoaToYDown(NSEvent.mouseLocation)
+            toy.toss(x: mouse.x, y: mouse.y)
+        }
+        menuBarController.rebuildMenu()
+    }
+
+    public func menuBarDidToggleSetting(_ setting: WritableKeyPath<AppSettings, Bool>) {
+        currentSettings[keyPath: setting].toggle()
+        settingsStore.save(currentSettings)
+        desktopSense = DesktopSense()
+        applyCaptureVisibility()
+        updateSystemCursorVisibility()
+        menuBarController.rebuildMenu()
+    }
+
+    public func menuBarDidToggleOpenAtLogin() {
+        do {
+            try LoginItem.toggle()
+        } catch {
+            showWarning(title: L10n.openAtLoginErrorTitle(currentSettings.language), text: error.localizedDescription)
+        }
+        menuBarController.rebuildMenu()
+    }
+
+    private func showWarning(title: String, text: String) {
+        isMenuOrDialogOpen = true
+        restoreSystemCursor()
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = text
+        alert.addButton(withTitle: L10n.okButton(currentSettings.language))
+        alert.runModal()
+        isMenuOrDialogOpen = false
+        updateSystemCursorVisibility()
     }
 
     public func menuBarDidToggleSound() {
@@ -689,11 +915,13 @@ public final class PetAppController: NSObject, MenuBarControllerDelegate {
     }
 
     public func menuBarWillOpenMenu() {
+        isMenuOpen = true
         isMenuOrDialogOpen = true
         restoreSystemCursor()
     }
 
     public func menuBarDidCloseMenu() {
+        isMenuOpen = false
         isMenuOrDialogOpen = false
         updateSystemCursorVisibility()
     }

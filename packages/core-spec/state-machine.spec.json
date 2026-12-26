@@ -318,5 +318,11 @@
     "rituals": "Once per sit, 600..2200 ms after sitting down, 65 % chance, then 20..30 s pause (6 s after start-up). Weights: wash 0.30, knead 0.25, ear_scratch 0.23, peek_bug 0.22, among those the skin has.",
     "pounce": "In idle, walk or run: gap > 2.8 draws once (50 %); when it wins and speed < 700 while 1.2 <= gap <= 5, leap. u = t / duration: crouch until 0.26 (slides on with up to 45 % of the speed), flight until 0.78 along 1-(1-s)^1.32, height 0.28 * (4s(1-s))^0.92, target live until 0.52. Then 3.5..5.5 s pause; a lost draw waits 1.5 s.",
     "startle": "Awake and resting, speed > 3000 and the pointer path passes within 0.35. Pause 12 s."
+  },
+  "toy": {
+    "description": "The skin's prop loose on the screen: toss, drag, throw, knock. Speeds are logical px/s, times `unit` on screens measured in physical px. Radius = prop.displaySizePx / 2 * size / 64, at least 12. Golden scenarios: toy.tests.json.",
+    "motion": "speed *= exp(-1.5 dt); stops below 3; leaves the edge of its screen with 0.7 of the speed. A toss starts at the pointer, 380..620 sideways and up to 300 up or down. While held it sits on the pointer; let go, it keeps the smoothed pointer velocity (tau 39 ms), at most 1600. A pointer faster than 420 passing within radius + 4 without the button pushes it with min(700, 0.45 speed).",
+    "chase": "After a toss or a throw faster than 120, beside-the-arrow mode only: the pet is given a stand-in pointer that moves at 2500 to a spot 0.35 size + radius beside the toy. State machine, follower and acts take it as the pointer. Three bats, one per 450 ms while the toy is slower than 140 and within 0.8 size + radius: push 260..460 away, give or take 0.6 rad, and press the paw button on that side. Ends after the last bat, after 9 s, or when the user grabs the toy; the stand-in pointer then returns to the real one.",
+    "platform": "Clicks and drags on the toy do not reach the state machine or the program below. Right click puts it away."
   }
 }

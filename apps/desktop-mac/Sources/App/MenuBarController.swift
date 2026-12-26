@@ -48,6 +48,88 @@ enum L10n {
         lang == .vi ? "Kích thước" : "Size"
     }
 
+    static func opacityMenu(_ lang: AppLanguage) -> String {
+        lang == .vi ? "Độ đậm" : "Opacity"
+    }
+
+    static func pointerMenu(_ lang: AppLanguage) -> String {
+        lang == .vi ? "Hình con trỏ (chế độ đồng hành)" : "Pointer Picture (Companion Mode)"
+    }
+
+    static func pointerToy(_ toy: PointerToy, lang: AppLanguage) -> String {
+        switch toy {
+        case .arrow: return lang == .vi ? "Con trỏ macOS" : "macOS Pointer"
+        case .laser: return lang == .vi ? "Chấm laser" : "Laser Dot"
+        case .fish: return lang == .vi ? "Con cá" : "Fish"
+        case .yarn: return lang == .vi ? "Cuộn len" : "Yarn Ball"
+        case .feather: return lang == .vi ? "Lông vũ" : "Feather"
+        case .mouse: return lang == .vi ? "Chuột đồ chơi" : "Toy Mouse"
+        }
+    }
+
+    static func actMenu(_ lang: AppLanguage) -> String {
+        lang == .vi ? "Diễn động tác" : "Play Movement"
+    }
+
+    static func noActs(_ lang: AppLanguage) -> String {
+        lang == .vi ? "(Skin này không có động tác phụ)" : "(Not available in this skin)"
+    }
+
+    static func act(_ act: PetAct, lang: AppLanguage) -> String {
+        switch act {
+        case .pet: return lang == .vi ? "Được vuốt ve" : "Being Petted"
+        case .wash: return lang == .vi ? "Rửa mặt" : "Wash Face"
+        case .knead: return lang == .vi ? "Nhồi chân" : "Knead"
+        case .ear_scratch: return lang == .vi ? "Gãi tai" : "Scratch Ear"
+        case .peek_bug: return lang == .vi ? "Ngó con bọ" : "Watch a Bug"
+        case .pounce: return lang == .vi ? "Nhảy vồ" : "Pounce"
+        case .startle: return lang == .vi ? "Giật mình" : "Startle"
+        }
+    }
+
+    static func throwToy(isOut: Bool, lang: AppLanguage) -> String {
+        if isOut { return lang == .vi ? "Cất đồ chơi" : "Put Toy Away" }
+        return lang == .vi ? "Ném đồ chơi" : "Throw Toy"
+    }
+
+    static func behaviorMenu(_ lang: AppLanguage) -> String {
+        lang == .vi ? "Hành vi" : "Behavior"
+    }
+
+    static func hideOnFullScreen(_ lang: AppLanguage) -> String {
+        lang == .vi ? "Ẩn khi ứng dụng chạy toàn màn hình" : "Hide on Full-Screen Apps"
+    }
+
+    static func fadeWhileTyping(_ lang: AppLanguage) -> String {
+        lang == .vi ? "Làm mờ khi gõ phím" : "Fade While Typing"
+    }
+
+    static func reactToVolume(_ lang: AppLanguage) -> String {
+        lang == .vi ? "Phản ứng khi đổi âm lượng" : "React to Volume Changes"
+    }
+
+    static func hideFromCapture(_ lang: AppLanguage) -> String {
+        lang == .vi ? "Ẩn khỏi ảnh chụp và chia sẻ màn hình" : "Hide from Screenshots and Screen Sharing"
+    }
+
+    static func openAtLogin(_ lang: AppLanguage) -> String {
+        lang == .vi ? "Mở khi đăng nhập" : "Open at Login"
+    }
+
+    static func openAtLoginErrorTitle(_ lang: AppLanguage) -> String {
+        lang == .vi ? "Không thể đổi thiết lập mở khi đăng nhập" : "Could Not Change the Login Setting"
+    }
+
+    static func pointerErrorTitle(_ lang: AppLanguage) -> String {
+        lang == .vi ? "Không thể áp dụng hình con trỏ này" : "Could Not Apply This Pointer Picture"
+    }
+
+    static func pointerErrorBody(_ lang: AppLanguage) -> String {
+        lang == .vi
+            ? "Không tìm thấy tệp hình. Tải lại MyCursorPet, sau đó chọn lại hình con trỏ."
+            : "The picture file is missing. Download MyCursorPet again, then choose the pointer picture again."
+    }
+
     static func soundMenu(_ lang: AppLanguage) -> String {
         lang == .vi ? "Âm thanh" : "Sound"
     }
@@ -114,11 +196,18 @@ public protocol MenuBarControllerDelegate: AnyObject {
     var currentSettings: AppSettings { get }
     var currentSkin: LoadedSkin { get }
     var availableSkins: [SkinSummary] { get }
+    var isToyOut: Bool { get }
 
     func menuBarDidToggleEnabled()
     func menuBarDidSelectSkin(id: String)
     func menuBarDidSelectMode(_ mode: CursorMode)
     func menuBarDidSelectDisplaySize(_ sizePx: Int)
+    func menuBarDidSelectOpacity(_ opacity: Double)
+    func menuBarDidSelectPointer(_ pointer: PointerToy)
+    func menuBarDidPlayAct(_ act: PetAct)
+    func menuBarDidToggleToy()
+    func menuBarDidToggleSetting(_ setting: WritableKeyPath<AppSettings, Bool>)
+    func menuBarDidToggleOpenAtLogin()
     func menuBarDidToggleSound()
     func menuBarDidSelectVolume(_ volume: Double)
     func menuBarDidTriggerTestVoice()
@@ -145,6 +234,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         super.init()
 
         self.menu.delegate = self
+        self.menu.autoenablesItems = false
         self.statusItem.menu = menu
         configureStatusButton(enabled: true)
     }
@@ -233,10 +323,10 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         modeParent.submenu = modeSubmenu
         menu.addItem(modeParent)
 
-        // 5. Display size submenu (48px / 64px / 96px)
+        // 5. Display size submenu (48px / 64px / 96px / 128px)
         let sizeParent = NSMenuItem(title: L10n.sizeMenu(lang), action: nil, keyEquivalent: "")
         let sizeSubmenu = NSMenu()
-        for px in [48, 64, 96] {
+        for px in [48, 64, 96, 128] {
             let item = NSMenuItem(
                 title: "\(px) px",
                 action: #selector(handleSelectSize(_:)),
@@ -250,7 +340,102 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         sizeParent.submenu = sizeSubmenu
         menu.addItem(sizeParent)
 
-        // 6. Sound & Volume submenu
+        // 6. Opacity submenu
+        let opacityParent = NSMenuItem(title: L10n.opacityMenu(lang), action: nil, keyEquivalent: "")
+        let opacitySubmenu = NSMenu()
+        let currentOpacityPct = Int(round(settings.opacity * 100.0))
+        for pct in [100, 80, 60, 40] {
+            let item = NSMenuItem(
+                title: "\(pct)%",
+                action: #selector(handleSelectOpacity(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.tag = pct
+            item.state = (currentOpacityPct == pct) ? .on : .off
+            opacitySubmenu.addItem(item)
+        }
+        opacityParent.submenu = opacitySubmenu
+        menu.addItem(opacityParent)
+
+        // 7. Toy beside the pointer (companion mode only)
+        let pointerParent = NSMenuItem(title: L10n.pointerMenu(lang), action: nil, keyEquivalent: "")
+        let pointerSubmenu = NSMenu()
+        for toy in PointerToy.allCases {
+            let item = NSMenuItem(
+                title: L10n.pointerToy(toy, lang: lang),
+                action: #selector(handleSelectPointer(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = toy.rawValue
+            item.state = (settings.pointer == toy) ? .on : .off
+            pointerSubmenu.addItem(item)
+        }
+        pointerParent.submenu = pointerSubmenu
+        pointerParent.isEnabled = settings.mode == .companion
+        menu.addItem(pointerParent)
+
+        // 8. Extra movements of the active skin
+        let actParent = NSMenuItem(title: L10n.actMenu(lang), action: nil, keyEquivalent: "")
+        let actSubmenu = NSMenu()
+        for act in PetAct.allCases where activeSkin.actDurations[act] != nil {
+            let item = NSMenuItem(
+                title: L10n.act(act, lang: lang),
+                action: #selector(handlePlayAct(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = act.rawValue
+            actSubmenu.addItem(item)
+        }
+        if activeSkin.actDurations.isEmpty {
+            actSubmenu.addItem(NSMenuItem(title: L10n.noActs(lang), action: nil, keyEquivalent: ""))
+        }
+        actParent.submenu = actSubmenu
+        actParent.isEnabled = settings.enabled
+        menu.addItem(actParent)
+
+        // 9. Throwable toy
+        let toyItem = NSMenuItem(
+            title: L10n.throwToy(isOut: delegate.isToyOut, lang: lang),
+            action: #selector(handleToggleToy),
+            keyEquivalent: ""
+        )
+        toyItem.target = self
+        toyItem.isEnabled = settings.enabled && activeSkin.propImage != nil
+        menu.addItem(toyItem)
+
+        // 10. Behavior submenu
+        let behaviorParent = NSMenuItem(title: L10n.behaviorMenu(lang), action: nil, keyEquivalent: "")
+        let behaviorSubmenu = NSMenu()
+        behaviorSubmenu.autoenablesItems = false
+        let switches: [(title: String, setting: WritableKeyPath<AppSettings, Bool>)] = [
+            (title: L10n.hideOnFullScreen(lang), setting: \AppSettings.hideOnFullScreen),
+            (title: L10n.fadeWhileTyping(lang), setting: \AppSettings.fadeWhileTyping),
+            (title: L10n.reactToVolume(lang), setting: \AppSettings.reactToVolume),
+            (title: L10n.hideFromCapture(lang), setting: \AppSettings.hideFromCapture),
+        ]
+        for entry in switches {
+            let item = NSMenuItem(title: entry.title, action: #selector(handleToggleSetting(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = entry.setting
+            item.state = settings[keyPath: entry.setting] ? .on : .off
+            behaviorSubmenu.addItem(item)
+        }
+        let loginItem = NSMenuItem(title: L10n.openAtLogin(lang), action: #selector(handleToggleOpenAtLogin), keyEquivalent: "")
+        loginItem.target = self
+        loginItem.isEnabled = LoginItem.isAvailable
+        switch LoginItem.status {
+        case .enabled: loginItem.state = .on
+        case .requiresApproval: loginItem.state = .mixed
+        default: loginItem.state = .off
+        }
+        behaviorSubmenu.addItem(loginItem)
+        behaviorParent.submenu = behaviorSubmenu
+        menu.addItem(behaviorParent)
+
+        // 11. Sound & Volume submenu
         let soundParent = NSMenuItem(title: L10n.soundMenu(lang), action: nil, keyEquivalent: "")
         let soundSubmenu = NSMenu()
 
@@ -291,7 +476,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         soundParent.submenu = soundSubmenu
         menu.addItem(soundParent)
 
-        // 7. Language submenu (VI / EN)
+        // 12. Language submenu (VI / EN)
         let langParent = NSMenuItem(title: L10n.languageMenu(lang), action: nil, keyEquivalent: "")
         let langSubmenu = NSMenu()
 
@@ -310,7 +495,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
 
-        // 8. Skin pack management
+        // 13. Skin pack management
         let importItem = NSMenuItem(
             title: L10n.importPetPack(lang),
             action: #selector(handleImportPetPack),
@@ -337,7 +522,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
 
-        // 9. Quit
+        // 14. Quit
         let quitItem = NSMenuItem(
             title: L10n.quitApp(lang),
             action: #selector(handleQuit),
@@ -419,6 +604,33 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func handleSelectSize(_ sender: NSMenuItem) {
         delegate?.menuBarDidSelectDisplaySize(sender.tag)
+    }
+
+    @objc private func handleSelectOpacity(_ sender: NSMenuItem) {
+        delegate?.menuBarDidSelectOpacity(Double(sender.tag) / 100.0)
+    }
+
+    @objc private func handleSelectPointer(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let pointer = PointerToy(rawValue: id) else { return }
+        delegate?.menuBarDidSelectPointer(pointer)
+    }
+
+    @objc private func handlePlayAct(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let act = PetAct(rawValue: id) else { return }
+        delegate?.menuBarDidPlayAct(act)
+    }
+
+    @objc private func handleToggleToy() {
+        delegate?.menuBarDidToggleToy()
+    }
+
+    @objc private func handleToggleSetting(_ sender: NSMenuItem) {
+        guard let setting = sender.representedObject as? WritableKeyPath<AppSettings, Bool> else { return }
+        delegate?.menuBarDidToggleSetting(setting)
+    }
+
+    @objc private func handleToggleOpenAtLogin() {
+        delegate?.menuBarDidToggleOpenAtLogin()
     }
 
     @objc private func handleToggleSound() {

@@ -197,7 +197,10 @@ public enum LogicTestRunner {
         print("  • Directions covered:  \(coveredDirections.count)/\(PetDirection.allCases.count)")
         print("  • Negative trap check: 1/1 caught")
         print("  • FollowerPhysics:     OK")
-        return runActs(fileURL.deletingLastPathComponent().appendingPathComponent("acts.tests.json"))
+        let specFolder = fileURL.deletingLastPathComponent()
+        let actsCode = runActs(specFolder.appendingPathComponent("acts.tests.json"))
+        let toyCode = runToy(specFolder.appendingPathComponent("toy.tests.json"))
+        return max(actsCode, toyCode)
     }
 
     /// Scenarios for petting, rituals, pounce and startle, shared with the web and Windows engines.
@@ -275,6 +278,101 @@ public enum LogicTestRunner {
             }
         }
         print("[MyCursorPet macOS --logictest] ACTS \(failed == 0 ? "PASS" : "FAILED"): \(scenarios.count - failed)/\(scenarios.count) scenarios")
+        return failed == 0 ? 0 : 1
+    }
+
+    /// Scenarios for the thrown toy, shared with the web and Windows engines.
+    private static func runToy(_ url: URL) -> Int32 {
+        guard let data = try? Data(contentsOf: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let frameMs = numberValue(root["frameMs"]),
+              let size = numberValue(root["size"]),
+              let radius = numberValue(root["radius"]),
+              let offset = root["offset"] as? [Double], offset.count == 2,
+              let petFollow = numberValue(root["petFollow"]),
+              let box = root["bounds"] as? [String: Any],
+              let left = numberValue(box["left"]), let top = numberValue(box["top"]),
+              let right = numberValue(box["right"]), let bottom = numberValue(box["bottom"]),
+              let scenarios = root["scenarios"] as? [[String: Any]], !scenarios.isEmpty else {
+            fputs("[MyCursorPet macOS --logictest] ERROR: Cannot read \(url.path)\n", stderr)
+            return 1
+        }
+        let bounds = ToyBounds(left: left, top: top, right: right, bottom: bottom)
+
+        var failed = 0
+        for scenario in scenarios {
+            let draws: [Double] = scenario["random"] as? [Double] ?? [0]
+            var drawn = 0
+            let toy = ThrowToy(random: {
+                defer { drawn += 1 }
+                return draws[drawn % draws.count]
+            })
+            let unit: Double = numberValue(scenario["unit"]) ?? 1
+            let canChase: Bool = boolValue(scenario["canChase"]) ?? true
+            let offsetX: Double = offset[0] * unit
+            let offsetY: Double = offset[1] * unit
+            var pet: (x: Double, y: Double)?
+            var frame = 0
+            var events: [String] = []
+            var lastSeen = "false,false,null"
+            var path: [[Double]] = []
+            for leg in scenario["legs"] as? [[String: Any]] ?? [] {
+                let from: [Double] = leg["from"] as? [Double] ?? [0, 0]
+                let to: [Double] = leg["to"] as? [Double] ?? [0, 0]
+                switch leg["do"] as? String ?? "" {
+                case "toss": toy.toss(x: from[0], y: from[1], unit: unit)
+                case "grab": toy.grab()
+                case "putAway": toy.putAway()
+                default: break
+                }
+                let n: Double = (numberValue(leg["ms"]) ?? 0) / frameMs
+                var k: Double = 1
+                while k <= n {
+                    let pointerX: Double = from[0] + (to[0] - from[0]) * k / n
+                    let pointerY: Double = from[1] + (to[1] - from[1]) * k / n
+                    let at: (x: Double, y: Double) = pet ?? (x: from[0] + offsetX, y: from[1] + offsetY)
+                    let out: ToyOutput = toy.update(
+                        ToyInput(
+                            dtMs: frameMs, unit: unit, size: size * unit, radius: radius * unit,
+                            pointerX: pointerX, pointerY: pointerY, down: boolValue(leg["down"]) ?? false,
+                            petX: at.x, petY: at.y, offsetX: offsetX, offsetY: offsetY, canChase: canChase, bounds: bounds
+                        )
+                    )
+                    let goalX: Double = (out.look?.x ?? pointerX) + offsetX
+                    let goalY: Double = (out.look?.y ?? pointerY) + offsetY
+                    pet = (x: at.x + (goalX - at.x) * petFollow, y: at.y + (goalY - at.y) * petFollow)
+                    let seen = "\(out.held),\(out.look != nil),\(out.paw?.rawValue ?? "null")"
+                    if seen != lastSeen { events.append("\(frame),\(seen)") }
+                    lastSeen = seen
+                    if frame % 16 == 0 {
+                        var point: [Double] = [out.x, out.y, out.spin]
+                        if let look = out.look { point += [look.x, look.y] }
+                        path.append(point)
+                    }
+                    k += 1
+                    frame += 1
+                }
+            }
+
+            let expect: [String: Any] = scenario["expect"] as? [String: Any] ?? [:]
+            let wanted: [String] = (expect["events"] as? [[Any]] ?? []).map { event -> String in
+                guard event.count == 4 else { return "?" }
+                let at = Int(numberValue(event[0]) ?? -1)
+                return "\(at),\(boolValue(event[1]) ?? false),\(boolValue(event[2]) ?? false),\(event[3] as? String ?? "null")"
+            }
+            let wantedPath: [[Double]] = expect["path"] as? [[Double]] ?? []
+            var badPoint: Int? = path.count == wantedPath.count ? nil : min(path.count, wantedPath.count)
+            for (index, pair) in zip(path, wantedPath).enumerated() where badPoint == nil {
+                if pair.0.count != pair.1.count { badPoint = index }
+                for (got, want) in zip(pair.0, pair.1) where abs(got - want) > 0.02 { badPoint = index }
+            }
+            if events != wanted || badPoint != nil {
+                failed += 1
+                let place: String = badPoint.map { "differs at point \($0)" } ?? "matches"
+                fputs("  x \(scenario["id"] as? String ?? "?"): expected \(wanted), got \(events), path \(place)\n", stderr)
+            }
+        }
+        print("[MyCursorPet macOS --logictest] TOY \(failed == 0 ? "PASS" : "FAILED"): \(scenarios.count - failed)/\(scenarios.count) scenarios")
         return failed == 0 ? 0 : 1
     }
 
