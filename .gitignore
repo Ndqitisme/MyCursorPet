@@ -76,3 +76,7 @@ skins/*/preview/*.petpack
 references/
 skins/*/raw/
 skins/*/processed/
+
+# Internal notes and QC working output
+TASKS.md
+skins/mochi-cat/preview/qc_*
