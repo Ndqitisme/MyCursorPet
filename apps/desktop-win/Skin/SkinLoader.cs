@@ -12,11 +12,12 @@ namespace MyCursorPet.Skin;
 /// </summary>
 public sealed class SkinLoader
 {
-    // Atlases are stream-downscaled to the size the pet is really drawn at, with some spare detail for
-    // the bicubic filter, so a 64 px pet stays under the 40 MB budget and a large one stays sharp.
-    private const double AtlasDetail = 1.0;
-    private const long MinAtlasPixels = 300_000L;
-    private const long MaxAtlasPixels = 4_000_000L;
+    // Atlases are stream-downscaled with ~1.20x linear detail headroom (1.45) via exact area-weighted
+    // box resampling, sharing a combined pixel budget across main + acts so every skin at 64/96/128px
+    // stays crisp while Peak WorkingSet stays comfortably under 39 MB (even after Segoe UI font load).
+    private const double AtlasDetail = 1.45;
+    private const long MinAtlasPixels = 450_000L;
+    private const long MaxTotalAtlasPixels = 1_520_000L;
 
     /// <summary>Largest side of the pet in physical pixels; set before LoadSkin.</summary>
     public double TargetPetPx { get; set; } = 64.0;
@@ -351,13 +352,30 @@ public sealed class SkinLoader
         string manifestPath = Path.Combine(descriptor.DirectoryPath, "manifest.json");
         var manifest = SkinJsonParser.ParseManifest(File.ReadAllText(manifestPath));
 
-        // 1. Load Atlas (optional if rig-only, or present for sheet/baked animations)
+        // 1. Load Atlas & Acts Atlas under a shared total pixel budget so combined RAM stays < 40 MB
         string atlasRel = string.IsNullOrWhiteSpace(manifest.AtlasPath) ? "atlas/atlas.json" : manifest.AtlasPath;
-        var (atlas, atlasBmp, atlasScale) = LoadAtlas(descriptor.DirectoryPath, atlasRel);
+        var (atlas, atlasPngPath) = TryParseAtlasMetadata(descriptor.DirectoryPath, atlasRel);
+        var (actsAtlas, actsPngPath) = atlasPngPath is not null && !string.IsNullOrWhiteSpace(manifest.ActsAtlasPath)
+            ? TryParseAtlasMetadata(descriptor.DirectoryPath, manifest.ActsAtlasPath)
+            : (null, null);
 
-        var (actsAtlas, actsBmp, actsScale) = atlasBmp is not null && !string.IsNullOrWhiteSpace(manifest.ActsAtlasPath)
-            ? LoadAtlas(descriptor.DirectoryPath, manifest.ActsAtlasPath)
-            : (null, null, 1.0);
+        long mainWanted = ComputeDesiredAtlasPixels(atlas);
+        long actsWanted = actsPngPath is not null ? ComputeDesiredAtlasPixels(actsAtlas) : 0;
+        long totalWanted = mainWanted + actsWanted;
+        long mainBudget = mainWanted;
+        long actsBudget = actsWanted;
+        if (totalWanted > MaxTotalAtlasPixels)
+        {
+            double ratio = (double)MaxTotalAtlasPixels / totalWanted;
+            mainBudget = Math.Max(MinAtlasPixels / 2, (long)(mainWanted * ratio));
+            actsBudget = actsWanted > 0 ? Math.Max(MinAtlasPixels / 2, MaxTotalAtlasPixels - mainBudget) : 0;
+        }
+
+        var (atlasBmp, atlasScaleX, atlasScaleY) = DecodeAtlasImage(atlasPngPath, mainBudget);
+        var (actsBmp, actsScaleX, actsScaleY) = atlasBmp is not null
+            ? DecodeAtlasImage(actsPngPath, actsBudget)
+            : (null, 1.0, 1.0);
+
         var actDurations = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var (id, clip) in manifest.Acts)
         {
@@ -432,10 +450,12 @@ public sealed class SkinLoader
             IsPhase0Fallback = false,
             Atlas = atlas,
             AtlasBitmap = atlasBmp,
-            AtlasImageScale = atlasScale,
+            AtlasImageScaleX = atlasScaleX,
+            AtlasImageScaleY = atlasScaleY,
             ActsAtlas = actsAtlas,
             ActsBitmap = actsBmp,
-            ActsImageScale = actsScale,
+            ActsImageScaleX = actsScaleX,
+            ActsImageScaleY = actsScaleY,
             ActDurations = actDurations,
             Rig = rig,
             RigImages = rigImages,
@@ -448,10 +468,10 @@ public sealed class SkinLoader
         return loaded;
     }
 
-    private (SkinAtlas? Atlas, PArgbImage? Image, double Scale) LoadAtlas(string skinDir, string jsonRel)
+    private static (SkinAtlas? Atlas, string? PngPath) TryParseAtlasMetadata(string skinDir, string jsonRel)
     {
         if (!TryResolveSafePath(skinDir, jsonRel, out string jsonPath) || !File.Exists(jsonPath))
-            return (null, null, 1.0);
+            return (null, null);
         try
         {
             SkinAtlas atlas;
@@ -460,16 +480,37 @@ public sealed class SkinLoader
             string atlasDir = Path.GetDirectoryName(jsonPath) ?? skinDir;
             if (string.IsNullOrWhiteSpace(atlas.ImagePng) ||
                 !TryResolveSafePath(atlasDir, atlas.ImagePng, out string pngPath) || !File.Exists(pngPath))
-                return (atlas, null, 1.0);
-
-            double shrink = TargetPetPx / Math.Max(1, Math.Max(atlas.FrameWidth, atlas.FrameHeight));
-            long wanted = (long)((double)atlas.AtlasWidth * atlas.AtlasHeight * shrink * shrink * AtlasDetail);
-            var (image, scale) = LoadPremultipliedBitmap(pngPath, Math.Clamp(wanted, MinAtlasPixels, MaxAtlasPixels));
-            return (atlas, image, scale);
+                return (atlas, null);
+            return (atlas, pngPath);
         }
         catch
         {
-            return (null, null, 1.0);
+            return (null, null);
+        }
+    }
+
+    private long ComputeDesiredAtlasPixels(SkinAtlas? atlas)
+    {
+        if (atlas is null || atlas.AtlasWidth <= 0 || atlas.AtlasHeight <= 0)
+            return 0;
+        long nativePixels = (long)atlas.AtlasWidth * atlas.AtlasHeight;
+        double shrink = TargetPetPx / Math.Max(1, Math.Max(atlas.FrameWidth, atlas.FrameHeight));
+        long wanted = (long)(nativePixels * shrink * shrink * AtlasDetail);
+        return Math.Min(nativePixels, Math.Max(MinAtlasPixels, wanted));
+    }
+
+    private static (PArgbImage? Image, double ScaleX, double ScaleY) DecodeAtlasImage(string? pngPath, long maxPixels)
+    {
+        if (string.IsNullOrWhiteSpace(pngPath) || maxPixels <= 0)
+            return (null, 1.0, 1.0);
+        try
+        {
+            var (image, sx, sy) = StreamingPngLoader.LoadPremultipliedXY(pngPath, maxPixels);
+            return (image, sx, sy);
+        }
+        catch
+        {
+            return (null, 1.0, 1.0);
         }
     }
 
@@ -678,8 +719,8 @@ public sealed class SkinLoader
                 ["en"] = "Fluffy white bunny with innocent charm and chaotic boss energy."
             },
             DefaultMode = "companion",
-            CompanionOffsetPx = new Vec2 { X = 28, Y = 24 },
-            HotspotAnchor = new Vec2 { X = 0.5, Y = 0.88 },
+            CompanionOffsetPx = new Vec2 { X = 30, Y = 4 },
+            HotspotAnchor = new Vec2 { X = 0.5, Y = 0.875 },
             DisplaySizePx = 64,
             VolumeScale = 0.85,
             SpeechLines = new LocalizedLines

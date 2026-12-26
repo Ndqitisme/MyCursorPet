@@ -44,19 +44,39 @@ internal static unsafe class Win32Interop
     // Messages
     public const uint WM_NULL = 0x0000;
     public const uint WM_DESTROY = 0x0002;
+    public const uint WM_PAINT = 0x000F;
+    public const uint WM_CLOSE = 0x0010;
     public const uint WM_QUERYENDSESSION = 0x0011;
+    public const uint WM_ERASEBKGND = 0x0014;
     public const uint WM_ENDSESSION = 0x0016;
-    public const uint WM_COMMAND = 0x0111;
-    public const uint WM_INPUT = 0x00FF;
-    public const uint WM_LBUTTONDBLCLK = 0x0203;
-    public const uint WM_RBUTTONUP = 0x0205;
+    public const uint WM_SETCURSOR = 0x0020;
+    public const uint WM_MOUSEACTIVATE = 0x0021;
     public const uint WM_CONTEXTMENU = 0x007B;
+    public const uint WM_NCLBUTTONDOWN = 0x00A1;
+    public const uint WM_INPUT = 0x00FF;
+    public const uint WM_KEYDOWN = 0x0100;
+    public const uint WM_COMMAND = 0x0111;
+    public const uint WM_MOUSEMOVE = 0x0200;
+    public const uint WM_LBUTTONDOWN = 0x0201;
+    public const uint WM_LBUTTONUP = 0x0202;
+    public const uint WM_LBUTTONDBLCLK = 0x0203;
+    public const uint WM_RBUTTONDOWN = 0x0204;
+    public const uint WM_RBUTTONUP = 0x0205;
+    public const uint WM_MOUSEWHEEL = 0x020A;
+    public const uint WM_CAPTURECHANGED = 0x0215;
+    public const uint WM_MOUSELEAVE = 0x02A3;
     public const uint WM_HOTKEY = 0x0312;
     public const uint WM_APP = 0x8000;
     public const uint WM_TRAYICON = WM_APP + 1;
     public const uint PM_REMOVE = 0x0001;
+    public const int MA_NOACTIVATE = 3;
+    public const int HTCAPTION = 2;
+    public const uint SRCCOPY = 0x00CC0020;
+    public const uint TME_LEAVE = 0x00000002;
 
-    // Virtual Screen metrics
+    // System & Virtual Screen metrics
+    public const int SM_CXCURSOR = 13;
+    public const int SM_SWAPBUTTON = 23;
     public const int SM_XVIRTUALSCREEN = 76;
     public const int SM_YVIRTUALSCREEN = 77;
     public const int SM_CXVIRTUALSCREEN = 78;
@@ -70,7 +90,17 @@ internal static unsafe class Win32Interop
     public const int VK_LBUTTON = 0x01;
     public const int VK_RBUTTON = 0x02;
     public const int VK_MBUTTON = 0x04;
+    public const int VK_ESCAPE = 0x1B;
     public const uint VK_P = 0x50;
+
+    // LoadImage
+    public const uint IMAGE_ICON = 1;
+    public const uint IMAGE_CURSOR = 2;
+    public const uint LR_LOADFROMFILE = 0x00000010;
+
+    // Window style flags
+    public const uint WS_CLIPCHILDREN = 0x02000000;
+    public const int SW_SHOW = 5;
 
     // Hotkey modifiers
     public const uint MOD_ALT = 0x0001;
@@ -150,6 +180,38 @@ internal static unsafe class Win32Interop
     {
         public int CX;
         public int CY;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PAINTSTRUCT
+    {
+        public IntPtr hdc;
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool fErase;
+        public RECT rcPaint;
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool fRestore;
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool fIncUpdate;
+        public fixed byte rgbReserved[32];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TRACKMOUSEEVENT
+    {
+        public uint cbSize;
+        public uint dwFlags;
+        public IntPtr hwndTrack;
+        public uint dwHoverTime;
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
@@ -379,6 +441,45 @@ internal static unsafe class Win32Interop
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool PostMessageW(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr SendMessageW(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr BeginPaint(IntPtr hWnd, out PAINTSTRUCT lpPaint);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool EndPaint(IntPtr hWnd, ref PAINTSTRUCT lpPaint);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool InvalidateRect(IntPtr hWnd, IntPtr lpRect, [MarshalAs(UnmanagedType.Bool)] bool bErase);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool TrackMouseEvent(ref TRACKMOUSEEVENT lpEventTrack);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetCursor(IntPtr hCursor);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr LoadImageW(IntPtr hInst, string lpszName, uint uType, int cxDesired, int cyDesired, uint fuLoad);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetIconInfo(IntPtr hIcon, out ICONINFO piconinfo);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool BitBlt(IntPtr hdc, int x, int y, int cx, int cy, IntPtr hdcSrc, int x1, int y1, uint rop);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+
     [DllImport("user32.dll")]
     public static extern void PostQuitMessage(int nExitCode);
 
@@ -429,6 +530,9 @@ internal static unsafe class Win32Interop
     public static extern int GetSystemMetrics(int nIndex);
 
     [DllImport("user32.dll")]
+    public static extern uint GetGuiResources(IntPtr hProcess, uint uiFlags);
+
+    [DllImport("user32.dll")]
     public static extern uint GetDpiForWindow(IntPtr hwnd);
 
     [DllImport("user32.dll")]
@@ -440,6 +544,16 @@ internal static unsafe class Win32Interop
 
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetCapture(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr LoadCursorW(IntPtr hInstance, IntPtr lpCursorName);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

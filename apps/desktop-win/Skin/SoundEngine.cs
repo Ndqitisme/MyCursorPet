@@ -13,8 +13,15 @@ public sealed class SoundEngine : IDisposable
 {
     private sealed record WavClip(Win32Interop.WAVEFORMATEX Format, byte[] PcmData, int DurationMs);
 
+    private sealed class VoiceHandle(string cue)
+    {
+        public string Cue { get; } = cue;
+        public volatile bool Cancelled;
+    }
+
     private readonly Dictionary<string, WavClip> _clips = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, long> _lastPlayedMs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<VoiceHandle> _activeHandles = new(MaxConcurrentVoices);
     private readonly object _sync = new();
     private int _activeVoices;
     private const int MaxConcurrentVoices = 4;
@@ -37,6 +44,7 @@ public sealed class SoundEngine : IDisposable
         lock (_sync)
         {
             _clips.Clear();
+            _lastPlayedMs.Clear();
             SkinVolumeScale = Math.Clamp(skin.Manifest.VolumeScale, 0.0, 1.0);
 
             foreach (var (cue, path) in skin.ResolvedSoundPaths)
@@ -79,12 +87,15 @@ public sealed class SoundEngine : IDisposable
         byte[] scaled = ScalePcm(clip.PcmData, clip.Format.wBitsPerSample, gain);
         var fmt = clip.Format;
         int durationMs = clip.DurationMs;
+        var voice = new VoiceHandle(cue);
+        lock (_sync)
+            _activeHandles.Add(voice);
 
         ThreadPool.QueueUserWorkItem(_ =>
         {
             try
             {
-                PlayBufferBlocking(fmt, scaled, durationMs);
+                PlayBufferBlocking(fmt, scaled, durationMs, voice);
             }
             catch
             {
@@ -92,13 +103,42 @@ public sealed class SoundEngine : IDisposable
             }
             finally
             {
+                lock (_sync)
+                    _activeHandles.Remove(voice);
                 Interlocked.Decrement(ref _activeVoices);
             }
         });
     }
 
-    private static void PlayBufferBlocking(Win32Interop.WAVEFORMATEX format, byte[] pcmBytes, int durationMs)
+    /// <summary>Stops any active playback of a specific cue (e.g. sleep/purr/loading) cleanly within &lt;= 10 ms.</summary>
+    public void StopCue(string? cue)
     {
+        if (string.IsNullOrWhiteSpace(cue)) return;
+        lock (_sync)
+        {
+            for (int i = 0; i < _activeHandles.Count; i++)
+            {
+                if (string.Equals(_activeHandles[i].Cue, cue, StringComparison.OrdinalIgnoreCase))
+                    _activeHandles[i].Cancelled = true;
+            }
+        }
+    }
+
+    /// <summary>Stops all currently playing cues (used on pause, mute, or shutdown).</summary>
+    public void StopAll()
+    {
+        lock (_sync)
+        {
+            for (int i = 0; i < _activeHandles.Count; i++)
+                _activeHandles[i].Cancelled = true;
+        }
+    }
+
+    private void PlayBufferBlocking(Win32Interop.WAVEFORMATEX format, byte[] pcmBytes, int durationMs, VoiceHandle voice)
+    {
+        if (voice.Cancelled || Volatile.Read(ref _disposed))
+            return;
+
         var fmtCopy = format;
         uint res = Win32Interop.waveOutOpen(out IntPtr hWaveOut, Win32Interop.WAVE_MAPPER, ref fmtCopy, IntPtr.Zero, IntPtr.Zero, 0);
         if (res != 0 || hWaveOut == IntPtr.Zero)
@@ -122,17 +162,17 @@ public sealed class SoundEngine : IDisposable
             {
                 try
                 {
-                    if (Win32Interop.waveOutWrite(hWaveOut, hdrPtr, hdrSize) == 0)
+                    if (!voice.Cancelled && Win32Interop.waveOutWrite(hWaveOut, hdrPtr, hdrSize) == 0)
                     {
                         int waited = 0;
                         int maxWait = Math.Clamp(durationMs + 400, 150, 8000);
-                        while (waited < maxWait)
+                        while (waited < maxWait && !voice.Cancelled && !Volatile.Read(ref _disposed))
                         {
                             var current = Marshal.PtrToStructure<Win32Interop.WAVEHDR>(hdrPtr);
                             if ((current.dwFlags & Win32Interop.WHDR_DONE) != 0)
                                 break;
-                            Thread.Sleep(20);
-                            waited += 20;
+                            Thread.Sleep(10);
+                            waited += 10;
                         }
                     }
                 }
@@ -252,6 +292,7 @@ public sealed class SoundEngine : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        StopAll();
         lock (_sync)
         {
             _clips.Clear();

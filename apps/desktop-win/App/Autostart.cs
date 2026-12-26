@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.Win32;
 
 namespace MyCursorPet.App;
@@ -7,22 +8,45 @@ internal static class Autostart
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string ValueName = "MyCursorPet";
-    private static string Command => $"\"{Environment.ProcessPath}\"";
+
+    private static string BuildCommand()
+    {
+        string? exePath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(exePath))
+            throw new InvalidOperationException("Cannot determine executable path.");
+
+        string hostName = Path.GetFileNameWithoutExtension(exePath);
+        if (string.Equals(hostName, "dotnet", StringComparison.OrdinalIgnoreCase))
+        {
+            string? entryDll = Assembly.GetEntryAssembly()?.Location;
+            if (!string.IsNullOrWhiteSpace(entryDll) && File.Exists(entryDll))
+                return $"\"{exePath}\" \"{entryDll}\"";
+        }
+        return $"\"{exePath}\"";
+    }
 
     /// <summary>True only when the entry starts this copy of the program.</summary>
     public static bool IsEnabled
     {
         get
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-            return string.Equals(key?.GetValue(ValueName) as string, Command, StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                string expected = BuildCommand();
+                using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+                return string.Equals(key?.GetValue(ValueName) as string, expected, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 
     public static void Set(bool on)
     {
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (on) key.SetValue(ValueName, Command);
+        if (on) key.SetValue(ValueName, BuildCommand());
         else key.DeleteValue(ValueName, throwOnMissingValue: false);
     }
 }

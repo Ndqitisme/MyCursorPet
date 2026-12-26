@@ -13,11 +13,10 @@ namespace MyCursorPet.Native;
 /// </summary>
 public sealed class CursorManager : IDisposable
 {
+    // Preserve semantic OCR_IBEAM (text editing) and OCR_HAND (links) in Replace Mode
     private static readonly uint[] ReplacedCursorIds =
     [
         Win32Interop.OCR_NORMAL,
-        Win32Interop.OCR_IBEAM,
-        Win32Interop.OCR_HAND,
         Win32Interop.OCR_APPSTARTING
     ];
 
@@ -33,6 +32,15 @@ public sealed class CursorManager : IDisposable
         {
             lock (_sync)
                 return _applied == "dot";
+        }
+    }
+
+    public bool IsCustomCursorActive
+    {
+        get
+        {
+            lock (_sync)
+                return _applied != "default";
         }
     }
 
@@ -74,65 +82,86 @@ public sealed class CursorManager : IDisposable
         }
     }
 
-    /// <summary>Pointer pictures from PawCursor (MIT), stored as pointers/{id}_{size}_{hotX}_{hotY}.png.</summary>
-    public static readonly string[] Pointers = ["default", "laser", "fish", "yarn", "feather", "mouse"];
+    /// <summary>Pointer pictures from PawCursor (MIT, © 2026 miniongk), plus optional user-imported custom cursor.</summary>
+    public static readonly string[] Pointers = ["default", "laser", "fish", "yarn", "feather", "mouse", "custom"];
 
     public bool EnableReplaceMode() => Apply(replace: true, "default");
 
     /// <summary>
-    /// Show the pointer the settings ask for: the small dot in replace mode, a toy beside the pet,
+    /// Show the pointer the settings ask for: the small dot in replace mode, a toy or custom cursor beside the pet,
     /// or the user's own. Session lock and watchdog guard every change of a system cursor.
     /// </summary>
-    public bool Apply(bool replace, string pointer)
+    public bool Apply(bool replace, string pointer, string? customPointerPath = null)
     {
-        string wanted = replace ? "dot" : pointer;
+        string wantedKey = replace
+            ? "dot"
+            : string.Equals(pointer, "custom", StringComparison.OrdinalIgnoreCase)
+                ? $"custom:{customPointerPath ?? ""}"
+                : pointer;
+
         lock (_sync)
         {
             if (_disposed) return false;
-            RestoreSystemCursors(force: false);
-            if (wanted == "default") return true;
+            if (string.Equals(wantedKey, _applied, StringComparison.Ordinal)) return true;
 
+            RestoreSystemCursors(force: false);
+            if (wantedKey == "default") return true;
+
+            IntPtr baseCursor = IntPtr.Zero;
             try
             {
+                baseCursor = replace
+                    ? CreatePrecisionDotCursor()
+                    : string.Equals(pointer, "custom", StringComparison.OrdinalIgnoreCase)
+                        ? CreateCustomCursor(customPointerPath)
+                        : CreateToyCursor(pointer);
+                if (baseCursor == IntPtr.Zero)
+                    return false;
+
                 // Fresh session ID per activation prevents stale/duplicate watchdogs on rapid toggles
                 _sessionId = Guid.NewGuid().ToString("N");
 
-                // Layer (c): Write session lock & start watchdog BEFORE replacing cursors
+                // Layer (c): Write session lock & start watchdog BEFORE replacing OS cursors
                 WriteLockFile(Environment.ProcessId, _sessionId);
                 SpawnWatchdog(Environment.ProcessId, _sessionId);
 
-                IntPtr baseCursor = replace ? CreatePrecisionDotCursor() : CreateToyCursor(wanted);
-                if (baseCursor == IntPtr.Zero)
+                bool anyApplied = false;
+                // A toy or custom cursor replaces only the arrow: text and link pointers still say what they are.
+                foreach (uint id in replace ? ReplacedCursorIds : [Win32Interop.OCR_NORMAL])
                 {
-                    RemoveOwnLockFile();
-                    return false;
-                }
-
-                try
-                {
-                    // A toy replaces only the arrow: text and link pointers still have to say what they are.
-                    foreach (uint id in replace ? ReplacedCursorIds : [Win32Interop.OCR_NORMAL])
+                    IntPtr copy = Win32Interop.CopyIcon(baseCursor);
+                    // SetSystemCursor destroys the handle passed to it on success
+                    if (copy != IntPtr.Zero)
                     {
-                        IntPtr copy = Win32Interop.CopyIcon(baseCursor);
-                        // SetSystemCursor destroys the handle passed to it
-                        if (copy != IntPtr.Zero && !Win32Interop.SetSystemCursor(copy, id))
+                        if (Win32Interop.SetSystemCursor(copy, id))
+                            anyApplied = true;
+                        else
                             Win32Interop.DestroyIcon(copy);
                     }
                 }
-                finally
+
+                if (!anyApplied)
                 {
-                    Win32Interop.DestroyIcon(baseCursor);
+                    RemoveOwnLockFile();
+                    _sessionId = "";
+                    return false;
                 }
 
-                _applied = wanted;
+                _applied = wantedKey;
                 return true;
             }
             catch
             {
                 ForceSystemCursorRestore();
                 RemoveOwnLockFile();
+                _sessionId = "";
                 _applied = "default";
                 return false;
+            }
+            finally
+            {
+                if (baseCursor != IntPtr.Zero)
+                    Win32Interop.DestroyIcon(baseCursor);
             }
         }
     }
@@ -306,14 +335,170 @@ public sealed class CursorManager : IDisposable
 
     private static IntPtr CreateToyCursor(string id)
     {
-        int system = Win32Interop.GetSystemMetrics(13);   // SM_CXCURSOR
+        string pointersDir = Path.Combine(AppContext.BaseDirectory, "pointers");
+        if (!Directory.Exists(pointersDir)) return IntPtr.Zero;
+        int system = Win32Interop.GetSystemMetrics(Win32Interop.SM_CXCURSOR);
         int size = system <= 32 ? 32 : system <= 48 ? 48 : 64;
-        string[] files = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "pointers"), $"{id}_{size}_*.png");
+        string[] files = Directory.GetFiles(pointersDir, $"{id}_{size}_*.png");
         if (files.Length == 0) return IntPtr.Zero;
         string[] parts = Path.GetFileNameWithoutExtension(files[0]).Split('_');
+        if (parts.Length < 4 || !int.TryParse(parts[2], out int hotX) || !int.TryParse(parts[3], out int hotY))
+            return IntPtr.Zero;
         var (image, _) = StreamingPngLoader.LoadPremultiplied(files[0], 128L * 128L);
         using (image)
-            return CreateCursor(size, int.Parse(parts[2]), int.Parse(parts[3]), gp => GdiPlusFlat.GdipDrawImageRect(gp, image.NativeBitmap, 0, 0, size, size));
+            return CreateCursor(size, hotX, hotY, gp => GdiPlusFlat.GdipDrawImageRect(gp, image.NativeBitmap, 0, 0, size, size));
+    }
+
+    /// <summary>
+    /// Creates a system cursor from a user-selected `.cur`, `.ico`, or `.png` file.
+    /// Ported from PawCursor (MIT, © 2026 miniongk) using pure Win32 LoadImageW + GDI+ Flat API.
+    /// </summary>
+    private static IntPtr CreateCustomCursor(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            return IntPtr.Zero;
+
+        int size = Math.Clamp(Win32Interop.GetSystemMetrics(Win32Interop.SM_CXCURSOR), 32, 96);
+        string ext = Path.GetExtension(path).ToLowerInvariant();
+        if (ext == ".cur")
+        {
+            IntPtr nativeCur = Win32Interop.LoadImageW(IntPtr.Zero, path, Win32Interop.IMAGE_CURSOR, size, size, Win32Interop.LR_LOADFROMFILE);
+            if (nativeCur != IntPtr.Zero)
+                return nativeCur;
+        }
+
+        var (fitted, hotX, hotY) = LoadCustomCursorBitmap(path, size);
+        if (fitted is null)
+            return IntPtr.Zero;
+
+        using (fitted)
+            return CreateCursor(size, hotX, hotY, gp => GdiPlusFlat.GdipDrawImageRect(gp, fitted.NativeBitmap, 0, 0, size, size));
+    }
+
+    /// <summary>
+    /// Loads a `.cur`, `.ico`, or `.png` into a square premultiplied `PArgbImage` (with 4% pad)
+    /// and auto-detects its top-leftmost visible hotspot (MIT port from PawCursor `CursorToys`).
+    /// </summary>
+    internal static (PArgbImage? Image, int HotX, int HotY) LoadCustomCursorBitmap(string path, int size)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || size <= 0)
+            return (null, 0, 0);
+
+        PArgbImage? src = null;
+        try
+        {
+            string ext = Path.GetExtension(path).ToLowerInvariant();
+            if (ext == ".png")
+            {
+                (src, _) = StreamingPngLoader.LoadPremultiplied(path, 256L * 256L);
+            }
+            else if (ext is ".ico" or ".cur")
+            {
+                src = LoadIconOrCurToImage(path, size);
+            }
+            else
+            {
+                (src, _) = StreamingPngLoader.LoadPremultiplied(path, 256L * 256L);
+            }
+
+            if (src is null || src.Width <= 0 || src.Height <= 0)
+                return (null, 0, 0);
+
+            byte[] dstPixels = new byte[size * size * 4];
+            var fitted = new PArgbImage(size, size, dstPixels);
+            if (GdiPlusFlat.GdipGetImageGraphicsContext(fitted.NativeBitmap, out IntPtr gp) == 0 && gp != IntPtr.Zero)
+            {
+                try
+                {
+                    GdiPlusFlat.GdipSetCompositingMode(gp, GdiPlusFlat.CompositingModeSourceCopy);
+                    GdiPlusFlat.GdipGraphicsClear(gp, 0);
+                    GdiPlusFlat.GdipSetCompositingMode(gp, GdiPlusFlat.CompositingModeSourceOver);
+                    GdiPlusFlat.GdipSetSmoothingMode(gp, GdiPlusFlat.SmoothingModeAntiAlias);
+                    GdiPlusFlat.GdipSetInterpolationMode(gp, GdiPlusFlat.InterpolationModeHighQualityBicubic);
+                    GdiPlusFlat.GdipSetPixelOffsetMode(gp, GdiPlusFlat.PixelOffsetModeHighQuality);
+
+                    float pad = size * 0.04f;
+                    float avail = size - pad * 2f;
+                    float scale = Math.Min(avail / Math.Max(1, src.Width), avail / Math.Max(1, src.Height));
+                    float dw = src.Width * scale;
+                    float dh = src.Height * scale;
+                    GdiPlusFlat.GdipDrawImageRect(gp, src.NativeBitmap, (size - dw) * 0.5f, (size - dh) * 0.5f, dw, dh);
+                    GdiPlusFlat.GdipFlush(gp, GdiPlusFlat.FlushIntentionSync);
+                }
+                finally
+                {
+                    GdiPlusFlat.GdipDeleteGraphics(gp);
+                }
+            }
+
+            var (hx, hy) = DetectHotspot(dstPixels, size, size);
+            return (fitted, hx, hy);
+        }
+        catch
+        {
+            return (null, 0, 0);
+        }
+        finally
+        {
+            src?.Dispose();
+        }
+    }
+
+    private static PArgbImage? LoadIconOrCurToImage(string path, int size)
+    {
+        GdiPlusFlat.EnsureInitialized();
+        // GDI+ decodes standard .ico cleanly; fall back to LoadImageW -> GDI DIB draw if needed
+        if (GdiPlusFlat.GdipCreateBitmapFromFile(path, out IntPtr rawBmp) == 0 && rawBmp != IntPtr.Zero)
+        {
+            try
+            {
+                GdiPlusFlat.GdipGetImageWidth(rawBmp, out uint w);
+                GdiPlusFlat.GdipGetImageHeight(rawBmp, out uint h);
+                int dstW = Math.Clamp((int)w, 1, 256);
+                int dstH = Math.Clamp((int)h, 1, 256);
+                var img = new PArgbImage(dstW, dstH, new byte[dstW * dstH * 4]);
+                if (GdiPlusFlat.GdipGetImageGraphicsContext(img.NativeBitmap, out IntPtr gp) == 0 && gp != IntPtr.Zero)
+                {
+                    try
+                    {
+                        GdiPlusFlat.GdipSetCompositingMode(gp, GdiPlusFlat.CompositingModeSourceCopy);
+                        GdiPlusFlat.GdipDrawImageRect(gp, rawBmp, 0, 0, dstW, dstH);
+                        GdiPlusFlat.GdipFlush(gp, GdiPlusFlat.FlushIntentionSync);
+                    }
+                    finally { GdiPlusFlat.GdipDeleteGraphics(gp); }
+                }
+                return img;
+            }
+            finally { GdiPlusFlat.GdipDisposeImage(rawBmp); }
+        }
+        return null;
+    }
+
+    /// <summary>Finds the top-leftmost visible pixel (alpha &gt; 140, minimizing x+y) as cursor hotspot (MIT port from PawCursor).</summary>
+    internal static (int HotX, int HotY) DetectHotspot(byte[] bgraPixels, int width, int height)
+    {
+        int bestDist = int.MaxValue;
+        int bx = 2, by = 2;
+        for (int y = 0; y < height; y++)
+        {
+            int rowOff = y * width * 4;
+            for (int x = 0; x < width; x++)
+            {
+                if (bgraPixels[rowOff + x * 4 + 3] > 140)
+                {
+                    int d = x + y;
+                    if (d < bestDist)
+                    {
+                        bestDist = d;
+                        bx = x;
+                        by = y;
+                    }
+                }
+            }
+        }
+        if (bestDist == int.MaxValue)
+            return (width / 2, height / 2);
+        return (Math.Clamp(bx, 0, Math.Max(0, width - 1)), Math.Clamp(by, 0, Math.Max(0, height - 1)));
     }
 
     private static IntPtr CreateCursor(int size, int hotX, int hotY, Action<IntPtr> draw)

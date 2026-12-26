@@ -13,9 +13,10 @@ public readonly record struct MouseInputEvent(string Kind, string? Button, doubl
 /// 3. OS shutdown / logoff safety (`WM_QUERYENDSESSION` / `WM_ENDSESSION`),
 /// 4. Tray icon callback routing (`WM_TRAYICON`) and Explorer restart recovery (`TaskbarCreated`).
 /// </summary>
-public sealed class RawInputMouseTracker : IDisposable
+public sealed class RawInputMouseTracker : IPointerInput, IDisposable
 {
-    public const int EmergencyHotkeyId = 0x5045; // "PE"
+    public const int EmergencyHotkeyId = 0x5045;  // "PE" -> Ctrl+Alt+Shift+P
+    public const int QuickPanelHotkeyId = 0x5051; // "PQ" -> Alt+P
 
     private readonly ConcurrentQueue<MouseInputEvent> _events = new();
     private readonly long[] _lastRawButtonTick = new long[3];
@@ -26,6 +27,7 @@ public sealed class RawInputMouseTracker : IDisposable
     private IntPtr _hwnd;
     private bool _rawInputRegistered;
     private bool _hotkeyRegistered;
+    private bool _quickPanelHotkeyRegistered;
     private bool _disposed;
 
     // Hybrid button state for GetAsyncKeyState deduplication
@@ -34,14 +36,17 @@ public sealed class RawInputMouseTracker : IDisposable
     private bool _prevMiddleDown;
 
     public event Action? EmergencyHotkeyPressed;
+    public event Action? QuickPanelHotkeyPressed;
     public event Action? SessionEnding;
+    public event Action? CloseRequested;
+    public event Action? TrayLeftClick;
     public event Action? TrayRightClick;
-    public event Action? TrayDoubleClick;
     public event Action? TaskbarRecreated;
 
     public IntPtr Handle => _hwnd;
     public bool IsRawInputActive => _rawInputRegistered;
     public bool IsHotkeyActive => _hotkeyRegistered;
+    public bool IsQuickPanelHotkeyActive => _quickPanelHotkeyRegistered;
 
     public RawInputMouseTracker()
     {
@@ -51,18 +56,25 @@ public sealed class RawInputMouseTracker : IDisposable
         {
             RegisterRawMouseInput();
             RegisterEmergencyHotkey();
+            RegisterQuickPanelHotkey();
         }
     }
 
     public bool TryDequeueEvent(out MouseInputEvent ev) => _events.TryDequeue(out ev);
 
+    /// <summary>True when the user swapped primary/secondary mouse buttons for left-handed use (`SM_SWAPBUTTON`).</summary>
+    internal static bool AreMouseButtonsSwapped() => Win32Interop.GetSystemMetrics(Win32Interop.SM_SWAPBUTTON) != 0;
+
     /// <summary>
-    /// Polls `GetAsyncKeyState` as a UIPI-safe complement to Raw Input.
+    /// Polls `GetAsyncKeyState` as a UIPI-safe complement to Raw Input, honoring Windows `SM_SWAPBUTTON`.
     /// </summary>
     public bool PollAsyncButtons(out bool leftHeld)
     {
-        bool leftNow = (Win32Interop.GetAsyncKeyState(Win32Interop.VK_LBUTTON) & 0x8000) != 0;
-        bool rightNow = (Win32Interop.GetAsyncKeyState(Win32Interop.VK_RBUTTON) & 0x8000) != 0;
+        bool swapped = AreMouseButtonsSwapped();
+        bool physLeft = (Win32Interop.GetAsyncKeyState(Win32Interop.VK_LBUTTON) & 0x8000) != 0;
+        bool physRight = (Win32Interop.GetAsyncKeyState(Win32Interop.VK_RBUTTON) & 0x8000) != 0;
+        bool leftNow = swapped ? physRight : physLeft;
+        bool rightNow = swapped ? physLeft : physRight;
         bool middleNow = (Win32Interop.GetAsyncKeyState(Win32Interop.VK_MBUTTON) & 0x8000) != 0;
 
         long nowTicks = Stopwatch.GetTimestamp();
@@ -159,6 +171,15 @@ public sealed class RawInputMouseTracker : IDisposable
             Win32Interop.VK_P);
     }
 
+    private void RegisterQuickPanelHotkey()
+    {
+        _quickPanelHotkeyRegistered = Win32Interop.RegisterHotKey(
+            _hwnd,
+            QuickPanelHotkeyId,
+            Win32Interop.MOD_ALT | Win32Interop.MOD_NOREPEAT,
+            Win32Interop.VK_P);
+    }
+
     private unsafe IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
         if (msg == Win32Interop.WM_INPUT)
@@ -167,10 +188,19 @@ public sealed class RawInputMouseTracker : IDisposable
             return Win32Interop.DefWindowProcW(hWnd, msg, wParam, lParam);
         }
 
-        if (msg == Win32Interop.WM_HOTKEY && wParam.ToInt32() == EmergencyHotkeyId)
+        if (msg == Win32Interop.WM_HOTKEY)
         {
-            EmergencyHotkeyPressed?.Invoke();
-            return IntPtr.Zero;
+            int id = wParam.ToInt32();
+            if (id == EmergencyHotkeyId)
+            {
+                EmergencyHotkeyPressed?.Invoke();
+                return IntPtr.Zero;
+            }
+            if (id == QuickPanelHotkeyId)
+            {
+                QuickPanelHotkeyPressed?.Invoke();
+                return IntPtr.Zero;
+            }
         }
 
         if (msg == Win32Interop.WM_TRAYICON)
@@ -178,14 +208,20 @@ public sealed class RawInputMouseTracker : IDisposable
             uint mouseMsg = (uint)(lParam.ToInt64() & 0xFFFF);
             if (mouseMsg == Win32Interop.WM_RBUTTONUP || mouseMsg == Win32Interop.WM_CONTEXTMENU)
                 TrayRightClick?.Invoke();
-            else if (mouseMsg == Win32Interop.WM_LBUTTONDBLCLK)
-                TrayDoubleClick?.Invoke();
+            else if (mouseMsg == Win32Interop.WM_LBUTTONUP)
+                TrayLeftClick?.Invoke();
             return IntPtr.Zero;
         }
 
         if (_taskbarCreatedMsg != 0 && msg == _taskbarCreatedMsg)
         {
             TaskbarRecreated?.Invoke();
+            return IntPtr.Zero;
+        }
+
+        if (msg == Win32Interop.WM_CLOSE)
+        {
+            CloseRequested?.Invoke();
             return IntPtr.Zero;
         }
 
@@ -221,13 +257,16 @@ public sealed class RawInputMouseTracker : IDisposable
         var mouse = Marshal.PtrToStructure<Win32Interop.RAWMOUSE>((IntPtr)(buffer + headerSize));
         ushort flags = mouse.usButtonFlags;
         long nowTicks = Stopwatch.GetTimestamp();
+        bool swapped = AreMouseButtonsSwapped();
+        ushort primaryFlag = swapped ? Win32Interop.RI_MOUSE_RIGHT_BUTTON_DOWN : Win32Interop.RI_MOUSE_LEFT_BUTTON_DOWN;
+        ushort secondaryFlag = swapped ? Win32Interop.RI_MOUSE_LEFT_BUTTON_DOWN : Win32Interop.RI_MOUSE_RIGHT_BUTTON_DOWN;
 
-        if ((flags & Win32Interop.RI_MOUSE_LEFT_BUTTON_DOWN) != 0)
+        if ((flags & primaryFlag) != 0)
         {
             Volatile.Write(ref _lastRawButtonTick[0], nowTicks);
             _events.Enqueue(new MouseInputEvent("mouse_down", "left", 0));
         }
-        if ((flags & Win32Interop.RI_MOUSE_RIGHT_BUTTON_DOWN) != 0)
+        if ((flags & secondaryFlag) != 0)
         {
             Volatile.Write(ref _lastRawButtonTick[1], nowTicks);
             _events.Enqueue(new MouseInputEvent("mouse_down", "right", 0));
@@ -259,6 +298,11 @@ public sealed class RawInputMouseTracker : IDisposable
             {
                 Win32Interop.UnregisterHotKey(_hwnd, EmergencyHotkeyId);
                 _hotkeyRegistered = false;
+            }
+            if (_quickPanelHotkeyRegistered)
+            {
+                Win32Interop.UnregisterHotKey(_hwnd, QuickPanelHotkeyId);
+                _quickPanelHotkeyRegistered = false;
             }
             if (_rawInputRegistered)
             {

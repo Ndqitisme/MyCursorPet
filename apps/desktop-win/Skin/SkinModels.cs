@@ -89,8 +89,8 @@ public sealed class SkinManifest
     [JsonPropertyName("accentColorHex")] public string? AccentColorHex { get; set; }
     [JsonPropertyName("avatar")] public string? Avatar { get; set; }
     [JsonPropertyName("defaultMode")] public string DefaultMode { get; set; } = "companion";
-    [JsonPropertyName("companionOffsetPx")] public Vec2 CompanionOffsetPx { get; set; } = new() { X = 28, Y = 24 };
-    [JsonPropertyName("hotspotAnchor")] public Vec2 HotspotAnchor { get; set; } = new() { X = 0.5, Y = 0.88 };
+    [JsonPropertyName("companionOffsetPx")] public Vec2 CompanionOffsetPx { get; set; } = new() { X = 30, Y = 4 };
+    [JsonPropertyName("hotspotAnchor")] public Vec2 HotspotAnchor { get; set; } = new() { X = 0.5, Y = 0.875 };
     [JsonPropertyName("displaySizePx")] public int DisplaySizePx { get; set; } = 64;
     [JsonPropertyName("outlineTheme")] public OutlineTheme OutlineTheme { get; set; } = new();
     [JsonPropertyName("atlasPath")] public string AtlasPath { get; set; } = "atlas/atlas.json";
@@ -263,11 +263,13 @@ public sealed class LoadedSkin : IDisposable
 
     public SkinAtlas? Atlas { get; init; }
     public PArgbImage? AtlasBitmap { get; init; }
-    public double AtlasImageScale { get; init; } = 1.0;
+    public double AtlasImageScaleX { get; init; } = 1.0;
+    public double AtlasImageScaleY { get; init; } = 1.0;
 
     public SkinAtlas? ActsAtlas { get; init; }
     public PArgbImage? ActsBitmap { get; init; }
-    public double ActsImageScale { get; init; } = 1.0;
+    public double ActsImageScaleX { get; init; } = 1.0;
+    public double ActsImageScaleY { get; init; } = 1.0;
     /// <summary>Length in ms of each act this skin can really draw.</summary>
     public Dictionary<string, double> ActDurations { get; init; } = new(StringComparer.Ordinal);
 

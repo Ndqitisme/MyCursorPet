@@ -138,6 +138,21 @@ public sealed class StateMachine
         _pointerY = _anchorY = y;
     }
 
+    /// <summary>The motion so far was not a hand shaking the pointer.</summary>
+    public void ForgetShake() => _shakeSamples.Clear();
+
+    /// <summary>
+    /// Keeps stillness below `SleepAfterMs` when the user disables "Nap when away" (`AllowSleep = false`)
+    /// without altering the deterministic core-spec `Step()` contract.
+    /// </summary>
+    public void ClampStillnessBeforeSleep()
+    {
+        if (_stillMs > SleepAfterMs - 500.0)
+            _stillMs = SleepAfterMs - 500.0;
+        if (_state == PetStateIds.Sleep)
+            EnterState(PetStateIds.Idle, false, null, emitSound: false, false, null);
+    }
+
     public StateSnapshot Snapshot() => new(
         _state,
         _direction,

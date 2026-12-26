@@ -13,6 +13,7 @@ namespace MyCursorPet.App;
 /// - Creates the REAL Win32 `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` overlay
 /// - Runs real `UpdateLayeredWindow` + `DwmFlush` render loop for 3 seconds without stealing focus
 /// - Measures actual OS `WorkingSet64` (must be &lt; 40 MB) & verifies non-transparent rendered frames
+/// - `--toy` throws the skin's toy; `--pointer-script` drives everything with a scripted pointer, frame log in a CSV
 /// - Exits cleanly with zero residual windows or system cursor changes
 /// </summary>
 public static class SmokeTestRunner
@@ -24,9 +25,14 @@ public static class SmokeTestRunner
         int durationMs = 3000;
         string? requestedSkinId = null;
         string? dumpFramePath = null;
+        string? dumpPanelDir = null;
+        string? pointerKind = null;
         string? act = null;
         int dumpAfterMs = 200;
         int sizeDip = 64;
+        bool toy = false;
+        string? scriptPath = null;
+        string csvPath = "";
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -43,9 +49,26 @@ public static class SmokeTestRunner
             {
                 dumpFramePath = args[++i];
             }
+            else if (args[i] == "--dump-panel" && i + 1 < args.Length)
+            {
+                dumpPanelDir = args[++i];
+            }
+            else if (args[i] == "--pointer" && i + 1 < args.Length)
+            {
+                pointerKind = args[++i];
+            }
             else if (args[i] == "--act" && i + 1 < args.Length)
             {
                 act = args[++i];
+            }
+            else if (args[i] == "--toy")
+            {
+                toy = true;
+            }
+            else if (args[i] == "--pointer-script" && i + 2 < args.Length)
+            {
+                scriptPath = args[++i];
+                csvPath = args[++i];
             }
             else if (args[i] == "--dump-after-ms" && i + 1 < args.Length && int.TryParse(args[i + 1], out int after))
             {
@@ -87,11 +110,33 @@ public static class SmokeTestRunner
             SkinId = skin.Manifest.Id,
             Enabled = true,
             CursorMode = "companion",
+            Pointer = string.IsNullOrWhiteSpace(pointerKind) ? "default" : pointerKind,
             DisplaySizePx = sizeDip,
             SoundEnabled = false, // Keep smoke test silent on host machine
             Volume = 0.0,
-            Language = "vi"
+            Language = "vi",
+            ReducedMotion = false // Smoke test must deterministically exercise animations regardless of host SPI setting
         };
+
+        if (!string.IsNullOrWhiteSpace(dumpPanelDir))
+        {
+            Directory.CreateDirectory(dumpPanelDir);
+            using var panel = new QuickPanelWindow(_ => { });
+            var panelState = new QuickPanelState(
+                settings,
+                skins,
+                [.. skin.ActDurations.Keys],
+                skin.Manifest.Name.Resolve(settings.Language, skin.Manifest.Id),
+                skin.PropBitmap is not null,
+                false,
+                false);
+            panel.RenderOffscreenPng(panelState, 0, dark: false, dpi: 1.5f, Path.Combine(dumpPanelDir, "panel_tab0_light.png"));
+            panel.RenderOffscreenPng(panelState, 1, dark: false, dpi: 1.5f, Path.Combine(dumpPanelDir, "panel_tab1_light.png"));
+            panel.RenderOffscreenPng(panelState, 2, dark: false, dpi: 1.5f, Path.Combine(dumpPanelDir, "panel_tab2_light.png"));
+            panel.RenderOffscreenPng(panelState, 0, dark: true, dpi: 1.5f, Path.Combine(dumpPanelDir, "panel_tab0_dark.png"));
+            Console.WriteLine($"[MyCursorPet --smoke-test] Dumped QuickPanel snapshots to '{dumpPanelDir}'.");
+            return 0;
+        }
 
         using var soundEngine = new SoundEngine { Enabled = false };
         soundEngine.LoadFromSkin(skin);
@@ -101,7 +146,13 @@ public static class SmokeTestRunner
         var (dwmActive, dwmBaselineFps) = MeasureDwmBaselineFps(300);
 
         using var inputTracker = new RawInputMouseTracker();
-        using var overlay = new OverlayWindow(skin, inputTracker, soundEngine, settings);
+        using var script = scriptPath is null ? null : new PointerScript(scriptPath, csvPath);
+        if (script is not null)   // what the user is doing meanwhile must not play a part
+            settings.HideOnFullscreen = settings.FadeWhileTyping = settings.ReactToSystem = settings.ReducedMotion = false;
+        using var overlay = script is null
+            ? new OverlayWindow(skin, inputTracker, soundEngine, settings)
+            : new OverlayWindow(skin, script, soundEngine, settings, script.Random) { FrameTraced = script.Log };
+        if (script is not null) script.Overlay = overlay;
 
         overlay.Start();
         double ws4 = CurWsMb();
@@ -118,8 +169,12 @@ public static class SmokeTestRunner
         long startFrames = overlay.FramesRendered;
         var sw = Stopwatch.StartNew();
 
+        if (toy) overlay.ToggleToy();
+
         // Exercise visual states cleanly (including speech bubble + particles + atlas/rig frames)
-        if (act is null)
+        if (script is not null)
+            act = "";   // the script plays alone
+        else if (act is null)
             overlay.EnqueueStateEvent(StateMachineEvent.ForceState(PetStateIds.Voice, 16, PetDirections.S, 900));
         else
             overlay.PlayAct(act);
@@ -137,7 +192,8 @@ public static class SmokeTestRunner
         bool triggeredSpin = act is not null;
 
         using var proc = Process.GetCurrentProcess();
-        while (sw.ElapsedMilliseconds < durationMs)
+        uint gdi0 = Win32Interop.GetGuiResources(proc.Handle, 0), user0 = Win32Interop.GetGuiResources(proc.Handle, 1);
+        while (script is null ? sw.ElapsedMilliseconds < durationMs : !script.Finished)
         {
             inputTracker.PumpPendingMessages();
             proc.Refresh();
@@ -165,6 +221,7 @@ public static class SmokeTestRunner
 
         proc.Refresh();
         finalWorkingSet = proc.WorkingSet64;
+        if (finalWorkingSet > peakWorkingSet) peakWorkingSet = finalWorkingSet;
         finalPrivateBytes = proc.PrivateMemorySize64;
 
         long totalFrames = overlay.FramesRendered;
@@ -175,6 +232,7 @@ public static class SmokeTestRunner
         bool rawInputOk = inputTracker.IsRawInputActive;
         bool hotkeyOk = inputTracker.IsHotkeyActive;
 
+        uint gdi1 = Win32Interop.GetGuiResources(proc.Handle, 0), user1 = Win32Interop.GetGuiResources(proc.Handle, 1);
         overlay.Stop();
 
         const double maxRenderP95Ms = 12.0;
@@ -185,7 +243,8 @@ public static class SmokeTestRunner
         uint requiredEx = Win32Interop.OverlayExStyle;
         bool exStyleValid = ((uint)exStyle & requiredEx) == requiredEx;
         bool renderValid = renderSamples >= 10 && renderP95Ms <= maxRenderP95Ms;
-        bool fpsValid = deliveredFps >= minDeliveredFps && framesDuringWindow >= 25;
+        // A script makes the pet rest, and a resting pet is drawn less often
+        bool fpsValid = script is not null || deliveredFps >= minDeliveredFps && framesDuringWindow >= 25;
         bool pixelsValid = visiblePixels >= 100;
         bool ramValid = peakWorkingSet < MaxWorkingSetBytes;
 
@@ -211,6 +270,8 @@ public static class SmokeTestRunner
         Console.WriteLine($"  Canvas & Alpha: {canvasW}x{canvasH} | VisibleAlphaPixels={visiblePixels} | ExStyle=0x{exStyle:X8} (required 0x{requiredEx:X8} -> {(exStyleValid ? "OK" : "MISSING FLAGS")})");
         Console.WriteLine($"  Input:         RawInput(RIDEV_INPUTSINK)={(rawInputOk ? "OK" : "UNAVAILABLE")}, GlobalHotkey(Ctrl+Alt+Shift+P)={(hotkeyOk ? "OK" : "BUSY")}");
         Console.WriteLine($"  Memory (RAM):  WorkingSet={finalMb.ToString("F2", CultureInfo.InvariantCulture)} MB (PeakWorkingSetMB={peakMb.ToString("F2", CultureInfo.InvariantCulture)} < 40 MB budget), Private={privMb.ToString("F2", CultureInfo.InvariantCulture)} MB");
+
+        Console.WriteLine($"  Handles:       GDI {gdi0} -> {gdi1}, USER {user0} -> {user1}");
 
         bool passed = exStyleValid && renderValid && fpsValid && pixelsValid && ramValid;
         Console.WriteLine(passed

@@ -16,9 +16,11 @@ public static class PetActIds
 /// <param name="Companion">Beside-the-arrow mode. In replace mode the pet is the pointer, so nothing applies.</param>
 /// <param name="Size">Display size; every distance scales with it. All positions share its unit.</param>
 /// <param name="PetX">Middle of the pet.</param>
+/// <param name="ToyKind">Optional active cursor pointer toy ("laser"/"mouse"/"yarn"/"feather") for hunter alertness boost (MIT port from PawCursor); null keeps exact core-spec defaults.</param>
 public readonly record struct ActInput(
     double DtMs, string State, double StateElapsedMs, bool Companion, double Size,
-    double PointerX, double PointerY, double PetX, double PetY, double PetVx, double PetVy, double TargetX, double TargetY);
+    double PointerX, double PointerY, double PetX, double PetY, double PetVx, double PetVy, double TargetX, double TargetY,
+    string? ToyKind = null);
 
 /// <summary>Middle of the pet during a pounce, its height above the ground, and the way it jumps.</summary>
 public readonly record struct ActLeap(double X, double Y, double Lift, double Dx, double Dy);
@@ -166,9 +168,16 @@ public sealed class ActDirector(Func<double>? random = null)
         double gap = Hypot(i.TargetX - i.PetX, i.TargetY - i.PetY) / i.Size;
         if (durations.ContainsKey(PetActIds.Pounce) && moving)
         {
-            if (gap > PounceArmSize && !_armed && _pounceWaitMs <= 0.0)
+            // Toy-cursor reaction (MIT port from PawCursor Kitten.cs): prey toys (laser/mouse) lower pounce gap
+            // and raise pounce probability; play toys (yarn/feather) apply a lighter boost.
+            bool preyToy = i.ToyKind is "laser" or "mouse";
+            bool playToy = i.ToyKind is "yarn" or "feather";
+            double armSize = preyToy ? 2.2 : playToy ? 2.5 : PounceArmSize;
+            double chance = preyToy ? 0.72 : playToy ? 0.62 : PounceChance;
+
+            if (gap > armSize && !_armed && _pounceWaitMs <= 0.0)
             {
-                _armed = _random() < PounceChance;
+                _armed = _random() < chance;
                 // One draw per dash: a lost draw waits for the next one.
                 if (!_armed) _pounceWaitMs = 1500.0;
             }

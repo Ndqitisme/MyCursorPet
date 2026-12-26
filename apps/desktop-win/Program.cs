@@ -101,7 +101,7 @@ internal static class Program
         Console.WriteLine("Usage:");
         Console.WriteLine("  MyCursorPet                                     Launch System Tray overlay app");
         Console.WriteLine("  MyCursorPet --logictest [path-to-tests.json]    Run 39 Golden Test Vectors headless");
-        Console.WriteLine("  MyCursorPet --smoke-test [--duration-ms 3000] [--skin <id>] [--size 64] [--act <id>] [--dump-frame <png>] [--dump-after-ms 200]");
+        Console.WriteLine("  MyCursorPet --smoke-test [--duration-ms 3000] [--skin <id>] [--size 64] [--act <id>] [--toy] [--dump-frame <png>] [--dump-after-ms 200] [--pointer-script <file> <csv>]");
         Console.WriteLine("  MyCursorPet --test-studio-server                Verify loopback Studio HTTP server");
         Console.WriteLine("  MyCursorPet --restore-cursor                    Restore OS cursors (SPI_SETCURSORS)");
         Console.WriteLine("  MyCursorPet --watchdog <pid> [sessionId]        Internal Replace Mode crash watchdog");

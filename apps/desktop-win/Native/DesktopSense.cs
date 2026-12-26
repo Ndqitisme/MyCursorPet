@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using MyCursorPet.Core;
 
 namespace MyCursorPet.Native;
 
@@ -14,8 +15,8 @@ internal sealed unsafe class DesktopSense
     private const double MouseQuietMs = 150.0;
     private const double TypingHoldMs = 1500.0;
 
-    private readonly IntPtr _waitCursor = LoadCursorW(IntPtr.Zero, (IntPtr)32514);
-    private readonly IntPtr _startingCursor = LoadCursorW(IntPtr.Zero, (IntPtr)32650);
+    private readonly IntPtr _waitCursor = Win32Interop.LoadCursorW(IntPtr.Zero, (IntPtr)32514);
+    private readonly IntPtr _startingCursor = Win32Interop.LoadCursorW(IntPtr.Zero, (IntPtr)32650);
     private double _slowMs = SlowPollMs;
     private double _busyMs;
     private double _volumeWaitMs;
@@ -93,6 +94,14 @@ internal sealed unsafe class DesktopSense
         return !(new ReadOnlySpan<char>(name, n) is "WorkerW" or "Progman");
     }
 
+    /// <summary>The screen nearest to this point, without the taskbar.</summary>
+    public static ToyBounds WorkAreaAt(Win32Interop.POINT pt)
+    {
+        var mi = new MONITORINFO { cbSize = sizeof(MONITORINFO) };
+        GetMonitorInfoW(MonitorFromPoint(pt, 2), &mi);
+        return new ToyBounds(mi.rcWork.L, mi.rcWork.T, mi.rcWork.R, mi.rcWork.B);
+    }
+
     /// <summary>Windows setting "Show animations" is off.</summary>
     public static bool SystemReducedMotion()
     {
@@ -127,7 +136,6 @@ internal sealed unsafe class DesktopSense
         public RECT rcCaret;
     }
 
-    [DllImport("user32.dll")] private static extern IntPtr LoadCursorW(IntPtr instance, IntPtr name);
     [DllImport("user32.dll")] private static extern int GetCursorInfo(CURSORINFO* info);
     [DllImport("user32.dll")] private static extern int GetLastInputInfo(LASTINPUTINFO* info);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();

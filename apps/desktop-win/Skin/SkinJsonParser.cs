@@ -42,8 +42,8 @@ internal static class SkinJsonParser
 
         if (r.TryGetProperty("name", out var nameEl)) m.Name = ParseLocalizedText(nameEl);
         if (r.TryGetProperty("description", out var descEl)) m.Description = ParseLocalizedText(descEl);
-        if (r.TryGetProperty("companionOffsetPx", out var coEl)) m.CompanionOffsetPx = ParseVec2(coEl, 28, 24);
-        if (r.TryGetProperty("hotspotAnchor", out var haEl)) m.HotspotAnchor = ParseVec2(haEl, 0.5, 0.88);
+        if (r.TryGetProperty("companionOffsetPx", out var coEl)) m.CompanionOffsetPx = ParseVec2(coEl, 30, 4);
+        if (r.TryGetProperty("hotspotAnchor", out var haEl)) m.HotspotAnchor = ParseVec2(haEl, 0.5, 0.875);
         if (r.TryGetProperty("speechLines", out var slEl)) m.SpeechLines = ParseLocalizedLines(slEl);
 
         if (r.TryGetProperty("stateSpeechLines", out var sslEl) && sslEl.ValueKind == JsonValueKind.Object)
@@ -388,11 +388,15 @@ internal static class SkinJsonParser
             Volume = GetDouble(r, "volume", 0.8),
             Language = GetStr(r, "language", "vi"),
             Pointer = GetStr(r, "pointer", "default"),
+            CustomPointerPath = GetStr(r, "customPointerPath", ""),
+            LaserTrail = GetBool(r, "laserTrail", true),
+            ToyReaction = GetBool(r, "toyReaction", true),
             Opacity = GetDouble(r, "opacity", 1.0),
             HideFromCapture = GetBool(r, "hideFromCapture", false),
             HideOnFullscreen = GetBool(r, "hideOnFullscreen", true),
             FadeWhileTyping = GetBool(r, "fadeWhileTyping", true),
             ReactToSystem = GetBool(r, "reactToSystem", true),
+            AllowSleep = GetBool(r, "allowSleep", true),
             ReducedMotion = GetBool(r, "reducedMotion", Native.DesktopSense.SystemReducedMotion())
         };
         s.Normalize();
@@ -413,11 +417,15 @@ internal static class SkinJsonParser
             w.WriteNumber("volume", s.Volume);
             w.WriteString("language", s.Language);
             w.WriteString("pointer", s.Pointer);
+            w.WriteString("customPointerPath", s.CustomPointerPath);
+            w.WriteBoolean("laserTrail", s.LaserTrail);
+            w.WriteBoolean("toyReaction", s.ToyReaction);
             w.WriteNumber("opacity", s.Opacity);
             w.WriteBoolean("hideFromCapture", s.HideFromCapture);
             w.WriteBoolean("hideOnFullscreen", s.HideOnFullscreen);
             w.WriteBoolean("fadeWhileTyping", s.FadeWhileTyping);
             w.WriteBoolean("reactToSystem", s.ReactToSystem);
+            w.WriteBoolean("allowSleep", s.AllowSleep);
             w.WriteBoolean("reducedMotion", s.ReducedMotion);
             w.WriteEndObject();
         }

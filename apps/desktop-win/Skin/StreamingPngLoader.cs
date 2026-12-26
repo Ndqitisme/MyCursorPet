@@ -15,21 +15,28 @@ internal static class StreamingPngLoader
 
     public static (PArgbImage Image, double Scale) LoadPremultiplied(string filePath, long maxPixels)
     {
+        var (img, sx, _) = LoadPremultipliedXY(filePath, maxPixels);
+        return (img, sx);
+    }
+
+    public static (PArgbImage Image, double ScaleX, double ScaleY) LoadPremultipliedXY(string filePath, long maxPixels)
+    {
         using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
 
-        if (TryLoadStreamingDownscaled(fs, maxPixels, out var streamedImg, out double streamedScale) && streamedImg is not null)
+        if (TryLoadStreamingDownscaled(fs, maxPixels, out var streamedImg, out double scaleX, out double scaleY) && streamedImg is not null)
         {
-            return (streamedImg, streamedScale);
+            return (streamedImg, scaleX, scaleY);
         }
 
         // Fallback for interlaced/palette PNGs or non-PNG images via native GDI+ Flat API
         return LoadViaGdiPlusFallback(filePath, maxPixels);
     }
 
-    private static bool TryLoadStreamingDownscaled(FileStream fs, long maxPixels, out PArgbImage? result, out double actualScale)
+    private static bool TryLoadStreamingDownscaled(FileStream fs, long maxPixels, out PArgbImage? result, out double actualScaleX, out double actualScaleY)
     {
         result = null;
-        actualScale = 1.0;
+        actualScaleX = 1.0;
+        actualScaleY = 1.0;
 
         Span<byte> sig = stackalloc byte[8];
         if (fs.Read(sig) != 8 || !sig.SequenceEqual(PngSignature))
@@ -68,23 +75,14 @@ internal static class StreamingPngLoader
 
         int dstW = Math.Max(1, (int)Math.Round(srcW * scale));
         int dstH = Math.Max(1, (int)Math.Round(srcH * scale));
-        actualScale = (double)dstW / srcW;
+        actualScaleX = (double)dstW / srcW;
+        actualScaleY = (double)dstH / srcH;
 
         int bpp = colorType == 6 ? 4 : 3;
         int rowBytes = srcW * bpp;
 
         byte[] prevRow = new byte[rowBytes];
         byte[] currRow = new byte[rowBytes];
-        ulong[] accB = new ulong[dstW];
-        ulong[] accG = new ulong[dstW];
-        ulong[] accR = new ulong[dstW];
-        ulong[] accA = new ulong[dstW];
-        uint[] accCount = new uint[dstW];
-
-        int[] xMap = new int[srcW];
-        for (int sx = 0; sx < srcW; sx++)
-            xMap[sx] = Math.Min(dstW - 1, (int)((long)sx * dstW / srcW));
-
         byte[] dstPixels = new byte[dstW * dstH * 4];
         int dstStride = dstW * 4;
 
@@ -93,17 +91,106 @@ internal static class StreamingPngLoader
             using var idatStream = new PngIdatStream(fs);
             using var zlib = new ZLibStream(idatStream, CompressionMode.Decompress, leaveOpen: true);
 
+            Span<byte> filterByteBuf = stackalloc byte[1];
+
+            // Fast-path 1:1 exact premultiplied copy (zero blur when atlas fits at native resolution)
+            if (dstW == srcW && dstH == srcH)
+            {
+                for (int sy = 0; sy < srcH; sy++)
+                {
+                    if (!ReadExact(zlib, filterByteBuf))
+                        throw new EndOfStreamException("Truncated PNG scanline filter byte.");
+                    if (!ReadExact(zlib, currRow))
+                        throw new EndOfStreamException("Truncated PNG scanline pixel data.");
+                    UnfilterScanline(filterByteBuf[0], currRow, prevRow, bpp);
+
+                    int rowOff = sy * dstStride;
+                    if (bpp == 4)
+                    {
+                        for (int sx = 0; sx < srcW; sx++)
+                        {
+                            int off = sx * 4;
+                            byte r = currRow[off];
+                            byte g = currRow[off + 1];
+                            byte b = currRow[off + 2];
+                            byte a = currRow[off + 3];
+                            int pxOff = rowOff + off;
+                            if (a == 255)
+                            {
+                                dstPixels[pxOff] = b;
+                                dstPixels[pxOff + 1] = g;
+                                dstPixels[pxOff + 2] = r;
+                                dstPixels[pxOff + 3] = 255;
+                            }
+                            else if (a > 0)
+                            {
+                                dstPixels[pxOff] = (byte)((b * a + 127) / 255);
+                                dstPixels[pxOff + 1] = (byte)((g * a + 127) / 255);
+                                dstPixels[pxOff + 2] = (byte)((r * a + 127) / 255);
+                                dstPixels[pxOff + 3] = a;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        for (int sx = 0; sx < srcW; sx++)
+                        {
+                            int off = sx * 3;
+                            int pxOff = rowOff + sx * 4;
+                            dstPixels[pxOff] = currRow[off + 2];
+                            dstPixels[pxOff + 1] = currRow[off + 1];
+                            dstPixels[pxOff + 2] = currRow[off];
+                            dstPixels[pxOff + 3] = 255;
+                        }
+                    }
+                    (prevRow, currRow) = (currRow, prevRow);
+                }
+
+                result = new PArgbImage(dstW, dstH, dstPixels);
+                return true;
+            }
+
+            // Exact fractional area-weighted box resampling (equivalent to cv2.INTER_AREA):
+            // eliminates phase jitter and uneven 2/3-pixel banding at non-integer ratios like 256 -> 96.
+            double scaleX = (double)dstW / srcW;
+            double scaleY = (double)dstH / srcH;
+
+            int[] xIdx0 = new int[srcW];
+            float[] xW0 = new float[srcW];
+            float[] xW1 = new float[srcW];
+            for (int sx = 0; sx < srcW; sx++)
+            {
+                double u0 = sx * scaleX;
+                double u1 = (sx + 1) * scaleX;
+                int d0 = Math.Min(dstW - 1, (int)u0);
+                int d1 = Math.Min(dstW - 1, (int)u1);
+                xIdx0[sx] = d0;
+                if (d0 == d1)
+                {
+                    xW0[sx] = (float)(u1 - u0);
+                    xW1[sx] = 0f;
+                }
+                else
+                {
+                    xW0[sx] = (float)(d0 + 1 - u0);
+                    xW1[sx] = (float)(u1 - (d0 + 1));
+                }
+            }
+
+            // Two rolling destination rows (current + next) handle fractional row boundaries cleanly.
+            float[] curB = new float[dstW], curG = new float[dstW], curR = new float[dstW], curA = new float[dstW], curW = new float[dstW];
+            float[] nxtB = new float[dstW], nxtG = new float[dstW], nxtR = new float[dstW], nxtA = new float[dstW], nxtW = new float[dstW];
             int currentDy = 0;
 
-            void FlushDestRow(int dy)
+            void FlushDestRow(int dy, float[] aB, float[] aG, float[] aR, float[] aA, float[] aW)
             {
                 if (dy < 0 || dy >= dstH) return;
                 int rowOff = dy * dstStride;
                 for (int dx = 0; dx < dstW; dx++)
                 {
-                    uint cnt = accCount[dx];
+                    float w = aW[dx];
                     int pxOff = rowOff + dx * 4;
-                    if (cnt == 0)
+                    if (w <= 1e-6f)
                     {
                         dstPixels[pxOff] = 0;
                         dstPixels[pxOff + 1] = 0;
@@ -112,73 +199,71 @@ internal static class StreamingPngLoader
                     }
                     else
                     {
-                        byte b = (byte)Math.Min(255UL, (accB[dx] + (cnt >> 1)) / cnt);
-                        byte g = (byte)Math.Min(255UL, (accG[dx] + (cnt >> 1)) / cnt);
-                        byte r = (byte)Math.Min(255UL, (accR[dx] + (cnt >> 1)) / cnt);
-                        byte a = (byte)Math.Min(255UL, (accA[dx] + (cnt >> 1)) / cnt);
-                        if (b > a) b = a;
-                        if (g > a) g = a;
-                        if (r > a) r = a;
+                        float inv = 1f / w;
+                        byte a = (byte)Math.Clamp((int)MathF.Round(aA[dx] * inv), 0, 255);
+                        byte b = (byte)Math.Clamp((int)MathF.Round(aB[dx] * inv), 0, a);
+                        byte g = (byte)Math.Clamp((int)MathF.Round(aG[dx] * inv), 0, a);
+                        byte r = (byte)Math.Clamp((int)MathF.Round(aR[dx] * inv), 0, a);
                         dstPixels[pxOff] = b;
                         dstPixels[pxOff + 1] = g;
                         dstPixels[pxOff + 2] = r;
                         dstPixels[pxOff + 3] = a;
                     }
-
-                    accB[dx] = 0;
-                    accG[dx] = 0;
-                    accR[dx] = 0;
-                    accA[dx] = 0;
-                    accCount[dx] = 0;
+                    aB[dx] = 0f;
+                    aG[dx] = 0f;
+                    aR[dx] = 0f;
+                    aA[dx] = 0f;
+                    aW[dx] = 0f;
                 }
             }
 
-            Span<byte> filterByteBuf = stackalloc byte[1];
-
-            for (int sy = 0; sy < srcH; sy++)
+            void AccumulateRow(float yWeight, float[] aB, float[] aG, float[] aR, float[] aA, float[] aW)
             {
-                if (!ReadExact(zlib, filterByteBuf))
-                    throw new EndOfStreamException("Truncated PNG scanline filter byte.");
-                byte filterType = filterByteBuf[0];
-
-                if (!ReadExact(zlib, currRow))
-                    throw new EndOfStreamException("Truncated PNG scanline pixel data.");
-
-                UnfilterScanline(filterType, currRow, prevRow, bpp);
-
-                int dy = Math.Min(dstH - 1, (int)((long)sy * dstH / srcH));
-                if (dy != currentDy)
-                {
-                    FlushDestRow(currentDy);
-                    currentDy = dy;
-                }
-
+                if (yWeight <= 0f) return;
                 if (bpp == 4)
                 {
                     for (int sx = 0; sx < srcW; sx++)
                     {
                         int off = sx * 4;
-                        byte r = currRow[off];
-                        byte g = currRow[off + 1];
-                        byte b = currRow[off + 2];
                         byte a = currRow[off + 3];
-                        int dx = xMap[sx];
+                        int d0 = xIdx0[sx];
+                        float w0 = xW0[sx] * yWeight;
+                        float w1 = xW1[sx] * yWeight;
 
+                        aW[d0] += w0;
+                        if (w1 > 0f) aW[d0 + 1] += w1;
+
+                        if (a == 0) continue;
+
+                        float pb, pg, pr, pa;
                         if (a == 255)
                         {
-                            accB[dx] += b;
-                            accG[dx] += g;
-                            accR[dx] += r;
-                            accA[dx] += 255;
+                            pr = currRow[off];
+                            pg = currRow[off + 1];
+                            pb = currRow[off + 2];
+                            pa = 255f;
                         }
-                        else if (a > 0)
+                        else
                         {
-                            accB[dx] += (ulong)((b * a + 127) / 255);
-                            accG[dx] += (ulong)((g * a + 127) / 255);
-                            accR[dx] += (ulong)((r * a + 127) / 255);
-                            accA[dx] += a;
+                            float af = a / 255f;
+                            pr = currRow[off] * af;
+                            pg = currRow[off + 1] * af;
+                            pb = currRow[off + 2] * af;
+                            pa = a;
                         }
-                        accCount[dx]++;
+
+                        aB[d0] += pb * w0;
+                        aG[d0] += pg * w0;
+                        aR[d0] += pr * w0;
+                        aA[d0] += pa * w0;
+                        if (w1 > 0f)
+                        {
+                            int d1 = d0 + 1;
+                            aB[d1] += pb * w1;
+                            aG[d1] += pg * w1;
+                            aR[d1] += pr * w1;
+                            aA[d1] += pa * w1;
+                        }
                     }
                 }
                 else
@@ -186,19 +271,72 @@ internal static class StreamingPngLoader
                     for (int sx = 0; sx < srcW; sx++)
                     {
                         int off = sx * 3;
-                        int dx = xMap[sx];
-                        accR[dx] += currRow[off];
-                        accG[dx] += currRow[off + 1];
-                        accB[dx] += currRow[off + 2];
-                        accA[dx] += 255;
-                        accCount[dx]++;
+                        float pr = currRow[off];
+                        float pg = currRow[off + 1];
+                        float pb = currRow[off + 2];
+                        int d0 = xIdx0[sx];
+                        float w0 = xW0[sx] * yWeight;
+                        float w1 = xW1[sx] * yWeight;
+
+                        aB[d0] += pb * w0;
+                        aG[d0] += pg * w0;
+                        aR[d0] += pr * w0;
+                        aA[d0] += 255f * w0;
+                        aW[d0] += w0;
+                        if (w1 > 0f)
+                        {
+                            int d1 = d0 + 1;
+                            aB[d1] += pb * w1;
+                            aG[d1] += pg * w1;
+                            aR[d1] += pr * w1;
+                            aA[d1] += 255f * w1;
+                            aW[d1] += w1;
+                        }
                     }
+                }
+            }
+
+            for (int sy = 0; sy < srcH; sy++)
+            {
+                if (!ReadExact(zlib, filterByteBuf))
+                    throw new EndOfStreamException("Truncated PNG scanline filter byte.");
+                if (!ReadExact(zlib, currRow))
+                    throw new EndOfStreamException("Truncated PNG scanline pixel data.");
+
+                UnfilterScanline(filterByteBuf[0], currRow, prevRow, bpp);
+
+                double v0 = sy * scaleY;
+                double v1 = (sy + 1) * scaleY;
+                int dy0 = Math.Min(dstH - 1, (int)v0);
+                int dy1 = Math.Min(dstH - 1, (int)v1);
+
+                while (currentDy < dy0)
+                {
+                    FlushDestRow(currentDy, curB, curG, curR, curA, curW);
+                    (curB, nxtB) = (nxtB, curB);
+                    (curG, nxtG) = (nxtG, curG);
+                    (curR, nxtR) = (nxtR, curR);
+                    (curA, nxtA) = (nxtA, curA);
+                    (curW, nxtW) = (nxtW, curW);
+                    currentDy++;
+                }
+
+                if (dy0 == dy1)
+                {
+                    AccumulateRow((float)(v1 - v0), curB, curG, curR, curA, curW);
+                }
+                else
+                {
+                    AccumulateRow((float)(dy0 + 1 - v0), curB, curG, curR, curA, curW);
+                    AccumulateRow((float)(v1 - (dy0 + 1)), nxtB, nxtG, nxtR, nxtA, nxtW);
                 }
 
                 (prevRow, currRow) = (currRow, prevRow);
             }
 
-            FlushDestRow(currentDy);
+            FlushDestRow(currentDy, curB, curG, curR, curA, curW);
+            if (currentDy + 1 < dstH)
+                FlushDestRow(currentDy + 1, nxtB, nxtG, nxtR, nxtA, nxtW);
 
             result = new PArgbImage(dstW, dstH, dstPixels);
             return true;
@@ -210,7 +348,7 @@ internal static class StreamingPngLoader
         }
     }
 
-    private static (PArgbImage Image, double Scale) LoadViaGdiPlusFallback(string filePath, long maxPixels)
+    private static (PArgbImage Image, double ScaleX, double ScaleY) LoadViaGdiPlusFallback(string filePath, long maxPixels)
     {
         GdiPlusFlat.EnsureInitialized();
         if (GdiPlusFlat.GdipCreateBitmapFromFile(filePath, out IntPtr rawBmp) != 0 || rawBmp == IntPtr.Zero)
@@ -240,7 +378,7 @@ internal static class StreamingPngLoader
                     GdiPlusFlat.GdipDeleteGraphics(gp);
                 }
             }
-            return (img, (double)dstW / Math.Max(1u, w));
+            return (img, (double)dstW / Math.Max(1u, w), (double)dstH / Math.Max(1u, h));
         }
         finally
         {

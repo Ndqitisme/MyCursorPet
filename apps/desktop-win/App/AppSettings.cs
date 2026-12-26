@@ -12,11 +12,15 @@ public sealed class AppSettings
     public double Volume { get; set; } = 0.8;             // 0.0 .. 1.0
     public string Language { get; set; } = "vi";          // "vi" | "en"
     public string Pointer { get; set; } = "default";      // CursorManager.Pointers
+    public string CustomPointerPath { get; set; } = "";   // User-imported .cur/.ico/.png
+    public bool LaserTrail { get; set; } = true;          // Crimson laser trail overlay when Pointer == "laser"
+    public bool ToyReaction { get; set; } = true;         // Hunter alertness / pounce boost for toy pointers
     public double Opacity { get; set; } = 1.0;            // 0.3 .. 1.0
     public bool HideFromCapture { get; set; }
     public bool HideOnFullscreen { get; set; } = true;
     public bool FadeWhileTyping { get; set; } = true;
     public bool ReactToSystem { get; set; } = true;       // hourglass -> loading, volume keys -> voice
+    public bool AllowSleep { get; set; } = true;          // Nap when away
 
     public bool ReducedMotion { get; set; } = Native.DesktopSense.SystemReducedMotion();
 
@@ -73,6 +77,7 @@ public sealed class AppSettings
         Opacity = Math.Clamp(Opacity, 0.3, 1.0);
         if (Array.IndexOf(Native.CursorManager.Pointers, Pointer) < 0)
             Pointer = "default";
+        CustomPointerPath ??= "";
         Language = string.Equals(Language, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "vi";
     }
 }

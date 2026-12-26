@@ -18,9 +18,12 @@
   2. Phím tắt khẩn cấp toàn cục **`Ctrl+Alt+Shift+P`** (`RegisterHotKey`).
   3. Tệp khóa `%LOCALAPPDATA%\MyCursorPet\replace-active.lock` + tiến trình giám sát nhẹ `--watchdog <pid>` tự gọi `SystemParametersInfo(SPI_SETCURSORS)` ngay lập tức nếu tiến trình chính bị `taskkill /F`.
 - **Động tác phụ (`Core/ActDirector.cs`):** vuốt ve, rửa mặt, nhồi chân, gãi tai, ngó con bọ, nhảy vồ, giật mình. Chỉ diễn khi skin có `acts` và đang ở Companion Mode; luật và số liệu ở mục `acts` của `state-machine.spec.json`.
+- **Đồ chơi ném được (`Core/ThrowToy.cs`, `Rendering/ToyWindow.cs`):** bấm "Ném đồ chơi" trong menu khay để ném món đồ chơi của skin từ vị trí con trỏ; thú cưng đuổi theo, đập ba lần rồi quay về. Kéo chuột trái để cầm và ném, lướt nhanh qua để đẩy, bấm chuột phải hoặc "Cất đồ chơi" để cất.
+  - Cửa sổ layered riêng, không có `WS_EX_TRANSPARENT` nên nhận được chuột, không bao giờ nhận tiêu điểm. Vùng bấm rộng ít nhất 32px, phần còn lại cho chuột đi xuyên.
+  - Trong lúc đuổi theo, thú cưng dùng một con trỏ thế chỗ, nên máy trạng thái, động tác phụ và chuyển động bám theo giữ nguyên. Luật và số liệu ở mục `toy` của `state-machine.spec.json`.
 - **Đọc trạng thái máy, không cần Admin (`Native/DesktopSense.cs`):** ứng dụng toàn màn hình, menu đang mở, con trỏ bận, phím âm lượng, đang gõ phím (chỉ đọc thời điểm nhập gần nhất, không đọc nội dung phím), Giảm chuyển động.
 - **Ẩn khỏi ảnh chụp và video quay màn hình:** `SetWindowDisplayAffinity` bị Windows 10 từ chối trên cửa sổ layered, nên cờ layered được tắt trong lúc đặt giá trị.
-- **RAM:** bảng khung hình được giải mã theo cỡ thú cưng đang hiển thị, WorkingSet đo được 33–40 MB tùy skin ở cỡ 64px.
+- **RAM:** bảng khung hình được giải mã theo cỡ thú cưng đang hiển thị, WorkingSet đo được 34–38 MB tùy skin ở cỡ 64px, kể cả khi đồ chơi đang ở ngoài. .NET không biên dịch lại các hàm chạy nhiều (`CallCountingDelayMs` trong `.csproj`), bớt được khoảng 3 MB.
 
 ## Lệnh biên dịch & kiểm chứng
 
@@ -31,7 +34,7 @@ dotnet build apps/desktop-win/MyCursorPet.csproj -c Release
 # Chạy ứng dụng khay hệ thống (mặc định Companion Mode, Tiếng Việt)
 apps/desktop-win/bin/Release/net10.0-windows/MyCursorPet.exe
 
-# Xác thực 39/39 Golden Test Vectors (372 assertions, không mở GUI)
+# Xác thực 39/39 Golden Test Vectors (372 assertions), 13 kịch bản động tác phụ, 9 kịch bản đồ chơi (không mở GUI)
 apps/desktop-win/bin/Release/net10.0-windows/MyCursorPet.exe --logictest packages/core-spec/state-machine.tests.json
 
 # Smoke test 3 giây cửa sổ layered thật & đo RAM WorkingSet64 (< 40 MB)
@@ -47,7 +50,23 @@ apps/desktop-win/bin/Release/net10.0-windows/MyCursorPet.exe --restore-cursor
 apps/desktop-win/bin/Release/net10.0-windows/MyCursorPet.exe --help
 ```
 
-Thêm `--skin <id> --act <pet|wash|knead|ear_scratch|peek_bug|pounce|startle> --dump-frame <tệp.png> --dump-after-ms 300` vào `--smoke-test` để xuất một khung hình của động tác phụ.
+Thêm `--skin <id> --act <pet|wash|knead|ear_scratch|peek_bug|pounce|startle> --dump-frame <tệp.png> --dump-after-ms 300` vào `--smoke-test` để xuất một khung hình của động tác phụ. Thêm `--toy` để ném đồ chơi; khi đó `--dump-frame` xuất thêm hình đồ chơi vào `<tệp>.toy.png`.
+
+Thêm `--pointer-script <kịch bản.txt> <nhật ký.csv>` để chạy cửa sổ thật bằng con trỏ theo kịch bản và ghi mỗi khung hình một dòng (thời gian, trạng thái, động tác phụ, vị trí thú cưng, độ mờ, đồ chơi). Chuột thật không bị đọc hay di chuyển. Đặt màn hình của kịch bản ở bên phải màn hình thật thì cả hai cửa sổ nằm ngoài vùng nhìn thấy. Danh sách lệnh ở đầu tệp `App/PointerScript.cs`; ví dụ vuốt ve, chạy sang màn hình 150% rồi ném đồ chơi:
+
+```text
+seed 7
+screen 10000 0 11920 1040 1
+screen 11920 0 14480 1400 1.5
+wait 1200
+pet 700 0 0
+pet 350 14 -4
+pet 350 -14 4
+move 260 12500 800
+wait 2500
+toy_menu
+wait 9000
+```
 
 ## Cấu hình & Thư mục dữ liệu người dùng
 
