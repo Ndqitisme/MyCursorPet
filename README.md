@@ -1,154 +1,67 @@
-# MyCursorPet
+# MyCursorPet 3D
 
-Một chú thú cưng nhỏ chạy theo con trỏ chuột của bạn. Nó đi, chạy, ngồi, ngủ, vuốt ve, nhảy vồ, đuổi theo đồ chơi, và nhìn bạn khi bạn dừng tay.
+Thú cưng 3D chạy theo con trỏ chuột trực tiếp trên màn hình Windows — một file `.exe` duy nhất (~1 MB), không cần cài .NET SDK, không cần chép thư mục skin hay DLL rời.
 
-Dùng được trên **Windows** (ứng dụng gốc, một file `.exe`), **macOS**, **trình duyệt Chrome / Edge** (tiện ích), và **mọi website** (thư viện JavaScript). Có sẵn 14 skin, và bạn có thể làm skin của riêng mình mà không cần sửa mã.
+Hợp nhất tinh hoa của hai lõi:
+- **Lõi dựng 3D & chuyển động chuẩn PawCursor:** hệ tọa độ camera 3D (`Axes.Camera`), đuổi theo mặt đất liên tục có sub-stepping `≤ 6ms` (`Pursuit`), động học ngược 4 chân chống trượt (`Footwork`), pha trộn dáng đi liên tục `Walk → Trot → Gallop` (`Movement`), hơn 22 hành vi tự nhiên (rửa mặt, nhào bột, nhảy vồ, gãi tai, bắt bướm, lăn, xoay 360°, ngủ/thức...), bộ dựng 3D ellipsoid thẳng vào DIBSection không qua GDI+, 8 con trỏ đồ chơi (gồm Chấm tròn nhỏ) + vệt tia laser.
+- **Lõi hệ thống & tương tác chuẩn cat-cursor:** luồng render STA riêng đồng bộ VSync phần cứng (`timeBeginPeriod(1)` + `DwmFlush`), bắt trọn mọi cú click trái/phải/giữa & cuộn chuột qua Raw Input `WM_INPUT` (hỗ trợ đảo nút tay trái), nhận diện **cả xoay tròn lẫn lắc chuột để chóng mặt ngã**, tiến trình giám sát `--guard <pid>` đảm bảo luôn khôi phục con trỏ gốc kể cả khi tắt đột ngột, bộ trộn âm thanh đa kênh `winmm waveOut` + giọng từng loài + đọc âm lượng COM hệ thống, **quả bóng len vật lý ném được** (thú cưng 3D đuổi vỗ nảy bóng), **khung xương 3D trực tiếp**, **5 cỡ (Cực nhỏ → Cực lớn)**, **5 mức độ rõ (40%–100%)**, kéo xoay 360° trên sân khấu Studio, icon khay hệ thống theo đúng nhân vật đang chọn, tự mờ khi gõ phím, tự ẩn khi ứng dụng toàn màn hình, tự thu nhỏ khi mở menu, bật/tắt tự ngủ & phản ứng hệ thống, khởi động cùng Windows.
+- **Tính năng riêng của MyCursorPet:** **hệ thống con trỏ vật phẩm theo từng nhân vật (14 vật phẩm)** gồm chế độ **Tự động theo thú cưng** (chuyển nhân vật tự đổi con trỏ sang Kiếm chiến binh của Rakko, Quyển sách cũ của Furuhonya, Quả đào hồng của Momonga, Gậy Sasumata của Chiikawa/Hachiware, Trượng phép Usagi, Cốc bọt Kurimanju, Tô mì Ramen Shisa, Củ cà rốt Snowball/Cốm, Xương gặm Đậu, Hũ mật Khoai, Lá phong Quế, Kẹo gậy Noel, Cá khô Mèo...) và chọn trực tiếp từng món; **chế độ Ẩn thú cưng nhưng giữ nguyên con trỏ đang chọn** (1 chạm ở thanh tiêu đề Studio, tab Con trỏ và khay hệ thống); giao diện Tiếng Việt mặc định + 5 ngôn ngữ khác.
 
-## Tính năng
+## 24 nhân vật 3D thời gian thực (3 nhóm × 8)
 
-- **17 trạng thái, 8 hướng:** đứng yên, đi, chạy, ngồi, nằm, ngủ, thức dậy, vươn vai, vẫy chân, kéo đồ chơi, lăn, kêu, quay người, ngã quay, v.v.
-- **7 động tác phụ** khi rảnh: vuốt ve, rửa mặt, nhồi chân, gãi tai, ngó con bọ, nhảy vồ, giật mình.
-- **Đồ chơi ném được** (Windows): ném đồ chơi, thú cưng đuổi theo rồi quay về.
-- **Hai chế độ con trỏ:**
-  - *Companion* (mặc định): giữ nguyên mũi tên hệ thống, thú cưng chạy cạnh bên.
-  - *Replace*: thay hẳn con trỏ bằng thú cưng.
-- **Nhẹ và không cản trở:** chuột đi xuyên qua thú cưng, không cần quyền Admin, bản Windows dùng khoảng 35–40 MB RAM. Thú cưng tự mờ khi bạn gõ phím, tự ẩn khi có ứng dụng toàn màn hình, và không hiện trong ảnh chụp hay video quay màn hình.
-- **Tiếng Việt và tiếng Anh**, giao diện Sáng / Tối.
+| Nhóm | 8 nhân vật 3D |
+|---|---|
+| **Mèo 3D (8)** | Mèo Đen, Mèo Cam, Mèo Trắng · Tim, Mèo Tam Thể, Mèo Vằn Bạc, Mèo Mướp, Mèo Xiêm, **Mèo Noel (Santa Paws)** |
+| **Chiikawa (8)** | **Chiikawa**, **Hachiware**, **Usagi**, **Momonga**, **Rakko**, **Kurimanju**, **Shisa**, **Furuhonya** |
+| **Thú cưng (8)** | **Snowball** (Thỏ), **Mochi Cat**, **Mực** (Tất Trắng), **Cốm** (Thỏ Nâu), **Đậu** (Cún Đốm), **Khoai** (Gấu Tím), **Quế** (Cáo Đỏ), **Tuxedo Nơ Đỏ** |
 
-## Dùng nhanh
+## Biên dịch & kiểm định
 
-### Windows
-
-Yêu cầu: Windows 10/11 (64-bit). Bản đóng gói một file không cần cài .NET.
-
-Muốn tự đóng gói, cài [.NET 10 SDK](https://dotnet.microsoft.com/download) rồi chạy:
+Chỉ cần Windows 10/11 (64-bit) với trình biên dịch `.NET Framework 4.x` (`csc.exe`) có sẵn trong Windows:
 
 ```powershell
-dotnet publish apps/desktop-win/MyCursorPet.csproj -p:PublishProfile=win-x64
+# Biên dịch ra dist\MyCursorPet.exe (~1 MB) và chạy bộ kiểm định tự động
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -Test
 ```
 
-Kết quả là `dist/MyCursorPet.exe`. Bấm đúp để chạy, thú cưng nằm ở khay hệ thống (góc dưới bên phải). Chuột phải vào biểu tượng để đổi skin, cỡ, độ mờ, con trỏ đồ chơi, ném đồ chơi, khởi động cùng Windows.
+Chạy `dist\MyCursorPet.exe` trực tiếp ở bất kỳ thư mục nào (mọi âm thanh, mô hình 3D và giao diện đều đã nhúng sẵn trong 1 file `.exe`).
 
-Thêm skin riêng: chép thư mục skin hoặc tệp `.petpack` vào `%APPDATA%\MyCursorPet\skins\`, hoặc mở từ menu khay.
+## Phím tắt & thao tác nhanh
 
-Nếu con trỏ bị kẹt sau khi tắt đột ngột, chạy `MyCursorPet.exe --restore-cursor`.
+- `Alt + P` (hoặc bấm chuột trái icon khay hệ thống): mở/ẩn bảng điều khiển Studio 3D.
+- `Ctrl + Alt + Shift + C`: tạm dừng / tiếp tục nhanh toàn bộ (trả con trỏ hệ thống ngay lập tức).
+- **Phím tắt trong Studio:** `← / →` đổi nhanh nhân vật 3D, `1–4` chuyển tab, `Space` vỗ tay, `B` bật/tắt khung xương 3D, `Esc` ẩn bảng, **nhấp đúp sân khấu 3D** để đặt lại góc nhìn.
+- **Ẩn thú cưng, chỉ giữ con trỏ:** bấm nút `Chỉ giữ con trỏ` trên thanh tiêu đề Studio, công tắc trong tab `Con trỏ`, hoặc chuột phải icon khay hệ thống (giữ nguyên con trỏ vật phẩm/đồ chơi đang chọn).
+- **Bóng len vật lý:** bấm `Ném bóng len` trong Studio hoặc menu khay hệ thống → kéo thả để ném, thú cưng 3D sẽ đuổi vờn theo; chuột phải lên bóng để cất.
+- **Khung xương 3D:** bấm nút `Xương 3D` ngay dưới sân khấu trực tiếp trong Studio.
 
-### Chrome / Edge
-
-1. Cần Node.js 20+ và pnpm. Chạy `pnpm install` rồi `pnpm run build:sdk`.
-2. Mở `chrome://extensions` (hoặc `edge://extensions`), bật **Developer mode**.
-3. Chọn **Load unpacked** và trỏ tới thư mục `apps/extension`.
-4. Bấm biểu tượng MyCursorPet trên thanh công cụ để đổi skin, đổi cỡ, bật/tắt theo từng trang hoặc nhập `.petpack`.
-
-### Nhúng vào website
-
-```html
-<script
-  src="/sdk/mycursorpet.iife.js"
-  data-skin="muc"
-  data-skin-base="/skins"
-  data-mode="companion"
-  data-size="64"
-  data-lang="vi"
-></script>
-```
-
-Cũng dùng được dưới dạng thẻ `<cursor-pet>`, gói npm `@mycursorpet/web`, hoặc component React / Vue. Thư viện dưới 30 KB (gzip), không chặn chuột và tự dừng khi tab bị ẩn. Xem [packages/web-sdk/README.md](packages/web-sdk/README.md).
-
-### macOS
-
-Yêu cầu: macOS 13+ và Swift 5.9+.
-
-```bash
-cd apps/desktop-mac
-swift run MyCursorPet        # chạy ở thanh menu
-./build.sh                   # đóng gói MyCursorPet.app
-```
-
-> Bản macOS được kiểm bằng CI (`macos-15`) nhưng chưa được thử kỹ trên nhiều máy Mac thật. Nếu gặp lỗi, mời mở issue.
-
-### Studio (thử và làm skin trên web)
-
-```bash
-pnpm install
-pnpm dev        # mở http://localhost:5173
-```
-
-Studio có 3 tab: **Sân chơi** (thử thú cưng, đổi skin, tạo skin từ một ảnh hoặc emoji), **Bảng khung hình** (xem toàn bộ hoạt cảnh) và **Cơ chế** (xem từng khung, hiện khung xương).
-
-## Phím tắt khẩn cấp
-
-Bật/tắt thú cưng và trả lại con trỏ gốc ngay lập tức:
-
-| Nền tảng | Phím tắt |
-|---|---|
-| Web, Studio, Extension, Windows | `Ctrl + Alt + Shift + P` |
-| macOS | `⌃ ⌥ ⌘ P` |
-
-## Skin có sẵn
-
-| Skin | Ghi chú |
-|---|---|
-| `muc`, `com`, `dau`, `khoai`, `que` | Nhân vật gốc của dự án: mèo mực, thỏ, chó, gấu, cáo |
-| `mochi-cat` | Mèo Mochi |
-| `paw-*` (7 con mèo) | Lấy từ [PawCursor](https://github.com/miniongk/PawCursor) |
-| `snowball` | Fan tribute, chỉ dùng cá nhân (xem phần Bản quyền) |
-
-## Tạo skin riêng
-
-- **Nhanh nhất:** trong Studio chọn *Bộ skin → Tạo skin từ ảnh hoặc emoji*, rồi bấm **Tải .petpack**. Tệp này dùng được trên Windows, macOS và tiện ích.
-- **Nhân vật dựng bằng thông số** (màu, tai, đuôi, hoa văn): thêm một mục vào `CHARACTERS` trong `tools/pet-forge/build_muc.py`, rồi chạy `python tools/pet-forge/build_muc.py <id>`.
-- **Làm đầy đủ từ ảnh nguồn:** dùng `tools/pet-forge` (Python 3.11+, `Pillow`, `numpy`, `opencv-python`) để tách nền, đóng atlas, tạo âm thanh và kiểm tra trên 4 màu nền.
-
-Chuẩn gói skin `.petpack` được mô tả trong [docs/SKIN-SPEC.md](docs/SKIN-SPEC.md).
-
-## Dành cho người phát triển
+## Cấu trúc mã nguồn
 
 ```text
-packages/core-spec    Hợp đồng chung: JSON Schema, máy trạng thái, bộ test mẫu
-packages/web-sdk      @mycursorpet/web (Shadow DOM + canvas, ESM / IIFE, React, Vue)
-apps/studio           Studio 3 tab
-apps/extension        Tiện ích Chrome / Edge (Manifest V3)
-apps/desktop-win      Ứng dụng Windows (.NET 10, Win32 thuần)
-apps/desktop-mac      Ứng dụng macOS (Swift / AppKit)
-skins/                Các gói skin
-tools/pet-forge       Công cụ Python tạo skin
-tools/pawcursor-import  Chuyển mèo PawCursor thành gói skin
-docs/                 Chuẩn skin và hệ thiết kế Studio
+src/
+  Characters.cs   24 cấu hình nhân vật 3D (3 nhóm x 8) & giọng loài
+  Cat.cs          IK 4 chân, 10 kiểu tai, 6 kiểu đuôi, 8 phụ kiện 3D, khung xương 3D
+  Fur.cs          Tô màu bề mặt 3D, hoa văn mèo/thú cưng & khuôn mặt Chiikawa 3D
+  Surface.cs      Bộ rasterizer 3D ellipsoid song song & xuất thẳng DIBSection
+  Posture.cs      Hệ tọa độ camera 3D & trạng thái tư thế
+  Pursuit.cs      Đuổi theo mặt đất 3D sub-stepping <= 6ms
+  Footwork.cs     Khóa chân theo thế giới chống trượt (foot-locking)
+  Movement.cs     Pha trộn dáng đi liên tục Walk -> Trot -> Gallop
+  Gestures.cs     22+ cử chỉ, vẫy chân, rửa mặt, nhào bột, nhảy vồ, gãi tai...
+  Kitten.cs       Máy trạng thái hành vi đầy đủ
+  Accents.cs      Hiệu ứng nhịp tim, sao, bóng chữ, vỗ chân, ngủ
+  CursorToys.cs   14 con trỏ vật phẩm đặc trưng + đồ chơi + ảnh tùy chọn + vệt tia laser thread-safe
+  DesktopSense.cs DwmFlush VSync, COM volume, phát hiện gõ phím/toàn màn hình/menu/startup
+  YarnBall.cs     Quả bóng len vật lý tương tác ném được
+  Effects.cs      Bộ trộn âm thanh đa kênh winmm waveOut (15 WAV nhúng sẵn)
+  Renderer.cs     Cầu nối render 3D theo khung hình + thu nhỏ khi mở menu
+  Locale.cs       6 ngôn ngữ (Tiếng Việt, English, 简体中文, 繁體中文, 日本語, 한국어)
+  StudioWindow.cs Bảng điều khiển 3D frameless, hỗ trợ 100%-200% DPI, Sáng/Tối
+  Desktop.cs      Cửa sổ nền, luồng VSync riêng, tiến trình --guard, khay hệ thống & --test
+sounds/           15 file WAV nhúng thẳng vào .exe khi biên dịch
+build.ps1         Kịch bản biên dịch 1 lệnh bằng csc.exe
 ```
-
-Cả bốn ứng dụng dùng chung một máy trạng thái trong `packages/core-spec`, nên thú cưng hành xử giống nhau trên mọi nền tảng.
-
-Chạy kiểm tra:
-
-```bash
-pnpm run test:spec    # kiểm tra schema và bộ test của máy trạng thái
-pnpm test             # test JS/TS (core-spec, web-sdk)
-pnpm run test:win     # chạy cùng bộ test trên lõi C# (Windows)
-pnpm run smoke:win    # mở cửa sổ phủ thật, đo RAM và FPS (Windows)
-python tools/pet-forge/test_pet_forge.py
-```
-
-Chi tiết từng ứng dụng: [Windows](apps/desktop-win/README.md) · [macOS](apps/desktop-mac/README.md) · [Extension](apps/extension/README.md).
-
-Dùng `pet-forge` với Gemini cần biến môi trường `GEMINI_API_KEY` đặt ở máy bạn. Đừng ghi khóa này vào mã hay commit lên kho.
 
 ## Bản quyền
 
-- **Mã nguồn** và các skin gốc (`muc`, `com`, `dau`, `khoai`, `que`, `mochi-cat`): giấy phép **MIT**.
-- **Skin `paw-*` và con trỏ đồ chơi trên Windows:** từ [PawCursor](https://github.com/miniongk/PawCursor), giấy phép **MIT**, © 2026 miniongk. Khi phân phối lại, giữ nguyên [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) và `LICENSE.txt` trong từng gói.
-- **Skin `snowball`:** nhân vật Snowball thuộc bản quyền Illumination / Universal (*The Secret Life of Pets*). Gói này chỉ dành cho nhu cầu cá nhân, không dùng thương mại. Nếu bạn phát hành lại, hãy đổi skin mặc định sang `muc` hoặc skin gốc khác và bỏ `skins/snowball/`.
-
----
-
-## English
-
-**MyCursorPet** is a small pet that follows your mouse cursor. It walks, runs, sits, sleeps, chases toys and reacts to what you do. It runs as a native **Windows** app (single `.exe`), a native **macOS** app, a **Chrome / Edge** extension, and a **JavaScript library** for any website. 14 skins are included, and you can create your own without writing code.
-
-- **Windows:** `dotnet publish apps/desktop-win/MyCursorPet.csproj -p:PublishProfile=win-x64` produces a self-contained `dist/MyCursorPet.exe` (Windows 10/11 x64, no .NET install needed, no Admin rights). The pet lives in the system tray.
-- **Chrome / Edge:** run `pnpm install && pnpm run build:sdk`, then *Load unpacked* on `apps/extension`.
-- **Website:** `<script src="/sdk/mycursorpet.iife.js" data-skin="muc" data-skin-base="/skins" data-lang="en"></script>`
-- **macOS (13+):** `cd apps/desktop-mac && ./build.sh` (CI-tested on `macos-15`, not yet widely tested on real Macs).
-- **Studio:** `pnpm dev` opens a web playground where you can try skins and create one from an image or emoji.
-- **Emergency toggle** (restores the normal cursor): `Ctrl+Alt+Shift+P` on Web / Extension / Windows, `Ctrl+Opt+Cmd+P` on macOS.
-- **Licenses:** code and original skins are MIT. The `paw-*` cats and toy pointers come from [PawCursor](https://github.com/miniongk/PawCursor) (MIT, © 2026 miniongk, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). `snowball` is a fan tribute for personal use only. Remove it and use `muc` as the default if you redistribute.
+Xem [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Các nhân vật fan tribute (nhóm Chiikawa, Snowball) chỉ dành cho sử dụng cá nhân, không dùng thương mại.
