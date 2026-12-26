@@ -2,7 +2,7 @@
 
 ## PawCursor
 
-Nguồn: https://github.com/miniongk/PawCursor (bản sao đã đọc: `references/origin_repo/PawCursor`).
+Nguồn: https://github.com/miniongk/PawCursor.
 
 Dùng ở đâu:
 

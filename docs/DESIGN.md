@@ -8,8 +8,8 @@
 
 - **Hướng đã chọn (1 hướng duy nhất):** **Ứng dụng Mac yên tĩnh, sáng sạch** (Quiet, Crisp macOS Utility App) — tập trung toàn bộ sự chú ý vào thú cưng 2.5D và các đạo cụ tương tác, loại bỏ hoàn toàn trang trí thừa.
 - **Sản phẩm thật dùng để đối chiếu:**
-  1. **Cat cursor Studio** ([sample1.mp4](../references/sample1.mp4)) — sân chơi tương tác kèm file Finder, bảng sprite sheet 2 cột phóng 4×4 và sân khấu xoay `Mechanism` + `Show bones`.
-  2. **小羊小虎 Desktop Pet Demo** ([sample2.mp4](../references/sample2.mp4)) — chế độ Companion giữ con trỏ gốc, thanh dock 12 hành động gọn ở đáy và cụm chuyển skin bằng ảnh đại diện ở góc trên phải.
+  1. **Cat cursor Studio** — sân chơi tương tác kèm file Finder, bảng sprite sheet 2 cột phóng 4×4 và sân khấu xoay `Mechanism` + `Show bones`.
+  2. **小羊小虎 Desktop Pet Demo** — chế độ Companion giữ con trỏ gốc, thanh dock 12 hành động gọn ở đáy và cụm chuyển skin bằng ảnh đại diện ở góc trên phải.
   3. **macOS Sequoia Finder & System Settings** — phân tầng nền xám mát nhẹ, menu ngữ cảnh kính mờ bo góc chuẩn, cửa sổ ghi chú 3 nút đèn giao thông, tương tác bàn phím mạch lạc.
 - **5 điểm cụ thể học từ mẫu thật:**
   1. **Sân khấu chiếm > 78% diện tích màn hình:** Nền canvas phẳng sạch `#F2F2F4` (không thẻ bóng lồng nhau, không đường kẻ dọc thừa), mọi điều khiển thu gọn thành thanh đầu trang cao `56px` và thanh dock đáy gọn không che tầm di chuột.
