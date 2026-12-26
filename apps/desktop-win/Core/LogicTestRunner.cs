@@ -110,10 +110,11 @@ public static class LogicTestRunner
         if (ehx != 8 || ehy != 8)
             failures.Add($"DetectHotspot empty fallback expected (8,8), got ({ehx},{ehy}).");
 
-        // 4. Settings JSON round-trip + legacy fallback defaults
+        // 4. Settings JSON round-trip + cursor_only mode + legacy fallback defaults
         var sample = new AppSettings
         {
-            Pointer = "custom",
+            CursorMode = "cursor_only",
+            Pointer = "fish",
             CustomPointerPath = @"C:\temp\my.cur",
             LaserTrail = false,
             ToyReaction = false,
@@ -121,13 +122,81 @@ public static class LogicTestRunner
             ReducedMotion = false
         };
         var parsed = SkinJsonParser.ParseSettings(SkinJsonParser.WriteSettings(sample));
-        if (parsed.Pointer != "custom" || parsed.CustomPointerPath != @"C:\temp\my.cur" ||
+        if (parsed.CursorMode != "cursor_only" || !parsed.IsCursorOnlyMode ||
+            parsed.Pointer != "fish" || parsed.CustomPointerPath != @"C:\temp\my.cur" ||
             parsed.LaserTrail || parsed.ToyReaction || parsed.AllowSleep)
-            failures.Add("AppSettings round-trip lost Phase-2 fields.");
+            failures.Add("AppSettings round-trip lost cursor_only or Phase-2 fields.");
+
+        var badMode = new AppSettings { CursorMode = "unknown_mode" };
+        badMode.Normalize();
+        if (badMode.CursorMode != "companion" || badMode.IsCursorOnlyMode)
+            failures.Add($"Normalize() failed to reset invalid CursorMode to companion (got '{badMode.CursorMode}').");
 
         var legacy = SkinJsonParser.ParseSettings("""{"skinId":"snowball","opacity":1.0,"reducedMotion":false}""");
         if (!legacy.LaserTrail || !legacy.ToyReaction || !legacy.AllowSleep || legacy.CustomPointerPath != "")
             failures.Add("Legacy settings JSON failed to apply Phase-2 defaults.");
+
+        // 4B. Embedded toy pointers (fish/laser/yarn/feather/mouse at 32/48/64px + real Win32 HCURSOR creation)
+        foreach (string ptrId in new[] { "fish", "laser", "yarn", "feather", "mouse" })
+        {
+            foreach (int ptrSize in new[] { 32, 48, 64 })
+            {
+                var (ptrImg, phx, phy) = CursorManager.TryLoadToyPointerImage(ptrId, ptrSize);
+                using (ptrImg)
+                {
+                    if (ptrImg is null || ptrImg.Width != ptrSize || ptrImg.Height != ptrSize || phx <= 0 || phy <= 0)
+                        failures.Add($"Embedded toy pointer '{ptrId}' ({ptrSize}px) failed to load cleanly.");
+                }
+            }
+            if (!CursorManager.CanCreateToyCursorHandle(ptrId))
+                failures.Add($"CanCreateToyCursorHandle('{ptrId}') failed to build Win32 HCURSOR.");
+        }
+
+        // 4C. MCPK paletted image + lossless delta-PCM WAV codec round-trip (including 16-bit wrap-around)
+        {
+            byte[] palPayload =
+            [
+                2, 0, 1, 0, 2, 0,               // w=2, h=1, palCount=2
+                0, 0, 0, 0,                     // entry 0: transparent
+                10, 20, 30, 255,                // entry 1: BGRA(10,20,30,255)
+                0, 1                            // pixel indices
+            ];
+            using var decodedImg = McpkSkinArchive.DecodePalettedImage(palPayload);
+            if (decodedImg.Width != 2 || decodedImg.Height != 1)
+                failures.Add($"DecodePalettedImage dimensions mismatch ({decodedImg.Width}x{decodedImg.Height}).");
+
+            // Test extreme signed 16-bit delta wrap-around: [-32768, +32767, -32768, 0]
+            short[] samples = [-32768, 32767, -32768, 0];
+            byte[] hdr = [0x52, 0x49, 0x46, 0x46]; // mock 4-byte header
+            byte[] hi = new byte[samples.Length];
+            byte[] lo = new byte[samples.Length];
+            short prev = 0;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                short d = unchecked((short)(samples[i] - prev));
+                prev = samples[i];
+                lo[i] = (byte)(d & 0xFF);
+                hi[i] = (byte)((d >> 8) & 0xFF);
+            }
+            byte[] wavPayload = new byte[12 + hdr.Length + samples.Length * 2];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(wavPayload.AsSpan(0, 4), hdr.Length);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(wavPayload.AsSpan(4, 4), samples.Length);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(wavPayload.AsSpan(8, 4), 0);
+            hdr.CopyTo(wavPayload, 12);
+            hi.CopyTo(wavPayload, 12 + hdr.Length);
+            lo.CopyTo(wavPayload, 12 + hdr.Length + samples.Length);
+
+            byte[] restored = McpkSkinArchive.DecodeDeltaPcmWav(wavPayload);
+            for (int i = 0; i < samples.Length; i++)
+            {
+                short got = System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(restored.AsSpan(hdr.Length + i * 2, 2));
+                if (got != samples[i])
+                {
+                    failures.Add($"DecodeDeltaPcmWav sample[{i}] expected {samples[i]}, got {got}.");
+                    break;
+                }
+            }
+        }
 
         // 5. Click alignment (HotspotAnchor feetDip + paw click-lunge envelope), 3D roll scrub, and front-pass direction turn
         if (Math.Abs(OverlayWindow.ComputeFeetDip(64.0, 0.875) - 24.0) > 1e-6)
@@ -773,6 +842,9 @@ public static class LogicTestRunner
         };
     }
 
+    private static string QuoteJsonString(string value) =>
+        "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+
     private static bool AssertField(StateSnapshot snap, string field, JsonElement expected, out string actualStr, out string expectedStr)
     {
         expectedStr = expected.GetRawText();
@@ -780,15 +852,15 @@ public static class LogicTestRunner
         switch (field)
         {
             case "state":
-                actualStr = JsonSerializer.Serialize(snap.State);
+                actualStr = QuoteJsonString(snap.State);
                 return expected.ValueKind == JsonValueKind.String && snap.State == expected.GetString();
 
             case "direction":
-                actualStr = JsonSerializer.Serialize(snap.Direction);
+                actualStr = QuoteJsonString(snap.Direction);
                 return expected.ValueKind == JsonValueKind.String && snap.Direction == expected.GetString();
 
             case "canonicalView":
-                actualStr = JsonSerializer.Serialize(snap.CanonicalView);
+                actualStr = QuoteJsonString(snap.CanonicalView);
                 return expected.ValueKind == JsonValueKind.String && snap.CanonicalView == expected.GetString();
 
             case "flipX":
@@ -796,15 +868,15 @@ public static class LogicTestRunner
                 return expected.ValueKind is JsonValueKind.True or JsonValueKind.False && snap.FlipX == expected.GetBoolean();
 
             case "expression":
-                actualStr = JsonSerializer.Serialize(snap.Expression);
+                actualStr = QuoteJsonString(snap.Expression);
                 return expected.ValueKind == JsonValueKind.String && snap.Expression == expected.GetString();
 
             case "effect":
-                actualStr = JsonSerializer.Serialize(snap.Effect);
+                actualStr = QuoteJsonString(snap.Effect);
                 return expected.ValueKind == JsonValueKind.String && snap.Effect == expected.GetString();
 
             case "sound":
-                actualStr = snap.Sound is null ? "null" : JsonSerializer.Serialize(snap.Sound);
+                actualStr = snap.Sound is null ? "null" : QuoteJsonString(snap.Sound);
                 if (expected.ValueKind == JsonValueKind.Null) return snap.Sound is null;
                 return expected.ValueKind == JsonValueKind.String && snap.Sound == expected.GetString();
 

@@ -279,6 +279,7 @@ public sealed class LoadedSkin : IDisposable
     public PArgbImage? PropBitmap { get; init; }
     public Dictionary<string, PArgbImage> Phase0Bitmaps { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> ResolvedSoundPaths { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, byte[]> ResolvedSoundBytes { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
     public void Dispose()
     {
@@ -289,5 +290,6 @@ public sealed class LoadedSkin : IDisposable
         RigImages.Clear();
         foreach (var bmp in Phase0Bitmaps.Values) bmp.Dispose();
         Phase0Bitmaps.Clear();
+        ResolvedSoundBytes.Clear();
     }
 }

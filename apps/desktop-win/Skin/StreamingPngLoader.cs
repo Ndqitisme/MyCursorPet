@@ -19,6 +19,20 @@ internal static class StreamingPngLoader
         return (img, sx);
     }
 
+    public static (PArgbImage Image, double Scale) LoadPremultiplied(Stream stream, long maxPixels)
+    {
+        var (img, sx, _) = LoadPremultipliedXY(stream, maxPixels);
+        return (img, sx);
+    }
+
+    public static (PArgbImage Image, double ScaleX, double ScaleY) LoadPremultipliedXY(Stream stream, long maxPixels)
+    {
+        if (TryLoadStreamingDownscaled(stream, maxPixels, out var streamedImg, out double scaleX, out double scaleY) && streamedImg is not null)
+            return (streamedImg, scaleX, scaleY);
+
+        throw new InvalidDataException("Unsupported or damaged PNG stream.");
+    }
+
     public static (PArgbImage Image, double ScaleX, double ScaleY) LoadPremultipliedXY(string filePath, long maxPixels)
     {
         using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
@@ -32,7 +46,7 @@ internal static class StreamingPngLoader
         return LoadViaGdiPlusFallback(filePath, maxPixels);
     }
 
-    private static bool TryLoadStreamingDownscaled(FileStream fs, long maxPixels, out PArgbImage? result, out double actualScaleX, out double actualScaleY)
+    private static bool TryLoadStreamingDownscaled(Stream fs, long maxPixels, out PArgbImage? result, out double actualScaleX, out double actualScaleY)
     {
         result = null;
         actualScaleX = 1.0;

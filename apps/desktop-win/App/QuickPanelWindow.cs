@@ -329,10 +329,12 @@ internal sealed unsafe class QuickPanelWindow : IDisposable
         DrawText(gp, $"MyCursorPet · {st.ActiveSkinName}", 52f, 10f, 286f, 22f, 14f, bold: true, cText, center: false);
         string statusText = !s.Enabled
             ? Localization.Get(lang, "panel_paused")
-            : s.ReducedMotion
-                ? Localization.Get(lang, "header_reduced_motion")
-                : Localization.Get(lang, "panel_active");
-        uint statusColor = !s.Enabled ? cMuted : s.ReducedMotion ? cAccent : cGreen;
+            : s.IsCursorOnlyMode
+                ? Localization.Format(lang, "panel_cursor_only_status", Localization.Get(lang, "pointer_" + s.Pointer))
+                : s.ReducedMotion
+                    ? Localization.Get(lang, "header_reduced_motion")
+                    : Localization.Get(lang, "panel_active");
+        uint statusColor = !s.Enabled ? cMuted : (s.IsCursorOnlyMode || s.ReducedMotion) ? cAccent : cGreen;
         DrawText(gp, statusText, 52f, 31f, 286f, 16f, 11f, bold: false, statusColor, center: false);
 
         // Pause/Resume pill button in header
@@ -464,14 +466,17 @@ internal sealed unsafe class QuickPanelWindow : IDisposable
         var s = st.Settings;
         string lang = s.Language;
 
-        // Cursor Mode
+        // Cursor Mode (3 clean equal-width buttons: Companion | Replace | Hide Pet + Fish)
         DrawText(gp, Localization.Get(lang, "menu_mode"), 16f, y, 220f, 18f, 11.5f, bold: true, cMuted, center: false);
         y += 21f;
         float halfW = (LogicalW - 38f) / 2f;
-        DrawButton(gp, 16f, y, halfW, 30f, Localization.Get(lang, "menu_mode_companion"),
+        float thirdW = (LogicalW - 32f - 12f) / 3f;
+        DrawButton(gp, 16f, y, thirdW, 30f, Localization.Get(lang, "panel_mode_companion"),
             TrayMenuCommands.CmdModeCompanion, s.CursorMode == "companion", cCard, cCardHover, cBorder, cAccent, cAccentSoft, cText, cAccentText, 11.5f);
-        DrawButton(gp, 22f + halfW, y, halfW, 30f, Localization.Get(lang, "menu_mode_replace"),
+        DrawButton(gp, 16f + thirdW + 6f, y, thirdW, 30f, Localization.Get(lang, "panel_mode_replace"),
             TrayMenuCommands.CmdModeReplace, s.CursorMode == "replace", cCard, cCardHover, cBorder, cAccent, cAccentSoft, cText, cAccentText, 11.5f);
+        DrawButton(gp, 16f + (thirdW + 6f) * 2f, y, thirdW, 30f, Localization.Get(lang, "panel_mode_cursor_only"),
+            TrayMenuCommands.CmdModeCursorOnly, s.IsCursorOnlyMode, cCard, cCardHover, cBorder, cAccent, cAccentSoft, cText, cAccentText, 11.5f);
         y += 38f;
 
         // Pointer pictures
@@ -486,7 +491,7 @@ internal sealed unsafe class QuickPanelWindow : IDisposable
             DrawButton(gp, 16f + col * (pW + 6f), y + row * 34f, pW, 28f,
                 Localization.Get(lang, "pointer_" + pid),
                 TrayMenuCommands.CmdPointerBase + (uint)i,
-                s.CursorMode == "companion" && string.Equals(s.Pointer, pid, StringComparison.OrdinalIgnoreCase),
+                s.CursorMode != "replace" && string.Equals(s.Pointer, pid, StringComparison.OrdinalIgnoreCase),
                 cCard, cCardHover, cBorder, cAccent, cAccentSoft, cText, cAccentText, 11f);
         }
         // 8th slot: Browse custom pointer file
@@ -502,12 +507,14 @@ internal sealed unsafe class QuickPanelWindow : IDisposable
         y += 36f;
 
         // Quick Actions (Toy + Voice + Acts)
+        bool canThrowToy = (s.Enabled && !s.IsCursorOnlyMode && st.HasToy) || st.ToyIsOut;
+        bool canPlayActs = s.Enabled && s.CursorMode == "companion" && !s.ReducedMotion;
         DrawText(gp, Localization.Get(lang, "menu_act"), 16f, y, 220f, 18f, 11.5f, bold: true, cMuted, center: false);
         y += 20f;
         DrawButton(gp, 16f, y, halfW, 28f, Localization.Get(lang, st.ToyIsOut ? "menu_toy_away" : "menu_toy_throw"),
-            TrayMenuCommands.CmdToy, st.ToyIsOut, cCard, cCardHover, cBorder, cAccent, cAccentSoft, cText, cAccentText, 11.5f);
+            TrayMenuCommands.CmdToy, st.ToyIsOut, cCard, cCardHover, cBorder, cAccent, cAccentSoft, cText, cAccentText, 11.5f, enabled: canThrowToy, cMuted: cMuted);
         DrawButton(gp, 22f + halfW, y, halfW, 28f, Localization.Get(lang, "menu_test_voice"),
-            TrayMenuCommands.CmdTestVoice, false, cCard, cCardHover, cBorder, cAccent, cAccentSoft, cText, cAccentText, 11.5f);
+            TrayMenuCommands.CmdTestVoice, false, cCard, cCardHover, cBorder, cAccent, cAccentSoft, cText, cAccentText, 11.5f, enabled: s.Enabled, cMuted: cMuted);
         y += 34f;
 
         int actSlot = 0;
@@ -519,7 +526,7 @@ internal sealed unsafe class QuickPanelWindow : IDisposable
             DrawButton(gp, 16f + col * (pW + 6f), y + row * 32f, pW, 27f,
                 Localization.Get(lang, "act_" + PetActIds.All[i]),
                 TrayMenuCommands.CmdActBase + (uint)i, false,
-                cCard, cCardHover, cBorder, cAccent, cAccentSoft, cText, cAccentText, 10.5f);
+                cCard, cCardHover, cBorder, cAccent, cAccentSoft, cText, cAccentText, 10.5f, enabled: canPlayActs, cMuted: cMuted);
             actSlot++;
         }
         if (actSlot == 0)
@@ -585,8 +592,16 @@ internal sealed unsafe class QuickPanelWindow : IDisposable
     }
 
     private void DrawButton(IntPtr gp, float x, float y, float w, float h, string label, uint cmdId, bool selected,
-        uint cCard, uint cCardHover, uint cBorder, uint cAccent, uint cAccentSoft, uint cText, uint cAccentText, float fontPx)
+        uint cCard, uint cCardHover, uint cBorder, uint cAccent, uint cAccentSoft, uint cText, uint cAccentText, float fontPx,
+        bool enabled = true, uint cMuted = 0)
     {
+        if (!enabled)
+        {
+            uint disabledText = cMuted != 0 ? cMuted : cBorder;
+            DrawRoundedRect(gp, x, y, w, h, 7f, 0, cBorder, 1f);
+            DrawText(gp, label, x + 4f, y, w - 8f, h, fontPx, bold: false, disabledText, center: true);
+            return;
+        }
         int idx = AddZone(x, y, w, h, cmdId);
         bool hover = _hoverZoneIdx == idx;
         uint fill = selected ? cAccent : (hover ? cCardHover : cCard);

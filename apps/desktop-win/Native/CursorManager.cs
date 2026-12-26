@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using MyCursorPet.Skin;
 
@@ -288,7 +287,8 @@ public sealed class CursorManager : IDisposable
             string hostName = Path.GetFileNameWithoutExtension(exePath);
             if (string.Equals(hostName, "dotnet", StringComparison.OrdinalIgnoreCase))
             {
-                string? entryDll = Assembly.GetEntryAssembly()?.Location;
+                string[] cmdArgs = Environment.GetCommandLineArgs();
+                string? entryDll = cmdArgs.Length > 0 ? cmdArgs[0] : null;
                 if (string.IsNullOrWhiteSpace(entryDll) || !File.Exists(entryDll))
                     return;
                 arguments = $"\"{entryDll}\" --watchdog {parentPid} {sessionId}";
@@ -335,18 +335,77 @@ public sealed class CursorManager : IDisposable
 
     private static IntPtr CreateToyCursor(string id)
     {
-        string pointersDir = Path.Combine(AppContext.BaseDirectory, "pointers");
-        if (!Directory.Exists(pointersDir)) return IntPtr.Zero;
         int system = Win32Interop.GetSystemMetrics(Win32Interop.SM_CXCURSOR);
         int size = system <= 32 ? 32 : system <= 48 ? 48 : 64;
-        string[] files = Directory.GetFiles(pointersDir, $"{id}_{size}_*.png");
-        if (files.Length == 0) return IntPtr.Zero;
-        string[] parts = Path.GetFileNameWithoutExtension(files[0]).Split('_');
-        if (parts.Length < 4 || !int.TryParse(parts[2], out int hotX) || !int.TryParse(parts[3], out int hotY))
-            return IntPtr.Zero;
-        var (image, _) = StreamingPngLoader.LoadPremultiplied(files[0], 128L * 128L);
+        var (image, hotX, hotY) = TryLoadToyPointerImage(id, size);
+        if (image is null) return IntPtr.Zero;
         using (image)
             return CreateCursor(size, hotX, hotY, gp => GdiPlusFlat.GdipDrawImageRect(gp, image.NativeBitmap, 0, 0, size, size));
+    }
+
+    /// <summary>Side-effect-free test helper: verifies a real Win32 HCURSOR can be created and destroyed for a toy pointer.</summary>
+    internal static bool CanCreateToyCursorHandle(string id)
+    {
+        IntPtr h = CreateToyCursor(id);
+        if (h == IntPtr.Zero) return false;
+        Win32Interop.DestroyIcon(h);
+        return true;
+    }
+
+    /// <summary>
+    /// Loads a built-in toy pointer PNG (`fish`, `laser`, `yarn`, `feather`, `mouse`) directly from
+    /// embedded assembly resources (zero loose `pointers/` folder required), falling back to disk if overridden.
+    /// </summary>
+    internal static (PArgbImage? Image, int HotX, int HotY) TryLoadToyPointerImage(string id, int size)
+    {
+        // 1. Optional disk override next to executable
+        string pointersDir = Path.Combine(AppContext.BaseDirectory, "pointers");
+        if (Directory.Exists(pointersDir))
+        {
+            string[] files = Directory.GetFiles(pointersDir, $"{id}_{size}_*.png");
+            if (files.Length > 0 && TryParsePointerHotspot(Path.GetFileNameWithoutExtension(files[0]), out int hx, out int hy))
+            {
+                try
+                {
+                    var (img, _) = StreamingPngLoader.LoadPremultiplied(files[0], 128L * 128L);
+                    return (img, hx, hy);
+                }
+                catch { }
+            }
+        }
+
+        // 2. Embedded assembly resource (always available in single-file & dev builds)
+        var asm = typeof(CursorManager).Assembly;
+        string prefix = $"MyCursorPet.Pointers.{id}_{size}_";
+        foreach (string resName in asm.GetManifestResourceNames())
+        {
+            if (!resName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+                !resName.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            string stem = resName["MyCursorPet.Pointers.".Length..^4];
+            if (!TryParsePointerHotspot(stem, out int hx, out int hy))
+                continue;
+
+            using var stream = asm.GetManifestResourceStream(resName);
+            if (stream is null) continue;
+            try
+            {
+                var (img, _) = StreamingPngLoader.LoadPremultiplied(stream, 128L * 128L);
+                return (img, hx, hy);
+            }
+            catch { }
+        }
+
+        return (null, 0, 0);
+    }
+
+    private static bool TryParsePointerHotspot(string fileStem, out int hotX, out int hotY)
+    {
+        hotX = 0;
+        hotY = 0;
+        string[] parts = fileStem.Split('_');
+        return parts.Length >= 4 && int.TryParse(parts[2], out hotX) && int.TryParse(parts[3], out hotY);
     }
 
     /// <summary>

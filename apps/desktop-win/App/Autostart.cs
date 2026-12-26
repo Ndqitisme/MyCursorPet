@@ -1,4 +1,3 @@
-using System.Reflection;
 using Microsoft.Win32;
 
 namespace MyCursorPet.App;
@@ -18,7 +17,8 @@ internal static class Autostart
         string hostName = Path.GetFileNameWithoutExtension(exePath);
         if (string.Equals(hostName, "dotnet", StringComparison.OrdinalIgnoreCase))
         {
-            string? entryDll = Assembly.GetEntryAssembly()?.Location;
+            string[] cmdArgs = Environment.GetCommandLineArgs();
+            string? entryDll = cmdArgs.Length > 0 ? cmdArgs[0] : null;
             if (!string.IsNullOrWhiteSpace(entryDll) && File.Exists(entryDll))
                 return $"\"{exePath}\" \"{entryDll}\"";
         }

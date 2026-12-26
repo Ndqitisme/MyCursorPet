@@ -47,9 +47,16 @@ public sealed class SoundEngine : IDisposable
             _lastPlayedMs.Clear();
             SkinVolumeScale = Math.Clamp(skin.Manifest.VolumeScale, 0.0, 1.0);
 
+            foreach (var (cue, wavBytes) in skin.ResolvedSoundBytes)
+            {
+                if (TryParseWavBytes(wavBytes, out var clip) && clip is not null)
+                    _clips[cue] = clip;
+            }
+            skin.ResolvedSoundBytes.Clear();
+
             foreach (var (cue, path) in skin.ResolvedSoundPaths)
             {
-                if (!path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
+                if (_clips.ContainsKey(cue) || !path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
                     continue;
                 if (TryParseWav(path, out var clip) && clip is not null)
                     _clips[cue] = clip;
@@ -232,7 +239,19 @@ public sealed class SoundEngine : IDisposable
         clip = null;
         try
         {
-            byte[] bytes = File.ReadAllBytes(path);
+            return TryParseWavBytes(File.ReadAllBytes(path), out clip);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool TryParseWavBytes(byte[] bytes, out WavClip? clip)
+    {
+        clip = null;
+        try
+        {
             if (bytes.Length < 44) return false;
             if (bytes[0] != 'R' || bytes[1] != 'I' || bytes[2] != 'F' || bytes[3] != 'F') return false;
             if (bytes[8] != 'W' || bytes[9] != 'A' || bytes[10] != 'V' || bytes[11] != 'E') return false;

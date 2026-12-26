@@ -10,7 +10,7 @@ namespace MyCursorPet.Skin;
 /// from %APPDATA%\MyCursorPet\skins\, exe-adjacent skins\, and project root skins\.
 /// Memory-disciplined: scans lightweight metadata only and loads only one active skin's bitmaps.
 /// </summary>
-public sealed class SkinLoader
+public sealed class SkinLoader : IDisposable
 {
     // Atlases are stream-downscaled with ~1.20x linear detail headroom (1.45) via exact area-weighted
     // box resampling, sharing a combined pixel budget across main + acts so every skin at 64/96/128px
@@ -18,6 +18,9 @@ public sealed class SkinLoader
     private const double AtlasDetail = 1.45;
     private const long MinAtlasPixels = 450_000L;
     private const long MaxTotalAtlasPixels = 1_520_000L;
+
+    private McpkSkinArchive? _bundledArchive;
+    private bool _archiveProbed;
 
     /// <summary>Largest side of the pet in physical pixels; set before LoadSkin.</summary>
     public double TargetPetPx { get; set; } = 64.0;
@@ -61,7 +64,32 @@ public sealed class SkinLoader
         return !prevDash;
     }
 
-    public IReadOnlyList<string> GetSearchDirectories()
+    private McpkSkinArchive? EnsureBundledArchive()
+    {
+        if (_archiveProbed)
+            return _bundledArchive;
+        _archiveProbed = true;
+
+        string? exeDir = Path.GetDirectoryName(Environment.ProcessPath);
+        string[] candidates =
+        [
+            Path.Combine(AppContext.BaseDirectory, "skins.mcpk"),
+            string.IsNullOrEmpty(exeDir) ? "" : Path.Combine(exeDir, "skins.mcpk")
+        ];
+        foreach (string path in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) continue;
+            var opened = McpkSkinArchive.TryOpen(path);
+            if (opened is not null)
+            {
+                _bundledArchive = opened;
+                return _bundledArchive;
+            }
+        }
+        return null;
+    }
+
+    public IReadOnlyList<string> GetSearchDirectories(bool includeDevAncestors = true)
     {
         var dirs = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -81,18 +109,24 @@ public sealed class SkinLoader
         // 1. User AppData skins (imported .petpack and overrides)
         TryAdd(UserSkinsDirectory);
 
-        // 2. Adjacent to executable
+        // 2. Adjacent to executable (and single-file base dir)
         TryAdd(Path.Combine(AppContext.BaseDirectory, "skins"));
+        string? exeDir = Path.GetDirectoryName(Environment.ProcessPath);
+        if (!string.IsNullOrEmpty(exeDir))
+            TryAdd(Path.Combine(exeDir, "skins"));
 
         // 3. Walk up from current directory and executable directory (dev repo layout)
-        string[] roots = [Directory.GetCurrentDirectory(), AppContext.BaseDirectory];
-        foreach (var start in roots)
+        if (includeDevAncestors)
         {
-            var cur = new DirectoryInfo(start);
-            for (int depth = 0; depth < 7 && cur is not null; depth++)
+            string[] roots = [Directory.GetCurrentDirectory(), AppContext.BaseDirectory];
+            foreach (var start in roots)
             {
-                TryAdd(Path.Combine(cur.FullName, "skins"));
-                cur = cur.Parent;
+                var cur = new DirectoryInfo(start);
+                for (int depth = 0; depth < 7 && cur is not null; depth++)
+                {
+                    TryAdd(Path.Combine(cur.FullName, "skins"));
+                    cur = cur.Parent;
+                }
             }
         }
 
@@ -102,8 +136,36 @@ public sealed class SkinLoader
     public List<SkinDescriptor> DiscoverSkins()
     {
         var byId = new Dictionary<string, SkinDescriptor>(StringComparer.OrdinalIgnoreCase);
+        var archive = EnsureBundledArchive();
 
-        foreach (string root in GetSearchDirectories())
+        // Priority 1 & 2: User AppData skins & exe-adjacent skins (always override bundled pack)
+        ScanDirectories(GetSearchDirectories(includeDevAncestors: archive is null), byId);
+
+        // Priority 3: Built-in bundled skins.mcpk (zero manual copy required)
+        if (archive is not null)
+        {
+            foreach (var desc in archive.Descriptors)
+            {
+                if (!byId.ContainsKey(desc.Id))
+                    byId[desc.Id] = desc;
+            }
+        }
+
+        // Order: snowball first, then alphabetical (avoid System.Linq load)
+        var list = new List<SkinDescriptor>(byId.Values);
+        list.Sort((a, b) =>
+        {
+            bool aSnow = string.Equals(a.Id, "snowball", StringComparison.OrdinalIgnoreCase);
+            bool bSnow = string.Equals(b.Id, "snowball", StringComparison.OrdinalIgnoreCase);
+            if (aSnow != bSnow) return aSnow ? -1 : 1;
+            return StringComparer.OrdinalIgnoreCase.Compare(a.Id, b.Id);
+        });
+        return list;
+    }
+
+    private void ScanDirectories(IReadOnlyList<string> dirs, Dictionary<string, SkinDescriptor> byId)
+    {
+        foreach (string root in dirs)
         {
             // Auto-extract any .petpack files placed in a skins/ folder into UserSkinsDirectory
             try
@@ -169,17 +231,6 @@ public sealed class SkinLoader
                 }
             }
         }
-
-        // Order: snowball first, then alphabetical (avoid System.Linq load)
-        var list = new List<SkinDescriptor>(byId.Values);
-        list.Sort((a, b) =>
-        {
-            bool aSnow = string.Equals(a.Id, "snowball", StringComparison.OrdinalIgnoreCase);
-            bool bSnow = string.Equals(b.Id, "snowball", StringComparison.OrdinalIgnoreCase);
-            if (aSnow != bSnow) return aSnow ? -1 : 1;
-            return StringComparer.OrdinalIgnoreCase.Compare(a.Id, b.Id);
-        });
-        return list;
     }
 
     /// <summary>
@@ -346,6 +397,9 @@ public sealed class SkinLoader
 
     public LoadedSkin LoadSkin(SkinDescriptor descriptor)
     {
+        if (descriptor.DirectoryPath.StartsWith(McpkSkinArchive.ArchivePrefix, StringComparison.Ordinal))
+            return LoadArchivedSkin(descriptor);
+
         if (descriptor.IsPhase0Fallback)
             return LoadPhase0Skin(descriptor);
 
@@ -466,6 +520,120 @@ public sealed class SkinLoader
         // Reclaim short-lived PNG decompression & JSON parsing buffers immediately after skin load
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         return loaded;
+    }
+
+    private LoadedSkin LoadArchivedSkin(SkinDescriptor descriptor)
+    {
+        var archive = EnsureBundledArchive()
+            ?? throw new FileNotFoundException("Built-in skin archive skins.mcpk is unavailable.");
+
+        string skinId = descriptor.Id;
+        string manifestJson = archive.ReadUtf8Text(skinId, "manifest.json")
+            ?? throw new InvalidDataException($"Bundled skin '{skinId}' is missing manifest.json.");
+        var manifest = SkinJsonParser.ParseManifest(manifestJson);
+
+        static string CombineRel(string baseJsonRel, string fileName)
+        {
+            string norm = baseJsonRel.Replace('\\', '/');
+            int slash = norm.LastIndexOf('/');
+            return slash >= 0 ? norm[..(slash + 1)] + fileName : fileName;
+        }
+
+        SkinAtlas? atlas = null;
+        PArgbImage? atlasBmp = null;
+        double atlasScaleX = 1.0, atlasScaleY = 1.0;
+
+        string atlasRel = string.IsNullOrWhiteSpace(manifest.AtlasPath) ? "atlas/atlas.json" : manifest.AtlasPath;
+        if (archive.TryGetEntryBytes(skinId, atlasRel, out var atlasJsonBytes, out _))
+        {
+            using var ms = new MemoryStream(atlasJsonBytes, writable: false);
+            atlas = SkinJsonParser.ParseAtlas(ms);
+            if (!string.IsNullOrWhiteSpace(atlas.ImagePng))
+            {
+                string imgRel = CombineRel(atlasRel, atlas.ImagePng);
+                atlasBmp = archive.LoadImage(skinId, imgRel);
+                if (atlasBmp is not null && atlas.AtlasWidth > 0 && atlas.AtlasHeight > 0)
+                {
+                    atlasScaleX = (double)atlasBmp.Width / atlas.AtlasWidth;
+                    atlasScaleY = (double)atlasBmp.Height / atlas.AtlasHeight;
+                }
+            }
+        }
+
+        SkinAtlas? actsAtlas = null;
+        PArgbImage? actsBmp = null;
+        double actsScaleX = 1.0, actsScaleY = 1.0;
+        if (atlasBmp is not null && !string.IsNullOrWhiteSpace(manifest.ActsAtlasPath) &&
+            archive.TryGetEntryBytes(skinId, manifest.ActsAtlasPath, out var actsJsonBytes, out _))
+        {
+            using var ms = new MemoryStream(actsJsonBytes, writable: false);
+            actsAtlas = SkinJsonParser.ParseAtlas(ms);
+            if (!string.IsNullOrWhiteSpace(actsAtlas.ImagePng))
+            {
+                string actsImgRel = CombineRel(manifest.ActsAtlasPath, actsAtlas.ImagePng);
+                actsBmp = archive.LoadImage(skinId, actsImgRel);
+                if (actsBmp is not null && actsAtlas.AtlasWidth > 0 && actsAtlas.AtlasHeight > 0)
+                {
+                    actsScaleX = (double)actsBmp.Width / actsAtlas.AtlasWidth;
+                    actsScaleY = (double)actsBmp.Height / actsAtlas.AtlasHeight;
+                }
+            }
+        }
+
+        var actDurations = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var (id, clip) in manifest.Acts)
+        {
+            if (clip.Fps > 0 && actsBmp is not null && actsAtlas!.Frames.TryGetValue(id, out var views) &&
+                views.TryGetValue(Core.PetDirections.S, out var front) && front.Count > 0)
+                actDurations[id] = clip.FrameCount / clip.Fps * 1000.0;
+        }
+
+        PArgbImage? propBmp = null;
+        if (manifest.Prop is not null && !string.IsNullOrWhiteSpace(manifest.Prop.Sprite))
+        {
+            try { propBmp = archive.LoadImage(skinId, manifest.Prop.Sprite); }
+            catch { }
+        }
+
+        var resolvedSoundBytes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (cue, relSound) in manifest.Sounds)
+        {
+            try
+            {
+                byte[]? wav = archive.LoadWavBytes(skinId, relSound);
+                if (wav is not null)
+                    resolvedSoundBytes[cue] = wav;
+            }
+            catch { }
+        }
+
+        var loaded = new LoadedSkin
+        {
+            Manifest = manifest,
+            DirectoryPath = descriptor.DirectoryPath,
+            IsFallbackVectorOnly = atlasBmp is null,
+            IsPhase0Fallback = false,
+            Atlas = atlas,
+            AtlasBitmap = atlasBmp,
+            AtlasImageScaleX = atlasScaleX,
+            AtlasImageScaleY = atlasScaleY,
+            ActsAtlas = actsAtlas,
+            ActsBitmap = actsBmp,
+            ActsImageScaleX = actsScaleX,
+            ActsImageScaleY = actsScaleY,
+            ActDurations = actDurations,
+            PropBitmap = propBmp,
+            ResolvedSoundBytes = resolvedSoundBytes
+        };
+
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        return loaded;
+    }
+
+    public void Dispose()
+    {
+        _bundledArchive?.Dispose();
+        _bundledArchive = null;
     }
 
     private static (SkinAtlas? Atlas, string? PngPath) TryParseAtlasMetadata(string skinDir, string jsonRel)

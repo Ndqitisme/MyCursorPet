@@ -13,8 +13,10 @@ internal enum TrayMenuAction
 {
     None,
     TogglePet,
+    ToggleFishCursorOnly,
     ModeCompanion,
     ModeReplace,
+    ModeCursorOnly,
     SetSize,
     ToggleSound,
     SetVolume,
@@ -53,6 +55,8 @@ internal static class TrayMenuCommands
     public const uint CmdTogglePet = 100;
     public const uint CmdModeCompanion = 101;
     public const uint CmdModeReplace = 102;
+    public const uint CmdModeCursorOnly = 103;
+    public const uint CmdToggleFishCursorOnly = 104;
 
     // 110..119: Display size
     public const uint CmdSize48 = 110;
@@ -126,8 +130,10 @@ internal static class TrayMenuCommands
         return cmd switch
         {
             CmdTogglePet => (TrayMenuAction.TogglePet, 0),
+            CmdToggleFishCursorOnly => (TrayMenuAction.ToggleFishCursorOnly, 0),
             CmdModeCompanion => (TrayMenuAction.ModeCompanion, 0),
             CmdModeReplace => (TrayMenuAction.ModeReplace, 0),
+            CmdModeCursorOnly => (TrayMenuAction.ModeCursorOnly, 0),
             CmdSize48 => (TrayMenuAction.SetSize, 48),
             CmdSize64 => (TrayMenuAction.SetSize, 64),
             CmdSize96 => (TrayMenuAction.SetSize, 96),
@@ -166,8 +172,10 @@ internal static class TrayMenuCommands
         var entries = new List<(string, uint, TrayMenuAction, int)>
         {
             (nameof(CmdTogglePet), CmdTogglePet, TrayMenuAction.TogglePet, 0),
+            (nameof(CmdToggleFishCursorOnly), CmdToggleFishCursorOnly, TrayMenuAction.ToggleFishCursorOnly, 0),
             (nameof(CmdModeCompanion), CmdModeCompanion, TrayMenuAction.ModeCompanion, 0),
             (nameof(CmdModeReplace), CmdModeReplace, TrayMenuAction.ModeReplace, 0),
+            (nameof(CmdModeCursorOnly), CmdModeCursorOnly, TrayMenuAction.ModeCursorOnly, 0),
             (nameof(CmdSize48), CmdSize48, TrayMenuAction.SetSize, 48),
             (nameof(CmdSize64), CmdSize64, TrayMenuAction.SetSize, 64),
             (nameof(CmdSize96), CmdSize96, TrayMenuAction.SetSize, 96),
@@ -269,7 +277,7 @@ public sealed class TrayAppContext : IDisposable
         RefreshTrayIcons();
         AddOrUpdateTrayIcon(add: true);
 
-        _overlay.SetPaused(!_settings.Enabled);
+        _overlay.SetPaused(!_settings.Enabled || _settings.IsCursorOnlyMode);
         _overlay.Start();
 
         if (_settings.Enabled)
@@ -289,7 +297,8 @@ public sealed class TrayAppContext : IDisposable
     {
         if (_cursorManager.Apply(_settings.CursorMode == "replace", _settings.Pointer, _settings.CustomPointerPath))
             return true;
-        _settings.CursorMode = "companion";
+        if (_settings.CursorMode == "replace")
+            _settings.CursorMode = "companion";
         _settings.Pointer = "default";
         _overlay.ApplySettings(_settings);
         return false;
@@ -372,11 +381,15 @@ public sealed class TrayAppContext : IDisposable
             }
             Win32Interop.AppendMenuW(rootMenu, Win32Interop.MF_POPUP, (UIntPtr)(ulong)skinMenu, Localization.Get(lang, "menu_skin"));
 
-            // 2. Enable / Disable toggle
+            // 2. Enable / Disable toggle + 1-click Hide Pet (Keep Fish Cursor) mode
             Win32Interop.AppendMenuW(rootMenu,
                 Win32Interop.MF_STRING | (_settings.Enabled ? Win32Interop.MF_CHECKED : 0u),
                 (UIntPtr)TrayMenuCommands.CmdTogglePet,
                 Localization.Get(lang, "menu_toggle_pet"));
+            Win32Interop.AppendMenuW(rootMenu,
+                Win32Interop.MF_STRING | (_settings.Enabled && _settings.IsCursorOnlyMode ? Win32Interop.MF_CHECKED : 0u),
+                (UIntPtr)TrayMenuCommands.CmdToggleFishCursorOnly,
+                Localization.Get(lang, "menu_toggle_fish_cursor_only"));
 
             // 3. Cursor Mode submenu
             Win32Interop.AppendMenuW(modeMenu,
@@ -387,6 +400,10 @@ public sealed class TrayAppContext : IDisposable
                 Win32Interop.MF_STRING | (_settings.CursorMode == "replace" ? Win32Interop.MF_CHECKED : 0u),
                 (UIntPtr)TrayMenuCommands.CmdModeReplace,
                 Localization.Get(lang, "menu_mode_replace"));
+            Win32Interop.AppendMenuW(modeMenu,
+                Win32Interop.MF_STRING | (_settings.IsCursorOnlyMode ? Win32Interop.MF_CHECKED : 0u),
+                (UIntPtr)TrayMenuCommands.CmdModeCursorOnly,
+                Localization.Get(lang, "menu_mode_cursor_only"));
             Win32Interop.AppendMenuW(rootMenu, Win32Interop.MF_POPUP, (UIntPtr)(ulong)modeMenu, Localization.Get(lang, "menu_mode"));
 
             // 4. Size submenu
@@ -437,7 +454,7 @@ public sealed class TrayAppContext : IDisposable
                 Win32Interop.AppendMenuW(actMenu, Win32Interop.MF_STRING | Win32Interop.MF_GRAYED, UIntPtr.Zero, Localization.Get(lang, "menu_act_none"));
             Win32Interop.AppendMenuW(rootMenu, Win32Interop.MF_POPUP, (UIntPtr)(ulong)actMenu, Localization.Get(lang, "menu_act"));
 
-            Win32Interop.AppendMenuW(rootMenu, Win32Interop.MF_STRING | ((_settings.Enabled && _overlay.HasToy) || _overlay.ToyIsOut ? 0u : Win32Interop.MF_GRAYED),
+            Win32Interop.AppendMenuW(rootMenu, Win32Interop.MF_STRING | ((_settings.Enabled && !_settings.IsCursorOnlyMode && _overlay.HasToy) || _overlay.ToyIsOut ? 0u : Win32Interop.MF_GRAYED),
                 (UIntPtr)TrayMenuCommands.CmdToy, Localization.Get(lang, _overlay.ToyIsOut ? "menu_toy_away" : "menu_toy_throw"));
 
             AddItem(behaviorMenu, TrayMenuCommands.CmdAllowSleep, Localization.Get(lang, "menu_allow_sleep"), _settings.AllowSleep);
@@ -538,6 +555,7 @@ public sealed class TrayAppContext : IDisposable
                 if (_settings.Enabled && !ApplyPointer())
                     ShowBalloon(Localization.Get(_settings.Language, "notify_pointer_failed"), Win32Interop.NIIF_WARNING);
                 _settings.Save();
+                AddOrUpdateTrayIcon(add: false);
                 break;
             }
             case TrayMenuAction.ImportCustomPointer:
@@ -596,11 +614,17 @@ public sealed class TrayAppContext : IDisposable
             case TrayMenuAction.TogglePet:
                 SetPetEnabled(!_settings.Enabled, fromEmergencyHotkey: false);
                 break;
+            case TrayMenuAction.ToggleFishCursorOnly:
+                ToggleFishCursorOnlyMode();
+                break;
             case TrayMenuAction.ModeCompanion:
                 SetCursorMode("companion");
                 break;
             case TrayMenuAction.ModeReplace:
                 SetCursorMode("replace");
+                break;
+            case TrayMenuAction.ModeCursorOnly:
+                SetCursorMode("cursor_only");
                 break;
             case TrayMenuAction.ToggleSound:
                 _settings.SoundEnabled = !_settings.SoundEnabled;
@@ -699,6 +723,7 @@ public sealed class TrayAppContext : IDisposable
         }
 
         _settings.Save();
+        AddOrUpdateTrayIcon(add: false);
         RefreshQuickPanel();
     }
 
@@ -715,7 +740,7 @@ public sealed class TrayAppContext : IDisposable
     private void SetPetEnabled(bool enabled, bool fromEmergencyHotkey)
     {
         _settings.Enabled = enabled;
-        _overlay.SetPaused(!enabled);
+        _overlay.SetPaused(!enabled || _settings.IsCursorOnlyMode);
 
         if (!enabled)
         {
@@ -735,15 +760,41 @@ public sealed class TrayAppContext : IDisposable
         RefreshQuickPanel();
     }
 
+    private void ToggleFishCursorOnlyMode()
+    {
+        if (_settings.Enabled && _settings.IsCursorOnlyMode)
+        {
+            SetCursorMode("companion");
+            return;
+        }
+
+        _settings.Enabled = true;
+        _settings.Pointer = "fish";
+        SetCursorMode("cursor_only");
+    }
+
     private void SetCursorMode(string mode)
     {
-        _settings.CursorMode = mode == "replace" ? "replace" : "companion";
+        string normalized = mode is "replace" or "cursor_only" ? mode : "companion";
+        if (normalized == "cursor_only" && _settings.Pointer == "default")
+            _settings.Pointer = "fish";
+
+        _settings.CursorMode = normalized;
+        if (normalized == "cursor_only" && !_settings.Enabled)
+            _settings.Enabled = true;
+
         _overlay.ApplySettings(_settings);
+
+        if (normalized == "cursor_only")
+            _overlay.PutToyAway();
+
+        _overlay.SetPaused(!_settings.Enabled || _settings.IsCursorOnlyMode);
 
         if (_settings.Enabled && !ApplyPointer())
             ShowBalloon(Localization.Get(_settings.Language, "notify_pointer_failed"), Win32Interop.NIIF_WARNING);
 
         _settings.Save();
+        AddOrUpdateTrayIcon(add: false);
     }
 
     private void SetDisplaySize(int sizePx)
@@ -886,7 +937,7 @@ public sealed class TrayAppContext : IDisposable
     private void TriggerVoiceDemo()
     {
         if (!_settings.Enabled) return;
-        if (_settings.ReducedMotion)
+        if (_settings.ReducedMotion || _settings.IsCursorOnlyMode)
         {
             if (_settings.SoundEnabled)
                 _soundEngine.Play("voice");
@@ -898,12 +949,24 @@ public sealed class TrayAppContext : IDisposable
 
     private string BuildTooltipText()
     {
-        string key = !_settings.Enabled
-            ? "tray_tooltip_paused"
-            : _settings.ReducedMotion
-                ? "tray_tooltip_reduced_motion"
-                : "tray_tooltip_active";
-        string text = Localization.Format(_settings.Language, key, _activeSkinDisplayName);
+        string text;
+        if (!_settings.Enabled)
+        {
+            text = Localization.Format(_settings.Language, "tray_tooltip_paused", _activeSkinDisplayName);
+        }
+        else if (_settings.IsCursorOnlyMode)
+        {
+            string pointerName = Localization.Get(_settings.Language, "pointer_" + _settings.Pointer);
+            text = Localization.Format(_settings.Language, "tray_tooltip_cursor_only", pointerName);
+        }
+        else if (_settings.ReducedMotion)
+        {
+            text = Localization.Format(_settings.Language, "tray_tooltip_reduced_motion", _activeSkinDisplayName);
+        }
+        else
+        {
+            text = Localization.Format(_settings.Language, "tray_tooltip_active", _activeSkinDisplayName);
+        }
         return text.Length <= 120 ? text : text[..120];
     }
 
@@ -1019,6 +1082,7 @@ public sealed class TrayAppContext : IDisposable
 
         _inputTracker.Dispose();
         _soundEngine.Dispose();
+        _skinLoader.Dispose();
         Win32Interop.PostQuitMessage(0);
     }
 

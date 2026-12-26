@@ -27,6 +27,8 @@ public static class SmokeTestRunner
         string? dumpFramePath = null;
         string? dumpPanelDir = null;
         string? pointerKind = null;
+        string? cursorMode = null;
+        string? lang = null;
         string? act = null;
         int dumpAfterMs = 200;
         int sizeDip = 64;
@@ -56,6 +58,14 @@ public static class SmokeTestRunner
             else if (args[i] == "--pointer" && i + 1 < args.Length)
             {
                 pointerKind = args[++i];
+            }
+            else if (args[i] == "--cursor-mode" && i + 1 < args.Length)
+            {
+                cursorMode = args[++i];
+            }
+            else if (args[i] == "--lang" && i + 1 < args.Length)
+            {
+                lang = args[++i];
             }
             else if (args[i] == "--act" && i + 1 < args.Length)
             {
@@ -89,7 +99,7 @@ public static class SmokeTestRunner
         }
 
         double ws0 = CurWsMb();
-        var loader = new SkinLoader { TargetPetPx = sizeDip * Math.Max(1.0, Win32Interop.GetDpiForSystem() / 96.0) };
+        using var loader = new SkinLoader { TargetPetPx = sizeDip * Math.Max(1.0, Win32Interop.GetDpiForSystem() / 96.0) };
         var skins = loader.DiscoverSkins();
         double ws1 = CurWsMb();
         SkinDescriptor? chosenDesc = null;
@@ -109,14 +119,15 @@ public static class SmokeTestRunner
         {
             SkinId = skin.Manifest.Id,
             Enabled = true,
-            CursorMode = "companion",
+            CursorMode = string.IsNullOrWhiteSpace(cursorMode) ? "companion" : cursorMode,
             Pointer = string.IsNullOrWhiteSpace(pointerKind) ? "default" : pointerKind,
             DisplaySizePx = sizeDip,
             SoundEnabled = false, // Keep smoke test silent on host machine
             Volume = 0.0,
-            Language = "vi",
+            Language = string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "vi",
             ReducedMotion = false // Smoke test must deterministically exercise animations regardless of host SPI setting
         };
+        settings.Normalize();
 
         if (!string.IsNullOrWhiteSpace(dumpPanelDir))
         {
@@ -134,6 +145,7 @@ public static class SmokeTestRunner
             panel.RenderOffscreenPng(panelState, 1, dark: false, dpi: 1.5f, Path.Combine(dumpPanelDir, "panel_tab1_light.png"));
             panel.RenderOffscreenPng(panelState, 2, dark: false, dpi: 1.5f, Path.Combine(dumpPanelDir, "panel_tab2_light.png"));
             panel.RenderOffscreenPng(panelState, 0, dark: true, dpi: 1.5f, Path.Combine(dumpPanelDir, "panel_tab0_dark.png"));
+            panel.RenderOffscreenPng(panelState, 1, dark: true, dpi: 1.5f, Path.Combine(dumpPanelDir, "panel_tab1_dark.png"));
             Console.WriteLine($"[MyCursorPet --smoke-test] Dumped QuickPanel snapshots to '{dumpPanelDir}'.");
             return 0;
         }

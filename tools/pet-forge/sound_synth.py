@@ -1150,6 +1150,135 @@ SKIN_SOUND_BANKS: dict[str, dict[str, tuple[Callable[[], np.ndarray], float]]] =
 }
 
 
+# ---------------------------------------------------------------------------
+# 8. Chiikawa Cast (8 distinct clean-room kawaii vocalization & foley banks)
+# ---------------------------------------------------------------------------
+
+
+def _make_chiikawa_bank(
+    *,
+    pitch_scale: float,
+    voice_shape: tuple[float, float, float, float],
+    vibrato_hz: float,
+    seed_base: int,
+    energy: float = 1.0,
+) -> dict[str, tuple[Callable[[], np.ndarray], float]]:
+    f0_a, f1_a, f0_b, f1_b = voice_shape
+
+    def _voice() -> np.ndarray:
+        s1 = _synth_chirp(0.11, f0_a * pitch_scale, f1_a * pitch_scale, vibrato_hz=vibrato_hz, vibrato_depth=18.0)
+        s2 = _synth_chirp(0.16, f0_b * pitch_scale, f1_b * pitch_scale, vibrato_hz=vibrato_hz * 1.15, vibrato_depth=24.0)
+        return _soft_lowpass(np.concatenate([s1, _gap(0.025), s2]), kernel_size=7)
+
+    def _paw(freq_hi: float, freq_lo: float, seed: int) -> np.ndarray:
+        dur = 0.095
+        n = int(SAMPLE_RATE * dur)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        freq = (freq_hi * pitch_scale) * np.exp(-t * 32.0) + (freq_lo * pitch_scale)
+        phase = 2.0 * math.pi * np.cumsum(freq) / SAMPLE_RATE
+        pop = np.sin(phase) * np.exp(-t * 32.0)
+        puff = _bandpass_noise(n, 450.0, 2600.0, seed) * np.exp(-t * 58.0) * 0.18
+        return (pop + puff) * _fade_envelope(n, 4.0, 16.0)
+
+    def _left_paw() -> np.ndarray:
+        return _paw(380.0, 145.0, seed_base + 1)
+
+    def _right_paw() -> np.ndarray:
+        return _paw(445.0, 175.0, seed_base + 2)
+
+    def _both_paws() -> np.ndarray:
+        p1 = _paw(420.0, 140.0, seed_base + 3)
+        p2 = _synth_chirp(0.13, f0_a * pitch_scale * 0.95, f1_b * pitch_scale * 1.12, vibrato_hz=vibrato_hz, vibrato_depth=20.0)
+        return _soft_lowpass(np.concatenate([p1, _gap(0.015), p2]), kernel_size=7)
+
+    def _purr_turn() -> np.ndarray:
+        s1 = _synth_chirp(0.14, 520.0 * pitch_scale, 760.0 * pitch_scale, vibrato_hz=22.0, vibrato_depth=16.0)
+        s2 = _synth_chirp(0.16, 680.0 * pitch_scale, 940.0 * pitch_scale, vibrato_hz=24.0, vibrato_depth=20.0)
+        return _soft_lowpass(np.concatenate([s1, _gap(0.02), s2]), kernel_size=9)
+
+    def _spin_fall() -> np.ndarray:
+        dur = 0.42
+        n = int(SAMPLE_RATE * dur)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        freq = (820.0 * pitch_scale) * np.exp(-t * 2.4) + 180.0 + 55.0 * np.sin(2.0 * math.pi * 11.0 * t)
+        phase = 2.0 * math.pi * np.cumsum(freq) / SAMPLE_RATE
+        sig = (np.sin(phase) + 0.2 * np.sin(2.0 * phase)) * _fade_envelope(n, 10.0, 45.0)
+        return _soft_lowpass(sig, kernel_size=7)
+
+    def _roll() -> np.ndarray:
+        dur = 0.24
+        n = int(SAMPLE_RATE * dur)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        freq = (320.0 + 180.0 * np.sin(math.pi * t / dur)) * pitch_scale
+        phase = 2.0 * math.pi * np.cumsum(freq) / SAMPLE_RATE
+        woosh = _bandpass_noise(n, 300.0, 1500.0, seed_base + 5) * 0.22
+        return _soft_lowpass((np.sin(phase) * 0.65 + woosh) * _fade_envelope(n, 12.0, 35.0), kernel_size=9)
+
+    def _sleep() -> np.ndarray:
+        dur = 0.55
+        n = int(SAMPLE_RATE * dur)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        f0 = (260.0 + 30.0 * np.sin(math.pi * t / dur)) * min(1.15, pitch_scale)
+        phase = 2.0 * math.pi * np.cumsum(f0) / SAMPLE_RATE
+        breath = _bandpass_noise(n, 220.0, 900.0, seed_base + 6) * 0.35
+        return _soft_lowpass((0.35 * np.sin(phase) + breath) * _fade_envelope(n, 70.0, 110.0), kernel_size=13)
+
+    def _wake_up() -> np.ndarray:
+        return _soft_lowpass(
+            _synth_chirp(0.18, 460.0 * pitch_scale, 920.0 * pitch_scale, vibrato_hz=16.0, vibrato_depth=14.0),
+            kernel_size=7,
+        )
+
+    def _drag_toy() -> np.ndarray:
+        c1 = _synth_chirp(0.09, 640.0 * pitch_scale, 880.0 * pitch_scale, attack_ms=6.0, release_ms=16.0)
+        c2 = _synth_chirp(0.11, 780.0 * pitch_scale, 1080.0 * pitch_scale, attack_ms=6.0, release_ms=20.0)
+        return _soft_lowpass(np.concatenate([c1, _gap(0.025), c2]), kernel_size=7)
+
+    def _loading() -> np.ndarray:
+        c1 = _synth_chirp(0.10, 520.0 * pitch_scale, 640.0 * pitch_scale)
+        c2 = _synth_chirp(0.12, 660.0 * pitch_scale, 820.0 * pitch_scale)
+        return _soft_lowpass(np.concatenate([c1, _gap(0.03), c2]), kernel_size=9)
+
+    def _step() -> np.ndarray:
+        dur = 0.065
+        n = int(SAMPLE_RATE * dur)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        freq = (240.0 * pitch_scale) * np.exp(-t * 40.0) + 85.0
+        phase = 2.0 * math.pi * np.cumsum(freq) / SAMPLE_RATE
+        tap = np.sin(phase) * np.exp(-t * 42.0)
+        return tap * _fade_envelope(n, 3.0, 12.0)
+
+    e = min(1.06, max(0.85, energy))
+    return {
+        "voice": (_voice, 0.68 * e),
+        "left_paw": (_left_paw, 0.58 * e),
+        "right_paw": (_right_paw, 0.58 * e),
+        "both_paws": (_both_paws, 0.68 * e),
+        "purr_turn": (_purr_turn, 0.62 * e),
+        "spin_fall": (_spin_fall, 0.64 * e),
+        "roll": (_roll, 0.54 * e),
+        "sleep": (_sleep, 0.46),
+        "wake_up": (_wake_up, 0.62 * e),
+        "drag_toy": (_drag_toy, 0.60 * e),
+        "loading": (_loading, 0.56 * e),
+        "step": (_step, 0.42),
+    }
+
+
+SKIN_SOUND_BANKS.update(
+    {
+        "chiikawa": _make_chiikawa_bank(pitch_scale=1.18, voice_shape=(760, 1020, 880, 740), vibrato_hz=18.0, seed_base=800, energy=0.95),
+        "hachiware": _make_chiikawa_bank(pitch_scale=1.08, voice_shape=(640, 960, 820, 980), vibrato_hz=16.0, seed_base=820, energy=1.00),
+        "usagi": _make_chiikawa_bank(pitch_scale=1.24, voice_shape=(700, 1280, 1180, 860), vibrato_hz=26.0, seed_base=840, energy=1.05),
+        "momonga": _make_chiikawa_bank(pitch_scale=1.22, voice_shape=(840, 1140, 980, 1240), vibrato_hz=24.0, seed_base=860, energy=1.00),
+        "rakko": _make_chiikawa_bank(pitch_scale=0.84, voice_shape=(440, 620, 560, 480), vibrato_hz=12.0, seed_base=880, energy=1.02),
+        "kurimanju": _make_chiikawa_bank(pitch_scale=0.78, voice_shape=(380, 520, 460, 340), vibrato_hz=10.0, seed_base=900, energy=0.96),
+        "shisa": _make_chiikawa_bank(pitch_scale=0.96, voice_shape=(580, 880, 760, 920), vibrato_hz=17.0, seed_base=920, energy=1.02),
+        "furuhonya": _make_chiikawa_bank(pitch_scale=1.14, voice_shape=(720, 940, 840, 960), vibrato_hz=15.0, seed_base=940, energy=0.94),
+    }
+)
+
+
 def generate_skin_sounds(skin_id: str, output_dir: str | Path) -> list[dict[str, object]]:
     """Generate the complete 12-cue clean WAV sound bank for a given skin ID."""
     bank = SKIN_SOUND_BANKS.get(skin_id)

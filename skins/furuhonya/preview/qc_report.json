@@ -1,0 +1,42 @@
+{
+  "id": "furuhonya",
+  "atlas": {
+    "atlasWidth": 2880,
+    "atlasHeight": 2750,
+    "totalFrames": 478,
+    "pngBytes": 6192581,
+    "webpBytes": 2515786,
+    "jsonPath": "C:\\Users\\BDT-PBS-058\\Desktop\\MyCursorPet\\skins\\furuhonya\\atlas\\atlas.json"
+  },
+  "acts": {
+    "atlasWidth": 1920,
+    "atlasHeight": 1873,
+    "totalFrames": 218,
+    "pngBytes": 2918197,
+    "webpBytes": 1148760,
+    "jsonPath": "C:\\Users\\BDT-PBS-058\\Desktop\\MyCursorPet\\skins\\furuhonya\\atlas\\acts.json"
+  },
+  "paw_qc": {
+    "target": "skins/furuhonya",
+    "passed": true,
+    "baseline_y": 163,
+    "idle_foot_y": 163,
+    "baseline_drift_px": 0,
+    "left_paw_dx": -41.44,
+    "right_paw_dx": -50.32,
+    "both_paws_dx": -54.18,
+    "left_vs_right_diff": 23.31,
+    "both_paws_distinct_diff": 25.55,
+    "failures": []
+  },
+  "contrast_4bg": {
+    "#FFFFFF": 346.05,
+    "#EDEDED": 314.91,
+    "#1E1E1E": 389.71,
+    "#000000": 441.67
+  },
+  "rig_bones": "skins/furuhonya/preview/rig_bones.png",
+  "contact_sheet": "skins/furuhonya/preview/all17_contact_sheet.png",
+  "qc_4bg": "skins/furuhonya/preview/qc_4bg.png",
+  "elapsed_s": 27.5
+}

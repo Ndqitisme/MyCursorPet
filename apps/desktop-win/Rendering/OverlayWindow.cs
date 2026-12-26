@@ -252,6 +252,18 @@ public sealed class OverlayWindow : IDisposable
             _toy.Toss(pt.X, pt.Y, _input.DpiScaleAt(pt));
     });
 
+    /// <summary>Put any active thrown toy away immediately and release its window.</summary>
+    public void PutToyAway() => _renderCommands.Enqueue(() =>
+    {
+        _toy.PutAway();
+        if (_toyWindow is not null)
+        {
+            _toyWindow.Dispose();
+            _toyWindow = null;
+        }
+        _toyDrawn = false;
+    });
+
     public void RequestFrameDump(string outputPngPath)
     {
         Volatile.Write(ref _pendingFrameDumpPath, outputPngPath);

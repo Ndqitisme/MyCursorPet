@@ -1,0 +1,42 @@
+{
+  "id": "shisa",
+  "atlas": {
+    "atlasWidth": 3200,
+    "atlasHeight": 3130,
+    "totalFrames": 478,
+    "pngBytes": 8465464,
+    "webpBytes": 3243578,
+    "jsonPath": "C:\\Users\\BDT-PBS-058\\Desktop\\MyCursorPet\\skins\\shisa\\atlas\\atlas.json"
+  },
+  "acts": {
+    "atlasWidth": 2176,
+    "atlasHeight": 2234,
+    "totalFrames": 218,
+    "pngBytes": 4078400,
+    "webpBytes": 1493380,
+    "jsonPath": "C:\\Users\\BDT-PBS-058\\Desktop\\MyCursorPet\\skins\\shisa\\atlas\\acts.json"
+  },
+  "paw_qc": {
+    "target": "skins/shisa",
+    "passed": true,
+    "baseline_y": 163,
+    "idle_foot_y": 163,
+    "baseline_drift_px": 0,
+    "left_paw_dx": -56.05,
+    "right_paw_dx": -62.48,
+    "both_paws_dx": -31.83,
+    "left_vs_right_diff": 24.61,
+    "both_paws_distinct_diff": 33.28,
+    "failures": []
+  },
+  "contrast_4bg": {
+    "#FFFFFF": 360.06,
+    "#EDEDED": 328.98,
+    "#1E1E1E": 389.71,
+    "#000000": 441.67
+  },
+  "rig_bones": "skins/shisa/preview/rig_bones.png",
+  "contact_sheet": "skins/shisa/preview/all17_contact_sheet.png",
+  "qc_4bg": "skins/shisa/preview/qc_4bg.png",
+  "elapsed_s": 25.5
+}

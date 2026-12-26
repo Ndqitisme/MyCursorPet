@@ -18,6 +18,8 @@
     <TieredPGO>false</TieredPGO>
     <EventSourceSupport>false</EventSourceSupport>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <BundleSkinsPack Condition="'$(BundleSkinsPack)' == '' and '$(PublishSingleFile)' == 'true'">true</BundleSkinsPack>
   </PropertyGroup>
 
   <ItemGroup>
@@ -29,9 +31,15 @@
     <EmbeddedResource Include="Resources\brand-icon-16.png" LogicalName="MyCursorPet.BrandIcon16.png" />
     <EmbeddedResource Include="Resources\brand-icon-32.png" LogicalName="MyCursorPet.BrandIcon32.png" />
     <EmbeddedResource Include="Resources\brand-icon-64.png" LogicalName="MyCursorPet.BrandIcon64.png" />
-    <Content Include="..\..\skins\**\*" Exclude="..\..\skins\*\raw\**;..\..\skins\*\processed\**;..\..\skins\*\preview\**;..\..\skins\**\*.webp;..\..\skins\**\*.petpack" LinkBase="skins" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="assets\pointers\*.png" Link="pointers\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="assets\pointers\*.png" LogicalName="MyCursorPet.Pointers.%(Filename)%(Extension)" />
     <Content Include="..\..\THIRD_PARTY_NOTICES.md" LinkBase="." CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <Target Name="BuildWinSkinPack" BeforeTargets="AssignTargetPaths" Condition="'$(BundleSkinsPack)' == 'true'">
+    <Exec Command="python &quot;$(MSBuildProjectDirectory)\..\..\tools\build_win_skinpack.py&quot; --skins &quot;$(MSBuildProjectDirectory)\..\..\skins&quot; --output &quot;$(MSBuildProjectDirectory)\obj\skins.mcpk&quot; --if-stale" />
+    <ItemGroup>
+      <Content Include="$(MSBuildProjectDirectory)\obj\skins.mcpk" Link="skins.mcpk" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 
 </Project>
