@@ -29,6 +29,7 @@ from gemini_nb3_driver import (
     SNOWBALL_PHASE0_PROMPTS,
     MissingApiKeyError,
     NanoBanana3Driver,
+    NanoBananaApiError,
     estimate_batch_calls,
     has_api_key,
 )
@@ -40,7 +41,9 @@ from postprocess import (
     process_sprite,
 )
 from qc_check import audit_skin_assets, run_qc_suite
-from sound_synth import generate_skin_sounds
+from sound_synth import SKIN_SOUND_BANKS, generate_skin_sounds
+
+BUILTIN_BUILD_SKINS = ("snowball", "mochi-cat", "muc", "com", "que", "khoai", "dau")
 
 
 def _cmd_estimate(args: argparse.Namespace) -> int:
@@ -55,9 +58,27 @@ def _cmd_estimate(args: argparse.Namespace) -> int:
 
 
 def _cmd_generate(args: argparse.Namespace) -> int:
-    if args.decompose and not args.source:
-        print("[ERROR] --decompose requires --source <image_path>.", file=sys.stderr)
-        return 2
+    prompt = args.prompt.strip() if args.prompt else ""
+    if args.decompose:
+        if not args.source:
+            print("[ERROR] --decompose requires --source <image_path>.", file=sys.stderr)
+            return 2
+    else:
+        if not prompt and args.pose:
+            preset = SNOWBALL_PHASE0_PROMPTS.get(args.pose)
+            if not preset:
+                print(
+                    f"[ERROR] Unknown pose preset {args.pose!r}. Available: {sorted(SNOWBALL_PHASE0_PROMPTS.keys())}",
+                    file=sys.stderr,
+                )
+                return 2
+            prompt = preset["prompt"]
+        if not prompt:
+            print(
+                "[ERROR] Provide either --prompt or --pose (or use --decompose --source <image_path>).",
+                file=sys.stderr,
+            )
+            return 2
 
     if not args.yes:
         est = estimate_batch_calls(
@@ -78,21 +99,11 @@ def _cmd_generate(args: argparse.Namespace) -> int:
                 source_image=args.source,
                 output_dir=args.out,
                 layer_count=args.layers,
-                prompt=args.prompt,
+                prompt=prompt or None,
                 image_size=args.size,
                 thinking_level=args.thinking,
             )
         else:
-            prompt = args.prompt
-            if not prompt and args.pose:
-                preset = SNOWBALL_PHASE0_PROMPTS.get(args.pose)
-                if not preset:
-                    raise SystemExit(
-                        f"Unknown pose preset {args.pose!r}. Available: {sorted(SNOWBALL_PHASE0_PROMPTS.keys())}"
-                    )
-                prompt = preset["prompt"]
-            if not prompt:
-                raise SystemExit("Provide either --prompt or --pose.")
             res = driver.generate_transparent_sprite(
                 prompt=prompt,
                 output_path=args.out,
@@ -101,7 +112,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
                 background=args.background,
                 reference_images=args.ref or None,
             )
-    except MissingApiKeyError as exc:
+    except (MissingApiKeyError, NanoBananaApiError) as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 2
 
@@ -175,6 +186,7 @@ def _cmd_pack(args: argparse.Namespace) -> int:
         print(f"[ERROR] No PNG files found in {in_dir}", file=sys.stderr)
         return 1
     frames = [(p.stem, p) for p in pngs]
+    skin_id = args.skin_id or (in_dir.parent.name if in_dir.name in ("processed", "frames", "raw") else in_dir.name)
     res = pack_sprite_atlas(
         frames,
         args.out_dir,
@@ -182,6 +194,7 @@ def _cmd_pack(args: argparse.Namespace) -> int:
         frame_width=args.frame_size,
         frame_height=args.frame_size,
         baseline_y=args.baseline_y,
+        skin_id=skin_id or "custom-skin",
     )
     print(json.dumps(res, indent=2, ensure_ascii=False))
     return 0
@@ -254,9 +267,15 @@ def _cmd_build(args: argparse.Namespace) -> int:
     if args.skin in ("mochi-cat", "all"):
         from build_mochi_cat import build_mochi_cat
         build_mochi_cat()
-    if args.skin in ("muc", "all"):
-        from build_muc import build_muc
-        build_muc()
+    if args.skin == "all":
+        from build_muc import CHARACTERS, build_character
+        for sid in CHARACTERS:
+            build_character(sid)
+    elif args.skin not in ("snowball", "mochi-cat"):
+        from build_muc import CHARACTERS, build_character
+        if args.skin not in CHARACTERS:
+            raise ValueError(f"Unknown build skin {args.skin!r}. Available: {sorted(CHARACTERS.keys())}")
+        build_character(args.skin)
     return 0
 
 
@@ -320,6 +339,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pack.add_argument("--input-dir", required=True)
     p_pack.add_argument("--out-dir", required=True)
     p_pack.add_argument("--name", default="atlas")
+    p_pack.add_argument("--skin-id", default="", help="Skin ID for atlas.json (defaults to folder name)")
     p_pack.add_argument("--frame-size", type=int, default=256)
     p_pack.add_argument("--baseline-y", type=int, default=224)
     p_pack.set_defaults(func=_cmd_pack)
@@ -338,12 +358,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_qc.set_defaults(func=_cmd_qc)
 
     p_snd = sub.add_parser("sounds", help="Synthesize clean WAV sound effects for a skin")
-    p_snd.add_argument("--skin", default="snowball", choices=["snowball", "mochi-cat", "muc"])
+    p_snd.add_argument("--skin", default="snowball", choices=sorted(SKIN_SOUND_BANKS.keys()))
     p_snd.add_argument("--out-dir", required=True)
     p_snd.set_defaults(func=_cmd_sounds)
 
     p_bld = sub.add_parser("build", help="Build & core-spec-validate full skin pack(s)")
-    p_bld.add_argument("--skin", default="all", choices=["snowball", "mochi-cat", "muc", "all"])
+    p_bld.add_argument("--skin", default="all", choices=[*BUILTIN_BUILD_SKINS, "all"])
     p_bld.set_defaults(func=_cmd_build)
 
     return parser
@@ -354,7 +374,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
-    except (FileNotFoundError, UnidentifiedImageError, ValueError, OSError) as exc:
+    except (
+        FileNotFoundError,
+        UnidentifiedImageError,
+        ValueError,
+        OSError,
+        MissingApiKeyError,
+        NanoBananaApiError,
+    ) as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 2
 

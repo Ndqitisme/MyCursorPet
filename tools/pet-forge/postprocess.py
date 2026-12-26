@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -169,13 +171,22 @@ def _despill_and_decontaminate(
     edge_zone = (fg_mask > 0) & (dist_in <= 7.0)
 
     # 1. Color decontamination on semi-transparent boundary pixels (0.06 <= alpha < 0.96)
+    # Using blur-guided solid-foreground bleed prevents classic magenta/cyan channel explosions
+    # (e.g. R=255, G=0, B=255) on soft 3D white fur edges against #00FF00 green screens.
     semi = (alpha >= 0.06) & (alpha < 0.96)
     if np.any(semi):
         a_s = alpha[semi][..., None]
-        recovered = (rgb[semi] - (1.0 - a_s) * bg_rgb[None, :]) / np.maximum(a_s, 0.22)
-        recovered = np.clip(recovered, 0.0, 255.0)
-        # Blend smoothly toward recovered foreground color
-        rgb[semi] = recovered
+        if np.any(solid_mask > 0):
+            solid_rgb = np.where(solid_mask[..., None] > 0, rgb, 0.0)
+            blur_rgb = cv2.GaussianBlur(solid_rgb, (11, 11), 0)
+            blur_w = cv2.GaussianBlur(solid_mask.astype(np.float32), (11, 11), 0)[..., None]
+            nearest_fg = np.where(blur_w > 1e-3, blur_rgb / np.maximum(blur_w, 1e-3), rgb)
+            # Stronger pull toward clean interior foreground color as alpha drops toward 0
+            bleed_w = np.clip((1.0 - a_s) * 1.15, 0.0, 1.0)
+            rgb[semi] = rgb[semi] * (1.0 - bleed_w) + nearest_fg[semi] * bleed_w
+        else:
+            recovered = (rgb[semi] - (1.0 - a_s) * bg_rgb[None, :]) / np.maximum(a_s, 0.45)
+            rgb[semi] = np.clip(recovered, 0.0, 255.0)
 
     # 2. Directional chroma despill inside the 7px inner edge zone
     r = rgb[..., 0]
@@ -193,12 +204,15 @@ def _despill_and_decontaminate(
             w = edge_w[active]
             s = spill[active]
             g_new = g[active] - s * np.minimum(1.0, 0.65 + 0.35 * w)
+            # Never drive green below min(R, B) on bright/neutral fur (blocks magenta artifacts)
+            rb_min = np.minimum(r[active], b[active])
+            g_new = np.maximum(g_new, rb_min)
             # If the pixel is bright neutral white fur, lift R/B slightly to recover luminosity
             rb_diff = np.abs(r[active] - b[active])
             is_white_fur = (rb_max[active] > 145.0) & (rb_diff < 38.0)
-            lum_boost = np.where(is_white_fur, s * 0.25 * w, 0.0)
+            lum_boost = np.where(is_white_fur, s * 0.20 * w, 0.0)
             rgb[active, 0] = np.clip(r[active] + lum_boost, 0.0, 255.0)
-            rgb[active, 1] = np.clip(g_new + lum_boost * 0.6, 0.0, 255.0)
+            rgb[active, 1] = np.clip(g_new + lum_boost * 0.9, 0.0, 255.0)
             rgb[active, 2] = np.clip(b[active] + lum_boost, 0.0, 255.0)
 
     elif bg_type == "violet":
@@ -253,6 +267,13 @@ def remove_background(
         meta["detected_mode"] = "native_rgba"
         return cleaned, meta
 
+    if mode == "rgba":
+        raise ValueError(
+            "mode='rgba' requires an image with a genuine transparent alpha background, "
+            "but input image has an opaque border. Use mode='auto' or an explicit chroma mode "
+            "('green', 'violet', 'blue', 'checkerboard') instead."
+        )
+
     detected_type, bg_rgb = _detect_border_background(rgba)
     active_type = detected_type if mode == "auto" else mode
     meta["detected_mode"] = active_type
@@ -297,12 +318,18 @@ def remove_background(
             definite_bg = (green_dom > max(32.0, bg_green_dom * 0.24)) & (dist_rgb < 165.0)
         bg_mask = _border_flood_mask(definite_bg)
         if allow_interior_holes:
-            # Also catch enclosed pure chroma-green pockets (e.g. gap between cheek, arm & dumbbell)
-            interior_pure = (green_dom > max(110.0, bg_green_dom * 0.48)) & (g > 185.0) & (dist_rgb < 115.0)
+            # Also catch enclosed pure chroma-green pockets (e.g. gap between cheek, ear, arm & dumbbell)
+            # Including narrow JPEG-blended white+neon-green pockets (G>200, green_dom>78, R~B)
+            # while keeping natural forest-green foliage (G<=170) 100% untouched.
+            interior_pure = (
+                ((green_dom > max(110.0, bg_green_dom * 0.48)) & (g > 185.0) & (dist_rgb < 115.0))
+                | ((green_dom > 78.0) & (g > 200.0) & (np.abs(r - b) < 42.0))
+            )
             if np.any(interior_pure):
-                k_hole = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+                k_hole = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
                 hole_region = cv2.dilate(interior_pure.astype(np.uint8), k_hole) > 0
-                bg_mask = bg_mask | (hole_region & definite_bg)
+                soft_hole = definite_bg | ((green_dom > 52.0) & (g > 195.0) & (np.abs(r - b) < 45.0))
+                bg_mask = bg_mask | (hole_region & soft_hole)
 
         # Narrow soft matte transition band (4px) around background (outer & interior holes)
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
@@ -917,6 +944,66 @@ def compose_rig_preview(
     return {"output": str(dest), "parts_used": list(loaded.keys()), "show_bones": show_bones}
 
 
+_ATLAS_CANONICAL_STATES: tuple[str, ...] = (
+    "both_paws",
+    "drag_toy",
+    "left_paw",
+    "lie_down",
+    "purr_turn",
+    "right_paw",
+    "spin_fall",
+    "loading",
+    "stretch",
+    "wake_up",
+    "sleep",
+    "voice",
+    "idle",
+    "roll",
+    "walk",
+    "run",
+    "sit",
+)
+_ATLAS_CANONICAL_DIRECTIONS: set[str] = {"S", "SW", "W", "NW", "N", "NE", "E", "SE"}
+
+
+def _sanitize_skin_id(skin_id: str) -> str:
+    cleaned = re.sub(r"[^a-z0-9]+", "-", skin_id.strip().lower()).strip("-")
+    if len(cleaned) < 2:
+        return "custom-skin"
+    return cleaned[:48].rstrip("-") or "custom-skin"
+
+
+def _parse_atlas_frame_key(key: str, default_state: str = "idle") -> tuple[str, str]:
+    """Map a filename stem (e.g. 'walk_SW_00', 'left_paw_01', 'master_idle') to (state, direction)."""
+    low = key.strip().lower().replace("-", "_").replace(".", "_")
+    tokens = [t for t in low.split("_") if t]
+    state = default_state if default_state in _ATLAS_CANONICAL_STATES else "idle"
+    rest_tokens: list[str] = []
+
+    matched = False
+    for st in _ATLAS_CANONICAL_STATES:
+        if low == st or low.startswith(st + "_"):
+            state = st
+            rest = low[len(st) :].lstrip("_")
+            rest_tokens = [t for t in rest.split("_") if t]
+            matched = True
+            break
+    if not matched:
+        for st in _ATLAS_CANONICAL_STATES:
+            if st in tokens or f"_{st}_" in f"_{low}_":
+                state = st
+                rest_tokens = [t for t in tokens if t not in st.split("_")]
+                break
+
+    direction = "S"
+    for tok in rest_tokens:
+        up = tok.upper()
+        if up in _ATLAS_CANONICAL_DIRECTIONS:
+            direction = up
+            break
+    return state, direction
+
+
 def pack_sprite_atlas(
     frames: list[tuple[str, str | Path]],
     output_dir: str | Path,
@@ -926,38 +1013,74 @@ def pack_sprite_atlas(
     frame_height: int = 256,
     baseline_y: int = 224,
     cols: int | None = None,
+    skin_id: str = "custom-skin",
+    default_state: str = "idle",
 ) -> dict[str, Any]:
-    """Pack processed RGBA frames into PNG + lossless RGBA WebP + atlas.json."""
+    """Pack processed RGBA frames into PNG + lossless RGBA WebP + core-spec 1.0.0 atlas.json."""
     if not frames:
         raise ValueError("Cannot pack an empty frame list.")
+    if frame_width < 16 or frame_height < 16:
+        raise ValueError(f"Frame dimensions must be >= 16x16 (got {frame_width}x{frame_height}).")
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     n = len(frames)
-    grid_cols = cols or min(4, max(1, int(math.ceil(math.sqrt(n)))))
-    grid_rows = int(math.ceil(n / grid_cols))
+    max_atlas_dim = 16383  # WebP max dimension (<= atlas.schema.json 16384)
+    max_cols_by_dim = max(1, max_atlas_dim // frame_width)
+    max_rows_by_dim = max(1, max_atlas_dim // frame_height)
+    if n > max_cols_by_dim * max_rows_by_dim:
+        raise ValueError(
+            f"Cannot pack {n} frames of {frame_width}x{frame_height} within {max_atlas_dim}x{max_atlas_dim}px."
+        )
 
-    sheet = np.zeros((grid_rows * frame_height, grid_cols * frame_width, 4), dtype=np.uint8)
-    frame_entries: dict[str, dict[str, Any]] = {}
+    if cols is not None:
+        if cols < 1:
+            raise ValueError(f"cols must be >= 1 (got {cols}).")
+        grid_cols = cols
+    else:
+        pref_max_cols = min(max_cols_by_dim, max(1, 4096 // frame_width))
+        min_cols_for_height = int(math.ceil(n / max_rows_by_dim))
+        auto_cols = max(1, int(math.ceil(math.sqrt(n))))
+        if min_cols_for_height <= pref_max_cols:
+            grid_cols = max(min_cols_for_height, min(pref_max_cols, auto_cols))
+        else:
+            grid_cols = min(max_cols_by_dim, max(min_cols_for_height, auto_cols))
+
+    grid_rows = int(math.ceil(n / grid_cols))
+    atlas_w = grid_cols * frame_width
+    atlas_h = grid_rows * frame_height
+    if atlas_w > max_atlas_dim or atlas_h > max_atlas_dim:
+        raise ValueError(
+            f"Atlas dimensions {atlas_w}x{atlas_h} exceed maximum {max_atlas_dim}px."
+        )
+
+    sheet = np.zeros((atlas_h, atlas_w, 4), dtype=np.uint8)
+    frames_nested: dict[str, dict[str, list[dict[str, Any]]]] = {}
 
     for idx, (key, path) in enumerate(frames):
         arr = load_rgba(path)
         if arr.shape[1] != frame_width or arr.shape[0] != frame_height:
             arr = resize_rgba_premultiplied(arr, (frame_width, frame_height))
-            arr = clean_alpha_threshold(arr, alpha_cutoff=ALPHA_CUTOFF_DEFAULT, keep_multi=True)
+        arr = clean_alpha_threshold(arr, alpha_cutoff=ALPHA_CUTOFF_DEFAULT, keep_multi=True)
         row = idx // grid_cols
         col = idx % grid_cols
         x = col * frame_width
         y = row * frame_height
         sheet[y : y + frame_height, x : x + frame_width] = arr
-        frame_entries[key] = {
-            "x": x,
-            "y": y,
-            "w": frame_width,
-            "h": frame_height,
-            "anchorX": frame_width // 2,
-            "anchorY": baseline_y,
-        }
+
+        anim_state, direction = _parse_atlas_frame_key(key, default_state=default_state)
+        seq = frames_nested.setdefault(anim_state, {}).setdefault(direction, [])
+        seq.append(
+            {
+                "index": len(seq),
+                "x": x,
+                "y": y,
+                "w": frame_width,
+                "h": frame_height,
+                "anchorX": frame_width // 2,
+                "anchorY": baseline_y,
+            }
+        )
 
     png_path = out_dir / f"{atlas_name}.png"
     webp_path = out_dir / f"{atlas_name}.webp"
@@ -969,14 +1092,20 @@ def pack_sprite_atlas(
 
     atlas_doc = {
         "schemaVersion": "1.0.0",
+        "skinId": _sanitize_skin_id(skin_id),
         "imageWebp": webp_path.name,
         "imagePng": png_path.name,
-        "width": sheet.shape[1],
-        "height": sheet.shape[0],
-        "frameWidth": frame_width,
-        "frameHeight": frame_height,
+        "atlasWidth": int(sheet.shape[1]),
+        "atlasHeight": int(sheet.shape[0]),
+        "frameWidth": int(frame_width),
+        "frameHeight": int(frame_height),
         "baselineY": baseline_y,
-        "frames": frame_entries,
+        "baselineTolerancePx": 2,
+        "paddingPx": 0,
+        "pixelRatio": 4,
+        "alphaCutoff": ALPHA_CUTOFF_DEFAULT,
+        "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "frames": frames_nested,
     }
     json_path.write_text(json.dumps(atlas_doc, indent=2, ensure_ascii=False), encoding="utf-8")
     return {
@@ -984,7 +1113,7 @@ def pack_sprite_atlas(
         "webp": str(webp_path),
         "json": str(json_path),
         "frame_count": n,
-        "sheet_size": [sheet.shape[1], sheet.shape[0]],
+        "sheet_size": [int(sheet.shape[1]), int(sheet.shape[0])],
     }
 
 
@@ -1011,6 +1140,7 @@ def render_four_bg_proof(
     parts_strip: list[tuple[str, str | Path]] | None = None,
     parts_strip_title: str = "Modular Rig Parts (7 pieces) & Show-Bones Skeletal Alignment Check",
     show_baseline_ticks: bool = True,
+    inner_hex: str = DEFAULT_INNER_HEX,
 ) -> Path:
     """Render a high-clarity 4-background proof sheet (#FFFFFF, #EDEDED, #1E1E1E, #000000)
     showing every sprite at exact 48px, 64px, and 192px sizes plus optional modular parts strip.
@@ -1054,7 +1184,7 @@ def render_four_bg_proof(
     draw.text((20, 14), title, fill=(255, 255, 255), font=font_title)
     draw.text(
         (20, 44),
-        "Sticker theme: inner #2A303C + outer #FFFFFF + ground shadow rgba(15,23,42,0.16) | alpha < 16 = 0 | red tick = baselineY (grounded)",
+        f"Sticker theme: inner {inner_hex} + outer #FFFFFF + ground shadow rgba(15,23,42,0.16) | alpha < 16 = 0 | red tick = baselineY (grounded)",
         fill=(203, 213, 225),
         font=font_sub,
     )

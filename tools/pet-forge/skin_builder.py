@@ -65,6 +65,25 @@ CANONICAL_STATES = [
 ]
 CANONICAL_VIEWS_5 = ["S", "SW", "W", "NW", "N"]
 MIRROR_MAP = {"SE": "SW", "E": "W", "NE": "NW"}
+DEFAULT_COMPANION_OFFSET_PX: dict[str, int] = {"x": 30, "y": 4}
+CANONICAL_ACTS = [
+    "pet",
+    "wash",
+    "knead",
+    "ear_scratch",
+    "peek_bug",
+    "pounce",
+    "startle",
+]
+CANONICAL_ACT_SPECS: dict[str, dict[str, Any]] = {
+    "pet": {"duration_s": 1.8, "loop": True, "sound": "purr_turn", "effect": "hearts", "directional": False},
+    "wash": {"duration_s": 2.45, "loop": False, "sound": None, "effect": "none", "directional": False},
+    "knead": {"duration_s": 2.65, "loop": False, "sound": None, "effect": "none", "directional": False},
+    "ear_scratch": {"duration_s": 2.35, "loop": False, "sound": None, "effect": "none", "directional": False},
+    "peek_bug": {"duration_s": 2.75, "loop": False, "sound": None, "effect": "none", "directional": False},
+    "pounce": {"duration_s": 0.62, "loop": False, "sound": None, "effect": "none", "directional": True},
+    "startle": {"duration_s": 0.58, "loop": False, "sound": "wake_up", "effect": "none", "directional": False},
+}
 
 
 # ---------------------------------------------------------------------------
@@ -362,7 +381,9 @@ def compose_rig_frame(
     canvas_size: int = 256,
     baseline_y: int = 224,
     inner_hex: str = DEFAULT_INNER_HEX,
+    inner_px: float = 0.9,
     outer_hex: str = DEFAULT_OUTER_HEX,
+    outer_px: float = 3.4,
     flip_x: bool = False,
     prop_rgba: np.ndarray | None = None,
     prop_pose: tuple[float, float, float, float] | None = None,
@@ -419,9 +440,9 @@ def compose_rig_frame(
         target_h_ratio=0.77,
         target_w_ratio=0.78,
         inner_hex=inner_hex,
-        inner_px=0.9,
+        inner_px=inner_px,
         outer_hex=outer_hex,
-        outer_px=3.4,
+        outer_px=outer_px,
         add_shadow=True,
         keep_exact_baseline=True,
     )
@@ -496,44 +517,391 @@ def pack_core_spec_atlas(
     return _write_atlas(skin_id, sheet, frames_json, total, output_dir, frame_size, baseline_y, 0)
 
 
-def _pack_trimmed(flat, frame_size: int, baseline_y: int, pad: int):
+def _pack_trimmed(
+    flat: list[tuple[str, str, int, np.ndarray]],
+    frame_size: int,
+    baseline_y: int,
+    pad: int,
+) -> tuple[np.ndarray, dict[str, dict[str, list[dict[str, Any]]]]]:
     """Cut each frame to its visible box and place the boxes on shelves, tallest first.
 
     offsetX/offsetY say where the box sat in the full frame, so runtimes draw it exactly as if it were untrimmed.
     """
-    boxes = []
-    for key in flat:
-        arr = clean_alpha_threshold(key[3], alpha_cutoff=ALPHA_CUTOFF_DEFAULT, keep_multi=True)
+    if not flat:
+        raise ValueError("No frames provided for trimmed atlas packing.")
+    if pad < 0:
+        raise ValueError(f"pad must be non-negative (got {pad}).")
+
+    boxes: list[tuple[tuple[str, str, int], np.ndarray, int, int]] = []
+    for anim, direction, idx, raw_arr in flat:
+        arr = raw_arr
+        if arr.shape[0] != frame_size or arr.shape[1] != frame_size:
+            arr = resize_rgba_premultiplied(arr, (frame_size, frame_size))
+        arr = clean_alpha_threshold(arr, alpha_cutoff=ALPHA_CUTOFF_DEFAULT, keep_multi=True)
         ys, xs = np.nonzero(arr[..., 3])
-        x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
-        boxes.append((key[:3], arr[y0:y1, x0:x1], x0, y0))
+        if ys.size == 0:
+            crop = np.zeros((1, 1, 4), dtype=np.uint8)
+            x0, y0 = 0, 0
+        else:
+            x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+            crop = arr[y0:y1, x0:x1]
+        boxes.append(((anim, direction, idx), crop, x0, y0))
+
+    max_atlas_dim = 16383  # WebP max dimension (also <= atlas.schema.json 16384)
+    max_w = max(b[1].shape[1] for b in boxes)
+    min_width = max(16, int(math.ceil((max_w + 2 * pad) / 64.0)) * 64)
+    if min_width > max_atlas_dim:
+        raise ValueError(
+            f"Trimmed frame width {max_w} + 2*pad ({pad}) exceeds max atlas width {max_atlas_dim}."
+        )
+
     area = sum((b[1].shape[0] + pad) * (b[1].shape[1] + pad) for b in boxes)
-    width = min(4096, int(math.ceil(math.sqrt(area * 1.06) / 64)) * 64)
-    placed, x, y, shelf = {}, pad, pad, 0
-    for key, img, x0, y0 in sorted(boxes, key=lambda b: (-b[1].shape[0], b[0])):
-        h, w = img.shape[:2]
-        if x + w + pad > width:
-            x, y, shelf = pad, y + shelf + pad, 0
-        placed[key] = (x, y, img, x0, y0)
-        x, shelf = x + w + pad, max(shelf, h)
-    sheet = np.zeros((y + shelf + pad, width, 4), dtype=np.uint8)
+    target_width = max(64, int(math.ceil(math.sqrt(max(1.0, area * 1.06)) / 64.0)) * 64)
+    width = max(min_width, min(4096, target_width))
+
+    def _layout(
+        canvas_w: int,
+    ) -> tuple[dict[tuple[str, str, int], tuple[int, int, np.ndarray, int, int]], int]:
+        placed_map: dict[tuple[str, str, int], tuple[int, int, np.ndarray, int, int]] = {}
+        cx, cy, shelf = pad, pad, 0
+        for key, img, x0, y0 in sorted(boxes, key=lambda b: (-b[1].shape[0], -b[1].shape[1], b[0])):
+            h, w = img.shape[:2]
+            if cx + w + pad > canvas_w and cx > pad:
+                cx, cy, shelf = pad, cy + shelf + pad, 0
+            placed_map[key] = (cx, cy, img, x0, y0)
+            cx, shelf = cx + w + pad, max(shelf, h)
+        return placed_map, cy + shelf + pad
+
+    placed, height = _layout(width)
+    while height > max_atlas_dim and width < max_atlas_dim:
+        width = min(max_atlas_dim, max(width + 512, int(math.ceil(width * 1.5 / 64.0)) * 64))
+        placed, height = _layout(width)
+    if width > max_atlas_dim or height > max_atlas_dim:
+        raise ValueError(
+            f"Packed trimmed atlas dimensions {width}x{height} exceed max {max_atlas_dim}px."
+        )
+
+    width = max(16, width)
+    height = max(16, height)
+    sheet = np.zeros((height, width, 4), dtype=np.uint8)
     frames_json: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for anim, direction, idx, _ in flat:
         px, py, img, x0, y0 = placed[(anim, direction, idx)]
         h, w = img.shape[:2]
         sheet[py : py + h, px : px + w] = img
         frames_json.setdefault(anim, {}).setdefault(direction, []).append(
-            {"index": idx, "x": px, "y": py, "w": w, "h": h, "anchorX": frame_size // 2, "anchorY": baseline_y,
-             "offsetX": x0, "offsetY": y0, "sourceW": frame_size, "sourceH": frame_size}
+            {
+                "index": idx,
+                "x": px,
+                "y": py,
+                "w": w,
+                "h": h,
+                "anchorX": frame_size // 2,
+                "anchorY": baseline_y,
+                "trimmed": True,
+                "offsetX": x0,
+                "offsetY": y0,
+                "sourceW": frame_size,
+                "sourceH": frame_size,
+            }
         )
     return sheet, frames_json
 
 
-def pack_act_atlas(skin_id: str, acts: dict[str, dict[str, list[np.ndarray]]], output_dir: str | Path, *, frame_size: int, baseline_y: int, pad: int = 6) -> dict[str, Any]:
+def pack_act_atlas(
+    skin_id: str,
+    acts: dict[str, dict[str, list[np.ndarray]]],
+    output_dir: str | Path,
+    *,
+    frame_size: int = 256,
+    baseline_y: int = 224,
+    pad: int = 6,
+) -> dict[str, Any]:
     """Pack the optional extra movements into acts.png/webp/json, a second atlas that runtimes load on their own."""
-    flat = [(act, d, i, f) for act, views in acts.items() for d, seq in views.items() for i, f in enumerate(seq)]
+    flat = [
+        (act, d, i, f)
+        for act, views in acts.items()
+        for d, seq in views.items()
+        for i, f in enumerate(seq)
+    ]
+    if not flat:
+        raise ValueError("No act frames provided for act atlas packing.")
     sheet, frames_json = _pack_trimmed(flat, frame_size, baseline_y, pad)
     return _write_atlas(skin_id, sheet, frames_json, len(flat), output_dir, frame_size, baseline_y, pad, "acts")
+
+
+def build_acts_manifest_block(
+    acts_frames: dict[str, dict[str, list[np.ndarray]]],
+    *,
+    atlas_path: str = "atlas/acts.json",
+    specs: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Build a manifest.schema.json-compliant `acts` block from baked act frame sequences."""
+    if not acts_frames:
+        raise ValueError("Cannot build manifest acts block from empty acts_frames.")
+    merged_specs = {**CANONICAL_ACT_SPECS, **(specs or {})}
+    clips: dict[str, dict[str, Any]] = {}
+    for act_id, views in acts_frames.items():
+        if act_id not in CANONICAL_ACTS:
+            raise ValueError(f"Unknown act id {act_id!r}. Allowed: {CANONICAL_ACTS}")
+        if "S" not in views or not views["S"]:
+            raise ValueError(f"Act {act_id!r} must provide at least view 'S' frames.")
+        n = len(views["S"])
+        directional = len(views) > 1
+        if directional:
+            missing_views = [v for v in CANONICAL_VIEWS_5 if v not in views or len(views[v]) != n]
+            if missing_views:
+                raise ValueError(
+                    f"Directional act {act_id!r} requires all 5 canonical views with {n} frames; mismatch in {missing_views}."
+                )
+        spec = merged_specs[act_id]
+        dur_s = float(spec.get("duration_s", 1.5))
+        fps = round(min(120.0, max(1.0, n / max(0.05, dur_s))), 2)
+        clip: dict[str, Any] = {
+            "fps": fps,
+            "loop": bool(spec.get("loop", act_id == "pet")),
+            "frameCount": n,
+            "directional": directional,
+            "effect": str(spec.get("effect", "none")),
+        }
+        sound = spec.get("sound")
+        if sound:
+            clip["sound"] = str(sound)
+        clips[act_id] = clip
+    return {"atlasPath": atlas_path, "clips": clips}
+
+
+def bake_canonical_acts(
+    idle_views: dict[str, np.ndarray],
+    *,
+    happy_pose: np.ndarray | None = None,
+    sit_pose: np.ndarray | None = None,
+    paw_left_pose: np.ndarray | None = None,
+    paw_right_pose: np.ndarray | None = None,
+    stretch_pose: np.ndarray | None = None,
+    surprised_pose: np.ndarray | None = None,
+    cheeky_pose: np.ndarray | None = None,
+    canvas_size: int = 256,
+    baseline_y: int = 224,
+    inner_hex: str = DEFAULT_INNER_HEX,
+    inner_px: float = 0.9,
+    outer_hex: str = DEFAULT_OUTER_HEX,
+    outer_px: float = 3.4,
+    target_h_ratio: float = 0.78,
+    target_w_ratio: float = 0.78,
+) -> dict[str, dict[str, list[np.ndarray]]]:
+    """Bake all 7 canonical autonomous acts from keyed RGBA hero/view sprites.
+
+    Produces clean, baseline-safe, 0-clipping sticker frames for:
+      pet (12f S), wash (14f S), knead (14f S), ear_scratch (14f S),
+      peek_bug (14f S), pounce (10f x 5 canonical views), startle (10f S).
+    """
+    if "S" not in idle_views:
+        raise ValueError("idle_views must contain at least canonical view 'S'.")
+    base_s = idle_views["S"]
+    pose_happy = happy_pose if happy_pose is not None else base_s
+    pose_sit = sit_pose if sit_pose is not None else base_s
+    pose_paw_l = paw_left_pose if paw_left_pose is not None else base_s
+    pose_paw_r = paw_right_pose if paw_right_pose is not None else pose_paw_l
+    pose_stretch = stretch_pose if stretch_pose is not None else base_s
+    pose_surprised = surprised_pose if surprised_pose is not None else base_s
+    pose_cheeky = cheeky_pose if cheeky_pose is not None else base_s
+
+    def _frame(
+        src: np.ndarray,
+        *,
+        sx: float = 1.0,
+        sy: float = 1.0,
+        rot: float = 0.0,
+        ox: float = 0.0,
+        hop: float = 0.0,
+        flip: bool = False,
+        grounded: bool = True,
+    ) -> np.ndarray:
+        return warp_and_ground_sprite(
+            src,
+            canvas_size=canvas_size,
+            baseline_y=baseline_y,
+            target_h_ratio=target_h_ratio,
+            target_w_ratio=target_w_ratio,
+            scale_x=sx,
+            scale_y=sy,
+            rotate_deg=rot,
+            offset_x=ox,
+            hop_y=hop,
+            flip_x=flip,
+            inner_hex=inner_hex,
+            inner_px=inner_px,
+            outer_hex=outer_hex,
+            outer_px=outer_px,
+            add_shadow=True,
+            keep_exact_baseline=grounded,
+        )
+
+    acts: dict[str, dict[str, list[np.ndarray]]] = {}
+
+    # 1. pet (12f loop): blissful purring squish & gentle nuzzle sway
+    acts["pet"] = {
+        "S": [
+            _frame(
+                pose_happy,
+                sx=1.04 + 0.04 * math.sin(2 * math.pi * i / 12),
+                sy=0.94 - 0.04 * math.sin(2 * math.pi * i / 12),
+                rot=4.5 * math.sin(2 * math.pi * i / 12),
+                ox=3.0 * math.sin(2 * math.pi * i / 12),
+            )
+            for i in range(12)
+        ]
+    }
+
+    # 2. wash (14f): rhythmic grooming dip & cheek-wipe cycles
+    wash_seq: list[np.ndarray] = []
+    for i in range(14):
+        u = i / 13.0
+        dip = math.sin(u * math.pi)
+        rub = math.sin(u * 4 * math.pi)
+        src = pose_paw_l if (0.18 < u < 0.82 and rub >= 0) else pose_sit
+        wash_seq.append(
+            _frame(
+                src,
+                sx=1.0 + 0.05 * dip,
+                sy=1.0 - 0.06 * dip + 0.02 * rub,
+                rot=-6.0 * dip + 3.5 * rub,
+                ox=-2.5 * dip + 2.0 * rub,
+            )
+        )
+    acts["wash"] = {"S": wash_seq}
+
+    # 3. knead (14f): alternating left/right cozy biscuit-making rhythm
+    knead_seq: list[np.ndarray] = []
+    for i in range(14):
+        u = i / 13.0
+        beat = math.sin(u * 4 * math.pi)
+        press = abs(beat)
+        src = pose_paw_l if beat >= 0 else pose_paw_r
+        knead_seq.append(
+            _frame(
+                src,
+                sx=1.0 + 0.05 * press,
+                sy=1.0 - 0.05 * press,
+                rot=5.0 * beat,
+                ox=3.5 * beat,
+            )
+        )
+    acts["knead"] = {"S": knead_seq}
+
+    # 4. ear_scratch (14f): tilt head + rapid flutter scratch + settle
+    scratch_seq: list[np.ndarray] = []
+    for i in range(14):
+        u = i / 13.0
+        env = math.sin(u * math.pi)
+        flutter = math.sin(u * 10 * math.pi) * env
+        src = pose_sit if u < 0.15 or u > 0.85 else pose_cheeky
+        scratch_seq.append(
+            _frame(
+                src,
+                sx=1.0 + 0.04 * env,
+                sy=1.0 - 0.05 * env + 0.02 * flutter,
+                rot=10.5 * env + 3.5 * flutter,
+                ox=3.0 * env + 1.5 * flutter,
+            )
+        )
+    acts["ear_scratch"] = {"S": scratch_seq}
+
+    # 5. peek_bug (14f): curious low crouch -> left/right bug tracking wiggle
+    peek_seq: list[np.ndarray] = []
+    for i in range(14):
+        u = i / 13.0
+        crouch = math.sin(u * math.pi)
+        track = math.sin(u * 3 * math.pi)
+        src = pose_cheeky if 0.2 <= u <= 0.8 else pose_sit
+        peek_seq.append(
+            _frame(
+                src,
+                sx=1.0 + 0.07 * crouch,
+                sy=1.0 - 0.09 * crouch,
+                rot=6.5 * track * crouch,
+                ox=8.0 * track * crouch,
+            )
+        )
+    acts["peek_bug"] = {"S": peek_seq}
+
+    # 6. pounce (10f x 5 canonical views): crouch -> airborne leap -> cushioned landing
+    pounce_views: dict[str, list[np.ndarray]] = {}
+    pounce_profile = [
+        # (sx, sy, rot, hop_px, grounded)
+        (1.04, 0.94, 0.0, 0.0, True),
+        (1.10, 0.86, -4.0, 0.0, True),
+        (1.12, 0.84, -6.0, 0.0, True),
+        (0.92, 1.10, 6.0, 12.0, False),
+        (0.94, 1.08, 8.0, 22.0, False),
+        (0.96, 1.05, 5.0, 24.0, False),
+        (0.98, 1.03, 0.0, 16.0, False),
+        (1.02, 0.97, -3.0, 6.0, False),
+        (1.09, 0.89, -2.0, 0.0, True),
+        (1.00, 1.00, 0.0, 0.0, True),
+    ]
+    for view in CANONICAL_VIEWS_5:
+        v_src = idle_views.get(view, base_s)
+        dir_sign = -1.0 if view in ("W", "SW", "NW") else 1.0
+        pounce_views[view] = [
+            _frame(v_src, sx=sx, sy=sy, rot=rot * dir_sign, hop=hop, grounded=gnd)
+            for (sx, sy, rot, hop, gnd) in pounce_profile
+        ]
+    acts["pounce"] = pounce_views
+
+    # 7. startle (10f): instant spook hop -> midair stretch -> bouncy settle
+    startle_profile = [
+        # (use_surprised, sx, sy, rot, hop_px, grounded)
+        (False, 1.06, 0.92, 0.0, 0.0, True),
+        (True, 0.88, 1.14, -5.0, 16.0, False),
+        (True, 0.90, 1.12, 4.0, 24.0, False),
+        (True, 0.94, 1.08, -3.0, 20.0, False),
+        (True, 0.98, 1.04, 2.0, 12.0, False),
+        (True, 1.04, 0.95, 0.0, 4.0, False),
+        (False, 1.10, 0.88, 0.0, 0.0, True),
+        (False, 0.97, 1.04, 0.0, 0.0, True),
+        (False, 1.02, 0.98, 0.0, 0.0, True),
+        (False, 1.00, 1.00, 0.0, 0.0, True),
+    ]
+    acts["startle"] = {
+        "S": [
+            _frame(
+                pose_surprised if use_s else pose_stretch,
+                sx=sx,
+                sy=sy,
+                rot=rot,
+                hop=hop,
+                grounded=gnd,
+            )
+            for (use_s, sx, sy, rot, hop, gnd) in startle_profile
+        ]
+    }
+    return acts
+
+
+def pack_acts_for_skin(
+    skin_id: str,
+    acts_frames: dict[str, dict[str, list[np.ndarray]]],
+    output_dir: str | Path,
+    *,
+    frame_size: int = 256,
+    baseline_y: int = 224,
+    pad: int = 4,
+    atlas_path: str = "atlas/acts.json",
+    specs: dict[str, dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Pack `acts.{png,webp,json}` and return `(atlas_meta, manifest_acts_block)` together."""
+    manifest_acts = build_acts_manifest_block(acts_frames, atlas_path=atlas_path, specs=specs)
+    atlas_meta = pack_act_atlas(
+        skin_id,
+        acts_frames,
+        output_dir,
+        frame_size=frame_size,
+        baseline_y=baseline_y,
+        pad=pad,
+    )
+    return atlas_meta, manifest_acts
 
 
 def _write_atlas(skin_id, sheet, frames_json, total: int, output_dir, frame_size: int, baseline_y: int, padding: int, stem: str = "atlas") -> dict[str, Any]:
@@ -543,8 +911,8 @@ def _write_atlas(skin_id, sheet, frames_json, total: int, output_dir, frame_size
 
     pil = Image.fromarray(sheet, mode="RGBA")
     pil.save(png_path, format="PNG", compress_level=6)
-    # High-quality RGBA WebP (method=4 is fast & keeps crisp sticker edges while compact)
-    pil.save(webp_path, format="WEBP", quality=92, method=4)
+    # High-quality RGBA WebP (quality=96 keeps razor-sharp fur & edges at 96px/128px on Web/Extension)
+    pil.save(webp_path, format="WEBP", quality=96, method=5)
 
     atlas_doc = {
         "schemaVersion": "1.0.0",
@@ -574,7 +942,15 @@ def _write_atlas(skin_id, sheet, frames_json, total: int, output_dir, frame_size
     }
 
 
-def make_square_avatar(head_or_idle_rgba: np.ndarray, dest_path: str | Path, size: int = 128) -> Path:
+def make_square_avatar(
+    head_or_idle_rgba: np.ndarray,
+    dest_path: str | Path,
+    size: int = 128,
+    *,
+    inner_hex: str = "#2A303C",
+    inner_px: float = 1.0,
+    outer_px: float = 2.5,
+) -> Path:
     """Create a crisp circular-friendly 128x128 avatar icon for the skin switcher."""
     cropped, _ = _tight_crop_rgba(head_or_idle_rgba, alpha_thresh=ALPHA_CUTOFF_DEFAULT)
     ch, cw = cropped.shape[:2]
@@ -588,10 +964,10 @@ def make_square_avatar(head_or_idle_rgba: np.ndarray, dest_path: str | Path, siz
     canvas[y0 : y0 + nh, x0 : x0 + nw] = resized
     styled = apply_sticker_outline_and_shadow(
         canvas,
-        inner_hex="#2A303C",
-        inner_px=1.0,
+        inner_hex=inner_hex,
+        inner_px=inner_px,
         outer_hex="#FFFFFF",
-        outer_px=2.5,
+        outer_px=outer_px,
         add_shadow=False,
         alpha_cutoff=ALPHA_CUTOFF_DEFAULT,
     )

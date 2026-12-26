@@ -138,8 +138,28 @@ def _encode_image_b64(image_path: str | Path) -> tuple[str, str]:
     return mime, base64.b64encode(path.read_bytes()).decode("ascii")
 
 
+def _decode_image_data(data: Any) -> bytes | None:
+    """Return raw image bytes from either direct bytes/bytearray (SDK model_dump) or base64 str (REST JSON)."""
+    if data is None:
+        return None
+    if isinstance(data, (bytes, bytearray, memoryview)):
+        raw = bytes(data)
+        return raw if raw else None
+    if isinstance(data, str):
+        stripped = data.strip()
+        if not stripped:
+            return None
+        if stripped.startswith("data:") and "," in stripped:
+            stripped = stripped.split(",", 1)[1]
+        try:
+            return base64.b64decode(stripped)
+        except Exception as exc:
+            raise NanoBananaApiError(f"Failed to base64-decode image payload: {exc}") from exc
+    raise NanoBananaApiError(f"Unsupported image data payload type: {type(data).__name__}")
+
+
 def _extract_images_from_response(payload: dict[str, Any]) -> tuple[list[bytes], str | None]:
-    """Parse image bytes and optional interaction ID from v1beta API JSON."""
+    """Parse image bytes and optional interaction ID from v1beta API JSON or SDK model_dump()."""
     interaction_id = payload.get("id") or payload.get("name")
     images: list[bytes] = []
 
@@ -147,16 +167,15 @@ def _extract_images_from_response(payload: dict[str, Any]) -> tuple[list[bytes],
     for item in payload.get("outputs", []) or []:
         if not isinstance(item, dict):
             continue
-        if item.get("type") == "image" and item.get("data"):
-            images.append(base64.b64decode(item["data"]))
+        blob: bytes | None = None
+        if item.get("type") == "image" and item.get("data") is not None:
+            blob = _decode_image_data(item.get("data"))
         elif "inlineData" in item and isinstance(item["inlineData"], dict):
-            data = item["inlineData"].get("data")
-            if data:
-                images.append(base64.b64decode(data))
+            blob = _decode_image_data(item["inlineData"].get("data"))
         elif "inline_data" in item and isinstance(item["inline_data"], dict):
-            data = item["inline_data"].get("data")
-            if data:
-                images.append(base64.b64decode(data))
+            blob = _decode_image_data(item["inline_data"].get("data"))
+        if blob:
+            images.append(blob)
 
     # 2. generateContent `candidates[].content.parts[]` shape
     for cand in payload.get("candidates", []) or []:
@@ -165,8 +184,10 @@ def _extract_images_from_response(payload: dict[str, Any]) -> tuple[list[bytes],
             if not isinstance(part, dict):
                 continue
             inline = part.get("inlineData") or part.get("inline_data")
-            if isinstance(inline, dict) and inline.get("data"):
-                images.append(base64.b64decode(inline["data"]))
+            if isinstance(inline, dict) and inline.get("data") is not None:
+                blob = _decode_image_data(inline.get("data"))
+                if blob:
+                    images.append(blob)
 
     return images, interaction_id
 
@@ -251,6 +272,7 @@ class NanoBanana3Driver:
         prompt: str,
         *,
         background: BackgroundMode = "transparent",
+        image_size: ImageSize = "2K",
         thinking_level: ThinkingLevel = "high",
         reference_images: list[str | Path] | None = None,
     ) -> dict[str, Any]:
@@ -269,6 +291,7 @@ class NanoBanana3Driver:
                 "thinkingConfig": {"thinkingLevel": thinking_level.upper()},
                 "imageConfig": {
                     "background": background.upper(),
+                    "imageSize": image_size,
                 },
             },
         }
@@ -294,38 +317,52 @@ class NanoBanana3Driver:
             ) from exc
         except urllib.error.URLError as exc:
             raise NanoBananaApiError(f"Network error calling Nano Banana 3: {exc.reason}") from exc
+        except (TimeoutError, json.JSONDecodeError) as exc:
+            raise NanoBananaApiError(f"Nano Banana 3 response error: {exc}") from exc
 
     def _run_via_sdk(
         self,
         payload: dict[str, Any],
         timeout_ms: int,
     ) -> tuple[list[bytes], str | None]:
-        from google import genai  # type: ignore
-
         api_key = get_api_key(self.env_var)
-        client = genai.Client(
-            api_key=api_key,
-            http_options={"api_version": API_VERSION, "timeout": timeout_ms},
-        )
-        kwargs: dict[str, Any] = {
-            "model": payload["model"],
-            "input": payload["input"],
-            "response_format": payload["response_format"],
-            "generation_config": payload["generation_config"],
-        }
-        if "previous_interaction_id" in payload:
-            kwargs["previous_interaction_id"] = payload["previous_interaction_id"]
+        try:
+            from google import genai  # type: ignore
 
-        resp = client.interactions.create(**kwargs)
-        if hasattr(resp, "model_dump"):
-            raw = resp.model_dump()
-        elif hasattr(resp, "to_dict"):
-            raw = resp.to_dict()
-        elif isinstance(resp, dict):
-            raw = resp
-        else:
-            raw = json.loads(json.dumps(resp, default=str))
-        return _extract_images_from_response(raw)
+            client = genai.Client(
+                api_key=api_key,
+                http_options={"api_version": API_VERSION, "timeout": timeout_ms},
+            )
+            interactions = getattr(client, "interactions", None)
+            if interactions is None or not hasattr(interactions, "create"):
+                raise NanoBananaApiError(
+                    "Installed google-genai SDK does not expose client.interactions.create()."
+                )
+            kwargs: dict[str, Any] = {
+                "model": payload["model"],
+                "input": payload["input"],
+                "response_format": payload["response_format"],
+                "generation_config": payload["generation_config"],
+            }
+            if "previous_interaction_id" in payload:
+                kwargs["previous_interaction_id"] = payload["previous_interaction_id"]
+
+            resp = interactions.create(**kwargs)
+            if hasattr(resp, "model_dump"):
+                raw = resp.model_dump()
+            elif hasattr(resp, "to_dict"):
+                raw = resp.to_dict()
+            elif isinstance(resp, dict):
+                raw = resp
+            else:
+                raw = json.loads(json.dumps(resp, default=str))
+            return _extract_images_from_response(raw)
+        except (MissingApiKeyError, NanoBananaApiError):
+            raise
+        except Exception as exc:
+            raise NanoBananaApiError(
+                f"Nano Banana 3 google-genai SDK error ({type(exc).__name__}): {exc}"
+            ) from exc
 
     def generate_transparent_sprite(
         self,
@@ -347,6 +384,7 @@ class NanoBanana3Driver:
             payload = self.build_generate_content_payload(
                 prompt,
                 background=background,
+                image_size=image_size,
                 thinking_level=thinking_level,
                 reference_images=reference_images,
             )
