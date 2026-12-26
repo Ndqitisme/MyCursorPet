@@ -64,6 +64,7 @@ export type {
 
 export { CursorStateMachine } from "./engine/state-machine.js";
 export { ActDirector, type ActInput, type ActOutput } from "./engine/act-director.js";
+export { ThrowToy, type ToyInput, type ToyOutput } from "./engine/throw-toy.js";
 export { FollowerPhysics, type FollowerPhysicsOptions } from "./engine/follower-physics.js";
 export {
   Rig25DRenderer,

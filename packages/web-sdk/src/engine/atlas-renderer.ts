@@ -1,8 +1,8 @@
 /**
  * AtlasRenderer — Renders packed WebP/PNG sprite sheets locked to baselineY,
- * with automatic horizontal mirror (flipX) for SE/E/NE, ground shadow,
- * comic speech bubbles, vector particles (hearts/stars/Zzz/sweat/dust/impacts),
- * and draggable props.
+ * with automatic horizontal mirror (flipX) for SE/E/NE, zero-RAM 70–110ms
+ * clip/view crossfade, ground shadow, comic speech bubbles, vector particles
+ * (hearts/stars/Zzz/sweat/dust/pointer-targeted impacts), and draggable props.
  */
 
 import {
@@ -27,14 +27,22 @@ export interface AtlasRenderOptions {
   /** Extra movement drawn in place of the state's own animation */
   act?: ActId | null;
   direction: Direction8;
-  /** Frame index (if omitted, computed from timeMs & manifest fps) */
+  /** Frame index (if omitted, computed from phase, timeMs & manifest fps) */
   frameIndex?: number;
+  /** Normalized loop phase [0, 1) for continuous distance-coupled stride playback */
+  phase?: number;
   /** Playback elapsed ms (for auto frame index) */
   timeMs?: number;
   /** Optional rotation in degrees (used for roll state) */
   rollAngleDeg?: number;
   /** Explicit flipX override */
   flipX?: boolean;
+  /** Optional runtime motion scaleX/scaleY/tiltDeg (e.g. flip-squeeze, squash spring, velocity bank) */
+  scaleX?: number;
+  scaleY?: number;
+  tiltDeg?: number;
+  /** Monotonic clock ms to enable zero-RAM 70-110ms clip/view transition crossfade (omit under reducedMotion) */
+  nowMs?: number;
   /** Render debug red baselineY line */
   showBaseline?: boolean;
   opacity?: number;
@@ -53,17 +61,22 @@ export interface SpeechBubbleOptions {
   opacity?: number;
 }
 
+type SpriteDraw = readonly [string, Direction8, CanvasImageLike, number, AtlasFrameRect, boolean, number | undefined];
+
 const DEG_TO_RAD = Math.PI / 180;
 
 export class AtlasRenderer {
-  private skin: LoadedSkin | null = null;
+  #skin: LoadedSkin | null = null;
+  #last: SpriteDraw | null = null;
+  #fade: readonly [SpriteDraw, number, number] | null = null;
 
   constructor(skin?: LoadedSkin | null) {
-    if (skin) this.skin = skin;
+    if (skin) this.#skin = skin;
   }
 
   setSkin(skin: LoadedSkin | null): void {
-    this.skin = skin;
+    this.#skin = skin;
+    this.#last = this.#fade = null;
   }
 
   resolveFrame(
@@ -72,120 +85,135 @@ export class AtlasRenderer {
     frameIndex: number,
     act: ActId | null = null
   ): ResolvedAtlasFrame | null {
-    const animMap = act ? this.skin?.acts?.frames[act] : this.skin?.atlas?.frames?.[state];
+    const sk = this.#skin;
+    if (!sk) return null;
+    const animMap = act ? sk.acts?.frames[act] : sk.atlas?.frames?.[state];
     if (!animMap) return null;
 
-    const animSpec: { loop: boolean; mirrorMap?: Partial<Record<Direction8, Direction8>> } | undefined = act
-      ? this.skin?.manifest.acts?.clips[act]
-      : this.skin?.manifest.animations[state];
+    const animSpec: { loop: boolean; directional?: boolean; mirrorMap?: Partial<Record<Direction8, Direction8>> } | undefined = act
+      ? sk.manifest.acts?.clips[act]
+      : sk.manifest.animations[state];
     const cm = CANONICAL_DIRECTION_MAP[direction] ?? CANONICAL_DIRECTION_MAP.S;
     const mappedDir = animSpec?.mirrorMap?.[direction];
 
-    let seq: AtlasFrameRect[] | undefined = animMap[direction];
-    let flipX = false;
     let view: Direction8 = direction;
-
+    let flipX = false;
+    let seq = animMap[direction];
     if (!seq && mappedDir && animMap[mappedDir]) {
       seq = animMap[mappedDir];
       flipX = mappedDir !== direction;
       view = mappedDir;
-    }
-    if (!seq && animMap[cm.view]) {
+    } else if (!seq && animMap[cm.view]) {
       seq = animMap[cm.view];
       flipX = cm.flipX;
       view = cm.view;
+    } else if (!seq) {
+      view = animMap.S ? "S" : (Object.keys(animMap)[0] as Direction8);
+      seq = view ? animMap[view] : undefined;
+      flipX = Boolean(animSpec?.directional && cm.flipX);
     }
-    if (!seq && animMap.S) {
-      seq = animMap.S;
-      flipX = cm.flipX;
-      view = "S";
-    }
-    if (!seq || seq.length === 0) {
-      const firstDir = Object.keys(animMap)[0] as Direction8 | undefined;
-      if (!firstDir || !animMap[firstDir]?.length) return null;
-      seq = animMap[firstDir]!;
-      view = firstDir;
-      flipX = cm.flipX;
-    }
+    if (!seq?.length) return null;
 
-    const loop = animSpec?.loop ?? true;
-    const idx = loop
+    const idx = animSpec?.loop ?? true
       ? ((Math.floor(frameIndex) % seq.length) + seq.length) % seq.length
       : Math.max(0, Math.min(seq.length - 1, Math.floor(frameIndex)));
-
     return { frame: seq[idx], flipX, view, frameCount: seq.length };
   }
 
-  /**
-   * Draw an atlas sprite frame locked precisely to (anchorX, anchorY) / baselineY.
-   * Returns true if drawn, false if atlas/frame is unavailable (caller can fallback to Rig25DRenderer).
-   */
   render(ctx: CanvasRenderingContext2D, opts: AtlasRenderOptions): boolean {
-    const img = opts.act ? this.skin?.acts?.image : this.skin?.atlasImage;
-    const atlas = this.skin?.atlas;
-    if (!img || !atlas) return false;
+    const { x, y, size, state, act, direction, frameIndex, rollAngleDeg, opacity, nowMs } = opts;
+    const sk = this.#skin;
+    if (!sk) return false;
+    const acts = act ? sk.acts : undefined;
+    const img = act ? acts?.image : sk.atlasImage;
+    const frameW = act ? (acts?.frameWidth ?? sk.atlas?.frameWidth) : sk.atlas?.frameWidth;
+    if (!img || !frameW) return false;
 
-    const animSpec = opts.act ? this.skin?.manifest.acts?.clips[opts.act] : this.skin?.manifest.animations[opts.state];
-    const fps = animSpec?.fps ?? 16;
-    const frameIdx =
-      opts.frameIndex !== undefined
-        ? opts.frameIndex
-        : Math.floor(((opts.timeMs ?? 0) / 1000) * fps);
-
-    const resolved = this.resolveFrame(opts.state, opts.direction, frameIdx, opts.act);
+    const fps = (act ? sk.manifest.acts?.clips[act] : sk.manifest.animations[state])?.fps ?? 16;
+    let resolved = this.resolveFrame(state, direction, frameIndex ?? Math.floor(((opts.timeMs ?? 0) / 1000) * fps), act);
     if (!resolved) return false;
 
-    const { frame } = resolved;
+    const scrub3D = state === "roll" && !act && rollAngleDeg !== undefined && resolved.frameCount >= 12;
+    const phase = frameIndex === undefined ? (scrub3D ? rollAngleDeg! / 360 : opts.phase) : undefined;
+    if (phase !== undefined) {
+      resolved = this.resolveFrame(state, direction, Math.floor((((phase % 1) + 1) % 1) * resolved.frameCount), act) ?? resolved;
+    }
+
     const flipX = opts.flipX ?? resolved.flipX;
-    const scale = opts.size / atlas.frameWidth;
-
-    const drawW = frame.w * scale;
-    const drawH = frame.h * scale;
-    const anchorPxX = (frame.anchorX - (frame.offsetX ?? 0)) * scale;
-    const anchorPxY = (frame.anchorY - (frame.offsetY ?? 0)) * scale;
-
-    ctx.save();
-    if (opts.opacity !== undefined && opts.opacity < 1) {
-      ctx.globalAlpha *= opts.opacity;
-    }
-    ctx.translate(opts.x, opts.y);
-
-    // Draw sprite inside its own save/restore so roll rotation NEVER rotates baselineY
-    ctx.save();
-    if (opts.state === "roll" && opts.rollAngleDeg !== undefined) {
-      // A trimmed frame shows where the body is: spin around its middle, not around a fixed height.
-      const spinY = frame.offsetY === undefined ? -opts.size * 0.42 : drawH / 2 - anchorPxY;
-      const spinX = frame.offsetX === undefined ? 0 : (drawW / 2 - anchorPxX) * (flipX ? -1 : 1);
-      ctx.translate(spinX, spinY);
-      ctx.rotate(opts.rollAngleDeg * DEG_TO_RAD);
-      ctx.translate(-spinX, -spinY);
-    }
-
-    if (flipX) {
-      ctx.scale(-1, 1);
-    }
-
-    ctx.drawImage(
+    const key = act ?? state;
+    const cur: SpriteDraw = [
+      key,
+      resolved.view,
       img,
-      frame.x,
-      frame.y,
-      frame.w,
-      frame.h,
-      -anchorPxX,
-      -anchorPxY,
-      drawW,
-      drawH
-    );
-    ctx.restore();
+      frameW,
+      resolved.frame,
+      flipX,
+      state === "roll" && rollAngleDeg !== undefined && !scrub3D ? rollAngleDeg : undefined,
+    ];
 
-    // Always draw baselineY strictly horizontal in unrotated ground coordinates
+    let prevA = 0;
+    let curA = 1;
+    if (nowMs !== undefined) {
+      const prev = this.#last;
+      if (prev && (prev[0] !== key || prev[1] !== cur[1] || prev[5] !== flipX)) {
+        const dur = key === "roll" || prev[0] === "roll" ? 95 : key !== prev[0] ? 85 : 70;
+        this.#fade = [prev, nowMs - 8, dur];
+      }
+      if (this.#fade) {
+        const u = (nowMs - this.#fade[1]) / this.#fade[2];
+        if (u >= 1 || u < 0) this.#fade = null;
+        else {
+          curA = u * u * (3 - 2 * u);
+          prevA = 1 - curA;
+        }
+      }
+      this.#last = cur;
+    } else {
+      this.#last = this.#fade = null;
+    }
+
+    ctx.save();
+    if (opacity !== undefined && opacity < 1) ctx.globalAlpha *= opacity;
+    ctx.translate(x, y);
+
+    const tDeg = opts.tiltDeg ?? 0;
+    const sx0 = opts.scaleX ?? 1;
+    const sy0 = opts.scaleY ?? 1;
+    for (let pi = this.#fade && prevA > 0.01 ? 0 : 1; pi < 2; pi++) {
+      const d = pi ? cur : this.#fade![0];
+      const alpha = pi ? curA : prevA;
+      if (alpha <= 0.01) continue;
+      const [, , dImg, dFW, f, dFlip, rDeg] = d;
+      const sc = size / dFW;
+      const dw = f.w * sc;
+      const dh = f.h * sc;
+      const ax = (f.anchorX - (f.offsetX ?? 0)) * sc;
+      const ay = (f.anchorY - (f.offsetY ?? 0)) * sc;
+      ctx.save();
+      if (alpha < 1) ctx.globalAlpha *= alpha;
+      if (rDeg !== undefined) {
+        const spinY = f.offsetY === undefined ? -size * 0.42 : dh / 2 - ay;
+        const spinX = f.offsetX === undefined ? 0 : (dw / 2 - ax) * (dFlip ? -1 : 1);
+        ctx.translate(spinX, spinY);
+        ctx.rotate(rDeg * DEG_TO_RAD);
+        ctx.translate(-spinX, -spinY);
+      } else if (tDeg) {
+        ctx.rotate(tDeg * DEG_TO_RAD);
+      }
+      const sx = (dFlip ? -1 : 1) * sx0;
+      if (sx !== 1 || sy0 !== 1) ctx.scale(sx, sy0);
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(dImg, f.x, f.y, f.w, f.h, -ax, -ay, dw, dh);
+      ctx.restore();
+    }
+
     if (opts.showBaseline) {
       ctx.strokeStyle = "rgba(239, 68, 68, 0.85)";
       ctx.lineWidth = 1.5;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
-      ctx.moveTo(-opts.size * 0.45, 0);
-      ctx.lineTo(opts.size * 0.45, 0);
+      ctx.moveTo(-size * 0.45, 0);
+      ctx.lineTo(size * 0.45, 0);
       ctx.stroke();
     }
 
@@ -193,9 +221,6 @@ export class AtlasRenderer {
     return true;
   }
 
-  /**
-   * Soft elliptical ground-contact shadow underneath the character.
-   */
   renderShadow(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -212,9 +237,6 @@ export class AtlasRenderer {
     ctx.restore();
   }
 
-  /**
-   * Crisp vector comic speech bubble anchored above the character.
-   */
   renderSpeechBubble(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -226,55 +248,40 @@ export class AtlasRenderer {
     ctx.save();
     if (opts.opacity !== undefined) ctx.globalAlpha *= opts.opacity;
 
-    ctx.font = '700 12px "Be Vietnam Pro", "Nunito", system-ui, -apple-system, sans-serif';
-    const maxW = opts.maxWidth ?? 160;
-    const padX = 10;
-    const measured = Math.min(maxW, Math.ceil(ctx.measureText(text).width));
-    const boxW = Math.max(44, measured + padX * 2);
-    const boxH = 26;
+    ctx.font = '700 12px "Be Vietnam Pro", system-ui, sans-serif';
+    const boxW = Math.max(44, Math.min(opts.maxWidth ?? 160, Math.ceil(ctx.measureText(text).width)) + 20);
     const bx = x - boxW * 0.5;
-    const by = y - boxH - 10;
+    const by = y - 36;
 
-    // Soft shadow
     ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
     ctx.beginPath();
-    ctx.roundRect(bx + 1, by + 2, boxW, boxH, 10);
+    ctx.roundRect(bx + 1, by + 2, boxW, 26, 10);
     ctx.fill();
 
-    // White bubble body + crisp charcoal border
     ctx.fillStyle = "#FFFFFF";
     ctx.strokeStyle = "#2A303C";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(bx, by, boxW, boxH, 10);
+    ctx.roundRect(bx, by, boxW, 26, 10);
     ctx.fill();
     ctx.stroke();
 
-    // Comic pointer tail
     ctx.beginPath();
-    ctx.moveTo(x - 5, by + boxH - 1);
-    ctx.lineTo(x, by + boxH + 7);
-    ctx.lineTo(x + 5, by + boxH - 1);
+    ctx.moveTo(x - 5, by + 25);
+    ctx.lineTo(x, by + 33);
+    ctx.lineTo(x + 5, by + 25);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Seam cover inside tail top
-    ctx.fillStyle = "#FFFFFF";
-    ctx.fillRect(x - 4.5, by + boxH - 2.5, 9, 3);
-
-    // Label text
+    ctx.fillRect(x - 4.5, by + 23.5, 9, 3);
     ctx.fillStyle = "#181A1F";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(text, x, by + boxH * 0.5 + 0.5, boxW - padX * 1.4);
-
+    ctx.fillText(text, x, by + 13.5, boxW - 14);
     ctx.restore();
   }
 
-  /**
-   * Draw vector state particles (hearts, stars, Zzz, sweat, dust, paw impact bursts).
-   */
   renderEffects(
     ctx: CanvasRenderingContext2D,
     effect: EffectId,
@@ -283,10 +290,10 @@ export class AtlasRenderer {
     size: number,
     timeMs: number,
     stateElapsedMs: number,
-    flipX = false
+    flipX = false,
+    atTarget = false
   ): void {
     if (effect === "none" || effect === "speech_bubble") return;
-
     ctx.save();
     const s = size / 64;
 
@@ -295,13 +302,11 @@ export class AtlasRenderer {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       for (let i = 0; i < 3; i++) {
-        const phase = ((timeMs / 1600) + i / 3) % 1;
-        const zx = x + (14 + phase * 18 + Math.sin(phase * 6) * 4) * s;
-        const zy = y - (24 + phase * 34) * s;
+        const phase = (timeMs / 1600 + i / 3) % 1;
         const alpha = phase < 0.2 ? phase / 0.2 : phase > 0.75 ? (1 - phase) / 0.25 : 1;
         ctx.save();
         ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-        ctx.translate(zx, zy);
+        ctx.translate(x + (14 + phase * 18 + Math.sin(phase * 6) * 4) * s, y - (24 + phase * 34) * s);
         ctx.scale(0.75 + phase * 0.45, 0.75 + phase * 0.45);
         ctx.lineWidth = 3;
         ctx.strokeStyle = "#FFFFFF";
@@ -312,16 +317,13 @@ export class AtlasRenderer {
       }
     } else if (effect === "hearts") {
       for (let i = 0; i < 4; i++) {
-        const phase = ((stateElapsedMs / 950) + i * 0.25) % 1;
+        const phase = (stateElapsedMs / 950 + i * 0.25) % 1;
         const angle = -Math.PI * 0.5 + (i - 1.5) * 0.42;
         const dist = (18 + phase * 34) * s;
-        const hx = x + Math.cos(angle) * dist;
-        const hy = y - 28 * s + Math.sin(angle) * dist * 0.85;
-        const alpha = phase > 0.7 ? (1 - phase) / 0.3 : 1;
         const r = (4.5 + (1 - phase) * 2.5) * s;
         ctx.save();
-        ctx.globalAlpha = Math.max(0, alpha);
-        ctx.translate(hx, hy);
+        ctx.globalAlpha = Math.max(0, phase > 0.7 ? (1 - phase) / 0.3 : 1);
+        ctx.translate(x + Math.cos(angle) * dist, y - 28 * s + Math.sin(angle) * dist * 0.85);
         ctx.fillStyle = i % 2 === 0 ? "#F5B731" : "#F472B6";
         ctx.strokeStyle = "#FFFFFF";
         ctx.lineWidth = 1.6;
@@ -334,12 +336,23 @@ export class AtlasRenderer {
         ctx.restore();
       }
     } else if (effect === "stars") {
-      const orbitY = y - 48 * s;
+      ctx.fillStyle = "#F5B731";
+      ctx.strokeStyle = "#2A303C";
+      ctx.lineWidth = 1.2;
       for (let i = 0; i < 3; i++) {
-        const a = (timeMs / 240) + (i * Math.PI * 2) / 3;
+        const a = timeMs / 240 + (i * Math.PI * 2) / 3;
         const sx = x + Math.cos(a) * 22 * s;
-        const sy = orbitY + Math.sin(a) * 6 * s;
-        this.drawStar(ctx, sx, sy, 5 * s, 2.2 * s, "#F5B731", "#2A303C");
+        const sy = y - 48 * s + Math.sin(a) * 6 * s;
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const r = (k % 2 === 0 ? 5 : 2.2) * s;
+          const t = (k * Math.PI) / 5 - Math.PI / 2;
+          if (k === 0) ctx.moveTo(sx + Math.cos(t) * r, sy + Math.sin(t) * r);
+          else ctx.lineTo(sx + Math.cos(t) * r, sy + Math.sin(t) * r);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
       }
     } else if (effect === "sweat") {
       const phase = (timeMs / 650) % 1;
@@ -356,78 +369,55 @@ export class AtlasRenderer {
       ctx.fill();
       ctx.stroke();
     } else if (effect === "dust") {
+      ctx.fillStyle = "#F1F5F9";
+      ctx.strokeStyle = "rgba(42, 48, 60, 0.55)";
+      ctx.lineWidth = Math.max(1, 1.2 * s);
       for (let i = 0; i < 3; i++) {
-        const phase = ((timeMs / 420) + i * 0.33) % 1;
-        const dx = x - (11 + phase * 19) * s * (flipX ? 1 : -1);
-        const dy = y - (3 + phase * 9) * s;
-        const r = (3.4 + phase * 4.2) * s;
+        const phase = (timeMs / 420 + i * 0.33) % 1;
         ctx.globalAlpha = (1 - phase) * 0.86;
-        ctx.fillStyle = "#F1F5F9";
-        ctx.strokeStyle = "rgba(42, 48, 60, 0.55)";
-        ctx.lineWidth = Math.max(1, 1.2 * s);
         ctx.beginPath();
-        ctx.arc(dx, dy, r, 0, Math.PI * 2);
+        ctx.arc(x - (11 + phase * 19) * s * (flipX ? 1 : -1), y - (3 + phase * 9) * s, (3.4 + phase * 4.2) * s, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
-    } else if (
-      effect === "impact_left" ||
-      effect === "impact_right" ||
-      effect === "impact_both"
-    ) {
-      const p = Math.min(1, stateElapsedMs / 320);
-      const alpha = 1 - p;
-      const sideX = effect === "impact_left" ? -18 : effect === "impact_right" ? 18 : 0;
-      const ix = x + sideX * s;
-      const iy = y - 24 * s;
-      const rays = effect === "impact_both" ? 8 : 5;
-      ctx.globalAlpha = Math.max(0, alpha);
-      ctx.strokeStyle = effect === "impact_both" ? "#F97316" : "#F5B731";
-      ctx.lineWidth = 2.4 * s;
-      ctx.lineCap = "round";
-      for (let i = 0; i < rays; i++) {
-        const ang = (i / rays) * Math.PI * 2 + 0.2;
-        const r0 = (6 + p * 8) * s;
-        const r1 = (13 + p * 14) * s;
+    } else if (effect === "impact_left" || effect === "impact_right" || effect === "impact_both") {
+      const t = stateElapsedMs - 110;
+      if (t >= 0 && t <= 220) {
+        const p = t / 220;
+        const both = effect === "impact_both";
+        const d = atTarget ? 0.12 : 0.2;
+        const offsets = both ? [-d, d] : [atTarget ? 0 : effect === "impact_left" ? -d : d];
+        const iy = atTarget ? y : y - 0.14 * size;
+        const rk = both && atTarget ? 1.45 : 1;
+        const alpha = Math.max(0, 1 - p);
+        ctx.strokeStyle = both ? "#F97316" : "#F5B731";
+        ctx.globalAlpha = alpha * 0.6;
+        ctx.lineWidth = 1.6 * rk * s;
         ctx.beginPath();
-        ctx.moveTo(ix + Math.cos(ang) * r0, iy + Math.sin(ang) * r0);
-        ctx.lineTo(ix + Math.cos(ang) * r1, iy + Math.sin(ang) * r1);
+        ctx.ellipse(x + (both ? 0 : offsets[0] * size), atTarget ? y : y - 2 * s, (8 + p * 14) * rk * s, (3 + p * 5) * rk * s, 0, 0, Math.PI * 2);
         ctx.stroke();
+
+        ctx.globalAlpha = alpha;
+        ctx.lineWidth = 2.2 * s;
+        ctx.lineCap = "round";
+        for (const off of offsets) {
+          const ix = x + off * size;
+          for (let i = 0; i < 5; i++) {
+            const ang = (i / 5) * Math.PI * 2 + 0.2;
+            const r0 = (4 + p * 6) * s;
+            const r1 = (10 + p * 11) * s;
+            ctx.beginPath();
+            ctx.moveTo(ix + Math.cos(ang) * r0, iy + Math.sin(ang) * r0);
+            ctx.lineTo(ix + Math.cos(ang) * r1, iy + Math.sin(ang) * r1);
+            ctx.stroke();
+          }
+        }
       }
     }
 
     ctx.restore();
   }
 
-  private drawStar(
-    ctx: CanvasRenderingContext2D,
-    cx: number,
-    cy: number,
-    outerR: number,
-    innerR: number,
-    fill: string,
-    stroke: string
-  ): void {
-    ctx.beginPath();
-    for (let i = 0; i < 10; i++) {
-      const r = i % 2 === 0 ? outerR : innerR;
-      const a = (i * Math.PI) / 5 - Math.PI / 2;
-      const px = cx + Math.cos(a) * r;
-      const py = cy + Math.sin(a) * r;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.fillStyle = fill;
-    ctx.fill();
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-  }
-
-  /**
-   * Render a draggable prop (loaded sprite image or clean procedural carrot/yarn fallback).
-   */
   renderProp(
     ctx: CanvasRenderingContext2D,
     propImg: CanvasImageLike | null,
@@ -440,7 +430,8 @@ export class AtlasRenderer {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(angleRad);
-    if (propImg) {
+      if (propImg) {
+      ctx.imageSmoothingQuality = "high";
       ctx.drawImage(propImg, -size * 0.5, -size * 0.5, size, size);
     } else if (propId.includes("yarn")) {
       const r = size * 0.42;
@@ -457,7 +448,6 @@ export class AtlasRenderer {
       ctx.arc(-r * 0.2, 0, r * 0.65, -0.8, 1.4);
       ctx.stroke();
     } else {
-      // Crisp vector carrot fallback
       const s = size / 36;
       ctx.fillStyle = "#F97316";
       ctx.strokeStyle = "#2A303C";

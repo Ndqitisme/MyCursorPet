@@ -11,20 +11,21 @@ import { AtlasRenderer } from "../engine/atlas-renderer.js";
 import { FollowerPhysics } from "../engine/follower-physics.js";
 import { Rig25DRenderer } from "../engine/rig-renderer.js";
 import { CursorStateMachine } from "../engine/state-machine.js";
+import { ThrowToy } from "../engine/throw-toy.js";
 import { createFallbackSkin, loadSkinFromUrl, loadSkinFromZip } from "../loader/skin-loader.js";
-import { CANONICAL_DIRECTION_MAP } from "../types.js";
+import { CANONICAL_DIRECTION_MAP, DIRECTIONS } from "../types.js";
 import type {
   ActClip,
   ActId,
   CursorMode,
   CursorPetController,
   CursorPetOptions,
+  FollowerState,
   LanguageCode,
   LoadedSkin,
   PetSnapshot,
   Point2D,
   PropRenderState,
-  Direction8,
   SkinState,
   StateMachineEvent,
   StateSnapshot,
@@ -33,499 +34,188 @@ import type {
 
 const REPLACE_STYLE_ID = "mycursorpet-replace-cursor-style";
 const REPLACE_HTML_CLASS = "mycursorpet-replace-active";
-/** Pointer motion is reported once it spans SAMPLE_MIN_MS and SAMPLE_MIN_PX, or SAMPLE_MAX_MS at the latest. */
-const SAMPLE_MIN_MS = 32;
-const SAMPLE_MAX_MS = 100;
-const SAMPLE_MIN_PX = 4;
-
-/** After a short rest the idle pet turns, one view at a time, until its face is visible. */
-function turnTowardViewer(direction: Direction8, idleMs: number): Direction8 {
-  const steps = Math.floor((idleMs - 350) / 90) + 1;
-  const ring: Direction8[] = ["S", "SW", "W", "NW", "N", "NE", "E", "SE"];
-  const i = ring.indexOf(direction);
-  const away = i > 4 ? 8 - i : i;
-  if (steps <= 0 || away <= 1) return direction;
-  const now = Math.max(1, away - steps);
-  return ring[i > 4 ? 8 - now : now];
-}
-
-/** Pet speed at which each gait plays at its authored fps. */
-const GAIT_REF_PX_PER_SEC: Partial<Record<SkinState, number>> = { walk: 220, drag_toy: 220, run: 900 };
 const FIXED_STEP_MS = 1000 / 60;
+const DEFAULT_OFFSET: Point2D = { x: 30, y: 4 };
 
-const REPLACE_CURSOR_CSS = `
-html.${REPLACE_HTML_CLASS},
-html.${REPLACE_HTML_CLASS} body,
-html.${REPLACE_HTML_CLASS} *,
-html.${REPLACE_HTML_CLASS} *::before,
-html.${REPLACE_HTML_CLASS} *::after,
-html.${REPLACE_HTML_CLASS} a,
-html.${REPLACE_HTML_CLASS} button,
-html.${REPLACE_HTML_CLASS} input,
-html.${REPLACE_HTML_CLASS} select,
-html.${REPLACE_HTML_CLASS} textarea,
-html.${REPLACE_HTML_CLASS} [role="button"] {
-  cursor: none !important;
-}
-${[":fullscreen", ":modal", ":popover-open"]
-  // The top layer covers the pet, so the real pointer has to come back there. One rule per
-  // selector: a browser that does not know one of them drops only that rule.
-  .map((s) => `html.${REPLACE_HTML_CLASS} body ${s}, html.${REPLACE_HTML_CLASS} body ${s} * { cursor: revert !important; }`)
-  .join("\n")}
-`;
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+const expA = (dtMs: number, tauMs: number): number => 1 - Math.exp(-dtMs / tauMs);
+const isGait = (s: SkinState): boolean => s === "walk" || s === "run" || s === "drag_toy";
+const isClick = (s: SkinState): boolean => s === "left_paw" || s === "right_paw" || s === "both_paws";
+const toErr = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)));
 
-const HOST_SHADOW_CSS = `
-:host {
-  all: initial !important;
-  pointer-events: none !important;
-  position: fixed !important;
-  inset: 0 !important;
-  top: 0 !important;
-  left: 0 !important;
-  width: 100vw !important;
-  height: 100vh !important;
-  z-index: 2147483647 !important;
-  overflow: hidden !important;
-  contain: layout style paint !important;
-  background: transparent !important;
-  border: 0 !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  display: block !important;
-  user-select: none !important;
-  -webkit-user-select: none !important;
-}
-:host([hidden]),
-:host([data-disabled="true"]) {
-  display: none !important;
-}
-canvas {
-  all: initial !important;
-  pointer-events: none !important;
-  display: block !important;
-  position: absolute !important;
-  inset: 0 !important;
-  width: 100% !important;
-  height: 100% !important;
-  background: transparent !important;
-  border: 0 !important;
-  margin: 0 !important;
-  padding: 0 !important;
-}
-`;
+const REPLACE_H = `html.${REPLACE_HTML_CLASS}`;
+const REPLACE_CURSOR_CSS = `${"| body| *| *::before| *::after| a| button| input| select| textarea| [role=\"button\"]"
+  .split("|")
+  .map((s) => `${REPLACE_H}${s}`)
+  .join(",")}{cursor:none!important}${":fullscreen|:modal|:popover-open"
+  .split("|")
+  .map((s) => `${REPLACE_H} body ${s},${REPLACE_H} body ${s} *{cursor:revert!important}`)
+  .join("")}`;
 
-function applyInlineHostGuard(el: HTMLElement): void {
-  el.style.setProperty("pointer-events", "none", "important");
-  el.style.setProperty("position", "fixed", "important");
-  el.style.setProperty("inset", "0", "important");
-  el.style.setProperty("width", "100vw", "important");
-  el.style.setProperty("height", "100vh", "important");
-  el.style.setProperty("z-index", "2147483647", "important");
-  el.style.setProperty("overflow", "hidden", "important");
-  el.style.setProperty("background", "transparent", "important");
-  el.style.setProperty("border", "0", "important");
-  el.style.setProperty("margin", "0", "important");
-  el.style.setProperty("padding", "0", "important");
-}
+const HOST_CSS =
+  "pointer-events:none;position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483647;overflow:hidden;background:transparent;border:0;margin:0;padding:0";
+const HOST_SHADOW_CSS = `:host{all:initial!important;${HOST_CSS.replace(/:/g, ": ").replace(/;|$/g, " !important;")}contain:layout style paint!important;display:block!important;user-select:none!important;-webkit-user-select:none!important}:host([hidden]),:host([data-disabled="true"]){display:none!important}`;
 
-function isLoadedSkinObject(val: unknown): val is LoadedSkin {
-  return Boolean(
-    val &&
-      typeof val === "object" &&
-      "manifest" in val &&
-      typeof (val as LoadedSkin).id === "string"
+const imp = (el: HTMLElement | null | undefined, k: string, v: string): void => {
+  el?.style?.setProperty(k, v, "important");
+};
+const setCss = (el: HTMLElement | null | undefined, css: string): void => {
+  for (const s of css.split(";")) {
+    const [k, v] = s.split(":");
+    imp(el, k, v);
+  }
+};
+
+export function createCursorPet(
+  options: CursorPetOptions = {},
+  existingHost?: HTMLElement
+): CursorPetController {
+  let hostEl: HTMLElement | null = null;
+  let ownsHost = false;
+  let shadow: ShadowRoot | null = null;
+  let canvas: HTMLCanvasElement | null = null;
+  let ctx: CanvasRenderingContext2D | null = null;
+
+  const sm = new CursorStateMachine();
+  const toy = new ThrowToy();
+  const acts = new ActDirector();
+  const rigRenderer = new Rig25DRenderer();
+  const atlasRenderer = new AtlasRenderer();
+
+  let toyEl: HTMLElement | null = null;
+  let replaceSheet: CSSStyleSheet | null = null;
+  let act = { act: null } as ActOutput;
+  let propState: PropRenderState | null = null;
+  let companionOffset: Point2D = { x: 0, y: 0 };
+
+  let skinBaseUrl = options.skinBaseUrl ?? "";
+  let mode: CursorMode = options.mode ?? "companion";
+  let scale = Number.isFinite(options.scale ?? 64) ? clamp(Math.round(options.scale ?? 64), 24, 256) : 64;
+  let language: LanguageCode = options.language ?? "vi";
+  let showBones = Boolean(options.showBones);
+  let enabled = options.enabled !== false;
+  const allowTouch = Boolean(options.allowTouch);
+  const offsetOverride = options.companionOffsetPx;
+
+  let reducedMotion = false;
+  let touchHidden = false;
+  let hiddenByVis = false;
+  let destroyed = false;
+  let skinReady = true;
+  let ownsSkin = true;
+  let skinLoadToken = 0;
+
+  let pointerX = 160;
+  let pointerY = 160;
+  let aimX = 160;
+  let aimY = 160;
+  let hasSeenPointer = false;
+  let sampledX = 0;
+  let sampledY = 0;
+  let sampleMs = 0;
+  let heldPointerX = 0;
+  let heldPointerY = 0;
+
+  // Compact motion state arrays keep closure variable pressure low (1-letter minification)
+  // r = [state(0=off,1=rolling,2=done), ms, deg, vel, dir, rate, activeMs, turns, wheelPx]
+  const roll = [0, 0, 0, 0, 1, 0, 0, 0, 0];
+  // m = [gaitPhase, flipSqueeze, leanDeg, vxLag, sqPos, sqVel, lastClickElapsed, typedAtMs, opacity]
+  const mot = [0, 1, 0, 0, 0, 0, 0, -1, 1];
+  // c = [lastFrameMs, smClockMs, physAccumMs, elapsedMs, fps, fpsAccumMs, fpsFrames, heldMs, heldDistPx]
+  const clk = [0, 0, 0, 0, 60, 0, 0, -1, 0];
+
+  let rafId: number | null = null;
+  let smClockReady = false;
+  let toyDragActive = false;
+  let leftDown = false;
+  let chasing = false;
+  let lastFlipX = false;
+  let lastMotionState: SkinState = "idle";
+  let wasLeap = false;
+  let clickKickDone = false;
+
+  let speechText: string | null = null;
+  let speechUntilMs = 0;
+  let speechIndex = 0;
+  let lastNotifiedState: SkinState = "idle";
+  let lastNotifiedDir = "S";
+  const listeners = new Set<(snapshot: PetSnapshot) => void>();
+  let cleanups: Array<() => void> = [];
+  if (options.onStateChange) listeners.add(options.onStateChange);
+
+  let skin: LoadedSkin = createFallbackSkin(
+    typeof options.skin === "string" && !options.skin.includes("/") ? options.skin : "snowball"
   );
-}
 
-function isTouchOnlyDevice(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  try {
-    return window.matchMedia("(pointer: coarse) and (hover: none)").matches;
-  } catch {
-    return false;
+  const physics = new FollowerPhysics({
+    mode,
+    companionOffsetPx: offsetOverride ?? skin.manifest.companionOffsetPx ?? DEFAULT_OFFSET,
+  });
+  const soundEngine = new SoundEngine({
+    volume: options.volume ?? 0.75,
+    muted: Boolean(options.muted),
+    preset: skin.manifest.soundSynthPreset ?? "bunny",
+  });
+
+  rigRenderer.setSkin(skin);
+  atlasRenderer.setSkin(skin);
+  soundEngine.setSkin(skin);
+
+  const isVisible = (): boolean => !destroyed && enabled && !reducedMotion && !touchHidden;
+  const isRunning = (): boolean => isVisible() && !hiddenByVis;
+
+  function applyOffset(): void {
+    const o = skin.manifest.companionOffsetPx ?? DEFAULT_OFFSET;
+    const k = scale / 64;
+    companionOffset = offsetOverride ?? { x: o.x * k, y: o.y * k };
+    physics.setCompanionOffset(companionOffset);
+    physics.setTarget(pointerX, pointerY);
   }
-}
 
-class CursorPetRuntime implements CursorPetController {
-  private hostEl: HTMLElement | null = null;
-  private ownsHost = false;
-  private shadow: ShadowRoot | null = null;
-  private canvas: HTMLCanvasElement | null = null;
-  private ctx: CanvasRenderingContext2D | null = null;
-
-  private sm = new CursorStateMachine();
-  private physics: FollowerPhysics;
-  /** Step clock for walk/run/drag_toy: runs faster or slower with the pet's real speed. */
-  private gaitMs = 0;
-  /** Pointer motion not yet reported to the state machine, and the time it covers. */
-  private sampledX = 0;
-  private sampledY = 0;
-  private sampleMs = 0;
-  private heldPointerX = 0;
-  private heldPointerY = 0;
-  /** Continuous roll: the state machine restarts its clock and jumps its angle on every wheel event. */
-  private rollMs = 0;
-  private rollVisualDeg = 0;
-  private rollTargetDeg = 0;
-  private rollLastDeg = 0;
-  /** Left button held and moving: pushes the toy, as on the desktop apps. */
-  private heldMs = -1;
-  private heldDistPx = 0;
-  private toyDragActive = false;
-  /** Fades while the user types; -1 = pointer moved since the last key. */
-  private typedAtMs = -1;
-  private opacity = 1;
-  /** False until the requested skin is in, so no stand-in animal flashes first. */
-  private skinReady = true;
-  private replaceSheet: CSSStyleSheet | null = null;
-  private acts = new ActDirector();
-  private act: ActOutput = { act: null, actMs: 0, started: false, speed: 0, hold: false, leap: null };
-  private rigRenderer = new Rig25DRenderer();
-  private atlasRenderer = new AtlasRenderer();
-  private soundEngine: SoundEngine;
-
-  private skin: LoadedSkin;
-  private ownsCurrentSkin = true;
-  private skinBaseUrl: string;
-  private skinLoadToken = 0;
-
-  private mode: CursorMode;
-  private scale: number;
-  private language: LanguageCode;
-  private showBones: boolean;
-  private enabled: boolean;
-  private allowTouch: boolean;
-  private ignoreReducedMotion: boolean;
-  private hotkeyEnabled: boolean;
-  private companionOffsetOverride?: Point2D;
-
-  private reducedMotionActive = false;
-  private touchHidden = false;
-  private hiddenByVisibility = false;
-  private destroyed = false;
-
-  private pointerX = 160;
-  private pointerY = 160;
-  private hasSeenPointer = false;
-
-  private rafId: number | null = null;
-  private lastFrameMs = 0;
-  private smClockMs = 0;
-  private smClockReady = false;
-  private physicsAccumulatorMs = 0;
-  private elapsedClockMs = 0;
-  private fps = 60;
-  private fpsAccumMs = 0;
-  private fpsFrames = 0;
-
-  private speechText: string | null = null;
-  private speechUntilMs = 0;
-  private speechIndex = 0;
-  private propState: PropRenderState | null = null;
-
-  private lastNotifiedState: SkinState = "idle";
-  private lastNotifiedDirection = "S";
-  private listeners: Set<(snapshot: PetSnapshot) => void> = new Set();
-  private cleanups: Array<() => void> = [];
-
-  private onSkinLoaded?: (skin: LoadedSkin) => void;
-  private onError?: (error: Error) => void;
-
-  constructor(options: CursorPetOptions = {}, existingHost?: HTMLElement) {
-    this.skinBaseUrl = options.skinBaseUrl ?? "";
-    this.mode = options.mode ?? "companion";
-    this.scale = this.clampScale(options.scale ?? 64);
-    this.language = options.language ?? "vi";
-    this.showBones = Boolean(options.showBones);
-    this.enabled = options.enabled !== false;
-    this.allowTouch = Boolean(options.allowTouch);
-    this.ignoreReducedMotion = Boolean(options.ignoreReducedMotion);
-    this.hotkeyEnabled = options.hotkey !== false;
-    this.companionOffsetOverride = options.companionOffsetPx;
-    this.onSkinLoaded = options.onSkinLoaded;
-    this.onError = options.onError;
-
-    if (options.onStateChange) {
-      this.listeners.add(options.onStateChange);
-    }
-
-    const initialId = typeof options.skin === "string" && !options.skin.includes("/")
-      ? options.skin
-      : "snowball";
-    this.skin = createFallbackSkin(initialId);
-
-    this.physics = new FollowerPhysics({
-      mode: this.mode,
-      companionOffsetPx:
-        this.companionOffsetOverride ?? this.skin.manifest.companionOffsetPx ?? { x: 28, y: 24 },
-    });
-    this.soundEngine = new SoundEngine({
-      volume: options.volume ?? 0.75,
-      muted: Boolean(options.muted),
-      preset: this.skin.manifest.soundSynthPreset ?? "bunny",
-    });
-
-    this.rigRenderer.setSkin(this.skin);
-    this.atlasRenderer.setSkin(this.skin);
-    this.soundEngine.setSkin(this.skin);
-
-    if (typeof window !== "undefined") {
-      this.pointerX = Math.round(window.innerWidth * 0.5);
-      this.pointerY = Math.round(window.innerHeight * 0.5);
-      this.physics.snapTo(this.pointerX, this.pointerY);
-      this.mount(options.container, existingHost);
-      this.setupGuardsAndEvents();
-      this.syncActiveLoop();
-    }
-
-    this.applyCompanionOffset();
-    if (options.skin) {
-      this.skinReady = false;
-      this.syncReplaceCursorStyle();
-      void this.setSkin(options.skin);
+  function emit(force = true): void {
+    if (!force && !listeners.size) return;
+    const snap = getSnapshot();
+    for (const cb of listeners) {
+      try {
+        cb(snap);
+      } catch {}
     }
   }
 
-  /** The manifest offset is authored for a 64px pet and grows with it; an explicit option is used as given. */
-  private applyCompanionOffset(): void {
-    const o = this.skin.manifest.companionOffsetPx ?? { x: 28, y: 24 };
-    const k = this.scale / 64;
-    this.physics.setCompanionOffset(this.companionOffsetOverride ?? { x: o.x * k, y: o.y * k });
-    this.physics.setTarget(this.pointerX, this.pointerY);
+  function handleSideEffects(snap: StateSnapshot, customSpeech?: string, vol?: number): StateSnapshot {
+    if (snap.sound) soundEngine.play(snap.sound, vol);
+    if (snap.effect === "speech_bubble" || customSpeech) {
+      const m = skin.manifest;
+      const lines = m.stateSpeechLines?.[snap.state]?.[language] ?? m.speechLines?.[language] ?? m.speechLines?.en ?? ["!"];
+      speechText = customSpeech ?? lines[speechIndex % lines.length];
+      if (!customSpeech) speechIndex++;
+      speechUntilMs = clk[3] + Math.max(700, sm.getStateDurationMs() ?? 900);
+    }
+    if (snap.state !== lastNotifiedState || snap.direction !== lastNotifiedDir) {
+      lastNotifiedState = snap.state;
+      lastNotifiedDir = snap.direction;
+      emit(false);
+    }
+    return snap;
   }
 
-  private markSkinReady(): void {
-    this.skinReady = true;
-    this.syncReplaceCursorStyle();
-  }
+  const stepSm = (ev: StateMachineEvent, speech?: string, vol?: number): StateSnapshot =>
+    handleSideEffects(sm.step(ev), speech, vol);
 
-  private endToyDrag(): void {
-    this.heldMs = -1;
-    if (!this.toyDragActive) return;
-    this.toyDragActive = false;
-    this.handleTransitionSideEffects(this.sm.step({ type: "drag_end", dtMs: 0 }));
-  }
-
-  private clampScale(px: number): number {
-    if (!Number.isFinite(px)) return 64;
-    return Math.max(24, Math.min(256, Math.round(px)));
-  }
-
-  private mount(container?: HTMLElement, existingHost?: HTMLElement): void {
+  function removeReplaceCss(): void {
     if (typeof document === "undefined") return;
-
-    if (existingHost) {
-      this.hostEl = existingHost;
-      this.ownsHost = false;
-    } else {
-      const host = document.createElement("mycursorpet-layer");
-      host.setAttribute("data-mycursorpet-host", "true");
-      host.setAttribute("aria-hidden", "true");
-      const target = container ?? document.body ?? document.documentElement;
-      target.appendChild(host);
-      this.hostEl = host;
-      this.ownsHost = true;
+    document.documentElement?.classList?.remove(REPLACE_HTML_CLASS);
+    const el = document.getElementById(REPLACE_STYLE_ID);
+    el?.parentNode?.removeChild(el);
+    if (replaceSheet) {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== replaceSheet);
+      replaceSheet = null;
     }
-
-    applyInlineHostGuard(this.hostEl);
-    this.shadow = this.hostEl.shadowRoot ?? this.hostEl.attachShadow({ mode: "open" });
-
-    // Clear any stale shadow nodes when reusing a custom element
-    while (this.shadow.firstChild) {
-      this.shadow.removeChild(this.shadow.firstChild);
-    }
-
-    const styleEl = document.createElement("style");
-    styleEl.textContent = HOST_SHADOW_CSS;
-
-    const canvas = document.createElement("canvas");
-    canvas.setAttribute("aria-hidden", "true");
-    // Set through CSSOM as well: a strict page CSP blocks the <style> element above.
-    for (const [k, v] of [["position", "absolute"], ["inset", "0"], ["width", "100%"], ["height", "100%"], ["pointer-events", "none"]]) {
-      canvas.style?.setProperty(k, v, "important");
-    }
-
-    this.shadow.appendChild(styleEl);
-    this.shadow.appendChild(canvas);
-
-    this.canvas = canvas;
-    this.ctx = canvas.getContext("2d");
-    this.resizeCanvas();
   }
 
-  private resizeCanvas(): void {
-    if (!this.canvas || !this.ctx || typeof window === "undefined") return;
-    const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
-    const vw = Math.max(1, window.innerWidth);
-    const vh = Math.max(1, window.innerHeight);
-    this.canvas.width = Math.round(vw * dpr);
-    this.canvas.height = Math.round(vh * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-
-  private setupGuardsAndEvents(): void {
-    if (typeof window === "undefined" || typeof document === "undefined") return;
-
-    // 1. Reduced motion guard
-    if (!this.ignoreReducedMotion && typeof window.matchMedia === "function") {
-      const rmMq = window.matchMedia("(prefers-reduced-motion: reduce)");
-      this.reducedMotionActive = rmMq.matches;
-      if (this.reducedMotionActive) {
-        this.sm.step({ type: "set_reduced_motion", enabled: true, dtMs: 0 });
-      }
-      const onRmChange = (e: MediaQueryListEvent) => {
-        this.reducedMotionActive = e.matches;
-        this.sm.step({ type: "set_reduced_motion", enabled: e.matches, dtMs: 0 });
-        this.syncReplaceCursorStyle();
-        this.syncActiveLoop();
-        this.emitSnapshot(true);
-      };
-      rmMq.addEventListener?.("change", onRmChange);
-      this.cleanups.push(() => rmMq.removeEventListener?.("change", onRmChange));
-    }
-
-    // 2. Touch-only coarse pointer guard
-    if (!this.allowTouch) {
-      this.touchHidden = isTouchOnlyDevice();
-      if (typeof window.matchMedia === "function") {
-        const touchMq = window.matchMedia("(pointer: coarse) and (hover: none)");
-        const onTouchChange = (e: MediaQueryListEvent) => {
-          this.touchHidden = e.matches;
-          this.syncReplaceCursorStyle();
-          this.syncActiveLoop();
-        };
-        touchMq.addEventListener?.("change", onTouchChange);
-        this.cleanups.push(() => touchMq.removeEventListener?.("change", onTouchChange));
-      }
-    }
-
-    // 3. Document visibility pause
-    this.hiddenByVisibility = Boolean(document.hidden);
-    const onVisChange = () => {
-      this.hiddenByVisibility = Boolean(document.hidden);
-      this.syncActiveLoop();
-    };
-    document.addEventListener("visibilitychange", onVisChange);
-    this.cleanups.push(() => document.removeEventListener("visibilitychange", onVisChange));
-
-    // 4. Resize HiDPI sync
-    const onResize = () => this.resizeCanvas();
-    window.addEventListener("resize", onResize, { passive: true });
-    this.cleanups.push(() => window.removeEventListener("resize", onResize));
-
-    // 5. Pointer tracking (only records the position; advanceStateMachine() samples it)
-    const onPointerMove = (e: PointerEvent | MouseEvent) => {
-      if (!this.isRunning()) return;
-      if ("pointerType" in e && e.pointerType === "touch" && !this.allowTouch) return;
-      if (this.heldMs >= 0) this.heldDistPx += Math.hypot(e.clientX - this.pointerX, e.clientY - this.pointerY);
-      this.typedAtMs = -1;
-      this.pointerX = e.clientX;
-      this.pointerY = e.clientY;
-      if (!this.hasSeenPointer) {
-        this.hasSeenPointer = true;
-        this.sampledX = e.clientX;
-        this.sampledY = e.clientY;
-        this.physics.snapTo(e.clientX, e.clientY);
-        this.handleTransitionSideEffects(this.sm.step({ type: "pointer_move", x: e.clientX, y: e.clientY, dtMs: 0 }));
-      }
-    };
-    window.addEventListener("pointermove", onPointerMove, { passive: true });
-    this.cleanups.push(() => window.removeEventListener("pointermove", onPointerMove));
-
-    // 6. Mouse buttons -> left_paw / right_paw / both_paws (dtMs: 0 — never advances clock)
-    const onPointerDown = (e: PointerEvent | MouseEvent) => {
-      if (!this.isRunning()) return;
-      if ("pointerType" in e && e.pointerType === "touch" && !this.allowTouch) return;
-      this.soundEngine.unlock();
-      const button = e.button === 2 ? "right" : e.button === 1 ? "middle" : "left";
-      if (button === "left") {
-        this.heldMs = 0;
-        this.heldDistPx = 0;
-      }
-      const snap = this.sm.step({ type: "mouse_down", button, dtMs: 0 });
-      this.handleTransitionSideEffects(snap);
-    };
-    const onRelease = () => this.endToyDrag();
-    // Capture phase, so a page that stops propagation cannot hide the press or the release.
-    const press = { passive: true, capture: true };
-    window.addEventListener("pointerdown", onPointerDown, press);
-    for (const type of ["pointerup", "pointercancel", "blur"]) window.addEventListener(type, onRelease, press);
-    this.cleanups.push(() => {
-      window.removeEventListener("pointerdown", onPointerDown, press);
-      for (const type of ["pointerup", "pointercancel", "blur"]) window.removeEventListener(type, onRelease, press);
-    });
-
-    // 7. Wheel -> roll (dtMs: 0 — never double-counts clock; rollSpeed uses minDtMsForSpeed=16)
-    const onWheel = (e: WheelEvent) => {
-      if (!this.isRunning()) return;
-      const snap = this.sm.step({
-        type: "wheel",
-        deltaY: e.deltaY,
-        deltaX: e.deltaX,
-        dtMs: 0,
-      });
-      this.handleTransitionSideEffects(snap);
-    };
-    window.addEventListener("wheel", onWheel, { passive: true });
-    this.cleanups.push(() => window.removeEventListener("wheel", onWheel));
-
-    // Typing fades the pet. Only the fact that a key went down is used, never which key.
-    const onTyping = () => {
-      this.typedAtMs = this.elapsedClockMs;
-    };
-    window.addEventListener("keydown", onTyping, { passive: true, capture: true });
-    this.cleanups.push(() => window.removeEventListener("keydown", onTyping, { capture: true }));
-
-    // 8. Global emergency hotkey Ctrl+Alt+Shift+P
-    if (this.hotkeyEnabled) {
-      const onKeyDown = (e: KeyboardEvent) => {
-        if (
-          e.ctrlKey &&
-          e.altKey &&
-          e.shiftKey &&
-          (e.code === "KeyP" || e.key === "P" || e.key === "p")
-        ) {
-          e.preventDefault();
-          this.toggle();
-        }
-      };
-      window.addEventListener("keydown", onKeyDown, { capture: true });
-      this.cleanups.push(() => window.removeEventListener("keydown", onKeyDown, { capture: true }));
-    }
-
-    // 9. Restore native cursor unconditionally on page exit
-    // (not beforeunload: the user can cancel that one and stay on the page)
-    const restoreCursor = () => this.removeReplaceCursorStyle();
-    const rehideCursor = () => this.syncReplaceCursorStyle();
-    window.addEventListener("pagehide", restoreCursor);
-    window.addEventListener("pageshow", rehideCursor);
-    this.cleanups.push(() => {
-      window.removeEventListener("pagehide", restoreCursor);
-      window.removeEventListener("pageshow", rehideCursor);
-    });
-  }
-
-  private isRunning(): boolean {
-    return (
-      !this.destroyed &&
-      this.enabled &&
-      !this.reducedMotionActive &&
-      !this.touchHidden &&
-      !this.hiddenByVisibility
-    );
-  }
-
-  private syncReplaceCursorStyle(): void {
+  function syncReplaceCss(): void {
     if (typeof document === "undefined") return;
-    const shouldHideCursor =
-      this.mode === "replace" &&
-      this.enabled &&
-      this.skinReady &&
-      !this.destroyed &&
-      !this.reducedMotionActive &&
-      !this.touchHidden;
-
-    if (shouldHideCursor) {
+    if (mode === "replace" && skinReady && isVisible()) {
       document.documentElement?.classList?.add(REPLACE_HTML_CLASS);
       if (!document.getElementById(REPLACE_STYLE_ID)) {
         const s = document.createElement("style");
@@ -533,710 +223,861 @@ class CursorPetRuntime implements CursorPetController {
         s.textContent = REPLACE_CURSOR_CSS;
         (document.head ?? document.documentElement).appendChild(s);
         if (s.sheet === null && typeof CSSStyleSheet === "function" && document.adoptedStyleSheets) {
-          // A strict page CSP blocked the element; a constructed sheet is not subject to it.
-          this.replaceSheet = new CSSStyleSheet();
-          this.replaceSheet.replaceSync(REPLACE_CURSOR_CSS);
-          document.adoptedStyleSheets = [...document.adoptedStyleSheets, this.replaceSheet];
+          replaceSheet = new CSSStyleSheet();
+          replaceSheet.replaceSync(REPLACE_CURSOR_CSS);
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, replaceSheet];
         }
       }
     } else {
-      this.removeReplaceCursorStyle();
+      removeReplaceCss();
     }
   }
 
-  private removeReplaceCursorStyle(): void {
-    if (typeof document === "undefined") return;
-    document.documentElement?.classList?.remove(REPLACE_HTML_CLASS);
-    const existing = document.getElementById(REPLACE_STYLE_ID);
-    if (existing && existing.parentNode) {
-      existing.parentNode.removeChild(existing);
-    }
-    if (this.replaceSheet) {
-      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== this.replaceSheet);
-      this.replaceSheet = null;
+  function stopRaf(): void {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
     }
   }
 
-  private syncActiveLoop(): void {
-    this.syncReplaceCursorStyle();
-    if (this.hostEl) {
-      const visible = !this.destroyed && this.enabled && !this.reducedMotionActive && !this.touchHidden;
-      if (visible) {
-        this.hostEl.removeAttribute?.("hidden");
-        this.hostEl.removeAttribute?.("data-disabled");
-        this.hostEl.style.setProperty("display", "block", "important");
+  function syncActiveLoop(): void {
+    syncReplaceCss();
+    if (hostEl) {
+      const vis = isVisible();
+      if (vis) {
+        hostEl.removeAttribute?.("hidden");
+        hostEl.removeAttribute?.("data-disabled");
       } else {
-        this.hostEl.setAttribute("hidden", "");
-        this.hostEl.setAttribute("data-disabled", "true");
-        this.hostEl.style.setProperty("display", "none", "important");
+        hostEl.setAttribute("hidden", "");
+        hostEl.setAttribute("data-disabled", "true");
       }
+      imp(hostEl, "display", vis ? "block" : "none");
     }
-
-    if (this.isRunning()) {
-      if (this.rafId === null && typeof requestAnimationFrame === "function") {
-        const now = performance.now();
-        this.lastFrameMs = now;
-        this.smClockMs = now;
-        this.smClockReady = true;
-        this.physicsAccumulatorMs = 0;
-        const loop = (frameNow: number) => {
-          if (!this.isRunning()) {
-            this.rafId = null;
+    if (isRunning()) {
+      if (rafId === null && typeof requestAnimationFrame === "function") {
+        clk[0] = clk[1] = performance.now();
+        smClockReady = true;
+        clk[2] = 0;
+        const loop = (t: number) => {
+          if (!isRunning()) {
+            rafId = null;
             return;
           }
-          // Requested first: an error in one frame must not stop the loop for good.
-          this.rafId = requestAnimationFrame(loop);
-          this.onAnimationFrame(frameNow);
+          rafId = requestAnimationFrame(loop);
+          onFrame(t);
         };
-        this.rafId = requestAnimationFrame(loop);
+        rafId = requestAnimationFrame(loop);
       }
     } else {
-      if (this.rafId !== null && typeof cancelAnimationFrame === "function") {
-        cancelAnimationFrame(this.rafId);
-        this.rafId = null;
-      }
-      this.smClockReady = false;
-      this.clearCanvas();
+      stopRaf();
+      smClockReady = false;
+      ctx?.clearRect(0, 0, window.innerWidth, window.innerHeight);
     }
   }
 
-  private clearCanvas(): void {
-    if (!this.ctx || !this.canvas || typeof window === "undefined") return;
-    this.ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  function noteWheel(deltaY: number): void {
+    roll[6] = 160;
+    if (deltaY) {
+      roll[8] += Math.abs(deltaY);
+      roll[4] = deltaY < 0 ? -1 : 1;
+    }
+    if (roll[0] !== 1) {
+      roll[0] = 1;
+      roll[1] = roll[2] = roll[3] = roll[5] = roll[7] = 0;
+      if (!deltaY) roll[4] = 1;
+    }
   }
 
-  private onAnimationFrame(now: number): void {
-    const frameDt = Math.max(0, Math.min(100, now - this.lastFrameMs));
-    this.lastFrameMs = now;
-    this.elapsedClockMs += frameDt;
+  function putToyAway(): void {
+    toy.putAway();
+    propState = null;
+    toyEl?.style.setProperty("display", "none");
+    emit();
+  }
 
-    // A page that replaces <body> (Turbo and similar) drops the host: put it back.
-    if (this.ownsHost && this.hostEl && this.hostEl.isConnected === false && document.body) {
-      document.body.appendChild(this.hostEl);
+  function renderFrame(curSnap: StateSnapshot, phys: FollowerState, visState: SkinState, vw: number, vh: number): void {
+    if (!ctx) return;
+    ctx.clearRect(0, 0, vw, vh);
+    if (!skinReady) return;
+
+    const m = skin.manifest;
+    let dir = curSnap.direction;
+    let flipX = curSnap.flipX;
+    let eff = curSnap.effect;
+    let clipElapsed = curSnap.stateElapsedMs;
+    let rollAngle = curSnap.rollAngleDeg;
+
+    if (visState === "idle") {
+      const toSW = mode === "companion" && companionOffset.x > 0;
+      const i = DIRECTIONS.indexOf(dir);
+      if (toSW && !i) {
+        dir = "SW";
+      } else {
+        const steps = Math.floor((clipElapsed - 350) / 90) + 1;
+        if (steps > 0) {
+          const d = toSW ? ((1 - i + 12) % 8) - 4 : i > 4 ? 8 - i : -i;
+          const lim = toSW ? 0 : 1;
+          if (Math.abs(d) > lim) dir = DIRECTIONS[(i + Math.min(Math.abs(d) - lim, steps) * Math.sign(d) + 8) % 8];
+        }
+      }
+      flipX = CANONICAL_DIRECTION_MAP[dir].flipX;
+    } else if (visState === "roll") {
+      rollAngle = roll[2];
+      clipElapsed = roll[1];
+      eff = "none";
     }
 
-    // Smooth FPS counter
-    this.fpsAccumMs += frameDt;
-    this.fpsFrames++;
-    if (this.fpsAccumMs >= 500) {
-      this.fps = Math.round((this.fpsFrames * 1000) / this.fpsAccumMs);
-      this.fpsAccumMs = 0;
-      this.fpsFrames = 0;
+    const { act: actId, actMs, leap } = act;
+    const clip = actId ? m.acts?.clips[actId] : undefined;
+    if (clip) {
+      eff = clip.effect ?? "none";
+      clipElapsed = actMs;
+      if (leap && Math.hypot(leap.dx, leap.dy) > 4) dir = CursorStateMachine.resolveDirection(leap.dx, leap.dy);
+      flipX = CANONICAL_DIRECTION_MAP[dir].flipX;
+    }
+    const animSpec = clip ?? m.animations[visState];
+    const clicking = !clip && isClick(visState);
+
+    const shadowRgba = m.outlineTheme?.shadowRgba;
+    if (propState && propState.visible !== false) {
+      const { x, y, size = m.prop?.displaySizePx ?? 36, angleRad } = propState;
+      atlasRenderer.renderShadow(ctx, x, y + size * 0.45, size, shadowRgba);
+      atlasRenderer.renderProp(ctx, skin.propImage, x, y, size, angleRad, m.prop?.id);
     }
 
-    const wasHeld = this.act.hold;
-    this.act = this.updateActs(frameDt);
-    if (this.act.hold) {
-      // The pointer is reaching over to the pet: it stays, and the machine sees no motion.
-      this.sampledX = this.pointerX;
-      this.sampledY = this.pointerY;
-      this.sm.syncPointer(this.pointerX, this.pointerY);
-    }
-
-    // Advance state machine ONLY by remaining time not yet consumed by pointermove (single 1x clock!)
-    if (!this.smClockReady) {
-      this.smClockMs = now;
-      this.smClockReady = true;
+    const k = scale / 64;
+    let gx = phys.x;
+    let gy = phys.y;
+    if (mode === "replace") {
+      gx += (lastFlipX ? -14 : 14) * k;
+      gy += 8 * k;
     } else {
-      let smRemain = Math.max(0, Math.min(100, now - this.smClockMs));
-      this.smClockMs = now;
-      let tickSteps = 0;
-      this.sampleMs += smRemain;
-      const moved = Math.hypot(this.pointerX - this.sampledX, this.pointerY - this.sampledY);
-      if (this.hasSeenPointer && moved > 0) {
-        // One event per frame gives false speed spikes on fast displays and hides slow motion,
-        // so motion is reported over a span long enough to measure.
-        smRemain = 0;
-        if (this.sampleMs >= SAMPLE_MAX_MS || (this.sampleMs >= SAMPLE_MIN_MS && moved >= SAMPLE_MIN_PX)) {
-          const snap = this.sm.step({ type: "pointer_move", x: this.pointerX, y: this.pointerY, dtMs: this.sampleMs });
-          this.sampledX = this.pointerX;
-          this.sampledY = this.pointerY;
-          this.sampleMs = 0;
-          this.handleTransitionSideEffects(snap);
+      gy += scale * ((m.hotspotAnchor?.y ?? 0.88) - 0.5);
+    }
+
+    const rawDx = aimX - gx;
+    const rawDy = aimY - gy;
+    let clickLift = 0;
+    let clickSq = 0;
+    if (clicking && !reducedMotion) {
+      const both = visState === "both_paws";
+      const dist = Math.hypot(rawDx, rawDy);
+      const maxR = (both ? 0.95 : 0.45) * scale;
+      const sc = dist > maxR ? maxR / dist : 1;
+      const t = clamp(clipElapsed / (both ? 550 : 350), 0, 1);
+      let e = 1;
+      if (both) {
+        if (t < 0.14) {
+          const c = Math.sin((t / 0.14) * Math.PI * 0.5);
+          e = -0.14 * c;
+          clickSq = 0.12 * c;
+        } else if (t < 0.4) {
+          const u = (t - 0.14) / 0.26;
+          const r = (1 - u) ** 2;
+          e = 1 - 1.14 * r;
+          clickLift = 0.24 * scale * Math.sin(Math.PI * u);
+          clickSq = 0.12 * r;
+        } else if (t > 0.56) {
+          const v = (t - 0.56) / 0.44;
+          e = (1 - v) ** 2;
+          clickLift = 0.09 * scale * Math.sin(Math.PI * v);
         }
       } else {
-        smRemain = this.sampleMs;
-        this.sampleMs = 0;
+        e = t < 0.18 ? -0.12 * (t / 0.18) : t < 0.38 ? -0.12 + 1.12 * ((t - 0.18) / 0.2) : t > 0.48 ? (1 - (t - 0.48) / 0.52) ** 2 : 1;
       }
-      while (smRemain > 0.001 && tickSteps < 13) {
-        const stepMs = Math.min(smRemain, FIXED_STEP_MS);
-        const snap = this.sm.step({ type: "tick", dtMs: stepMs });
-        this.handleTransitionSideEffects(snap);
-        smRemain -= stepMs;
-        tickSteps++;
-      }
+      gx += rawDx * sc * e;
+      gy += rawDy * sc * e;
     }
 
-    if (this.heldMs >= 0 && !this.toyDragActive) {
-      this.heldMs += frameDt;
-      if (this.heldMs >= 280 && this.heldDistPx >= 40) {
-        this.toyDragActive = true;
-        this.handleTransitionSideEffects(
-          this.sm.step({ type: "drag_start", propId: this.skin.manifest.prop?.id, dtMs: 0 })
-        );
-      }
+    if (clicking) {
+      flipX = rawDx > 4;
+    } else if (animSpec?.directional === false) {
+      dir = "S";
+      flipX = false;
+    } else if (!reducedMotion && flipX !== lastFlipX) {
+      lastFlipX = flipX;
+      mot[1] = 0.78;
     }
 
-    const typing = this.mode !== "replace" && this.typedAtMs >= 0 && this.elapsedClockMs - this.typedAtMs < 1500;
-    const opacity = this.opacity + ((typing ? 0.2 : 1) - this.opacity) * (1 - Math.exp(-frameDt / 90));
-    if (Math.abs(opacity - this.opacity) > 0.002) {
-      this.opacity = opacity;
-      this.canvas?.style?.setProperty("opacity", opacity > 0.99 ? "1" : opacity.toFixed(3), "important");
+    const tuckU = visState === "roll" && !reducedMotion && roll[1] < 110 ? Math.sin((roll[1] / 110) * Math.PI) : 0;
+    const totalLift = (leap?.lift ?? 0) + clickLift;
+    const preferSheet = Boolean((clip || m.animations[visState]?.mode === "sheet") && (clip ? skin.acts?.image : skin.atlasImage) && atlasRenderer.resolveFrame(visState, dir, 0, actId));
+
+    if (!preferSheet || totalLift > 0.5) {
+      atlasRenderer.renderShadow(
+        ctx,
+        gx,
+        gy,
+        scale,
+        shadowRgba,
+        visState === "sleep" || visState === "lie_down" ? 1.18 : Math.max(0.68, 1 - (totalLift / Math.max(1, scale)) * 0.8)
+      );
     }
 
-    // Integrate visual follower physics & secondary ear/tail springs at fixed 60Hz substeps
-    this.physicsAccumulatorMs += frameDt;
-    let substeps = 0;
-    const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
-    const vh = typeof window !== "undefined" ? window.innerHeight : 720;
-
-    const smState = this.sm.getSnapshot().state;
-    const gapX = this.pointerX - this.heldPointerX;
-    const gapY = this.pointerY - this.heldPointerY;
-    // A dizzy pet stays where it fell unless the pointer has gone far away.
-    if (!this.act.hold && (this.mode === "replace" || smState !== "spin_fall" || Math.hypot(gapX, gapY) > this.scale * 4)) {
-      this.heldPointerX = this.pointerX;
-      this.heldPointerY = this.pointerY;
-      this.physics.setTarget(this.pointerX, this.pointerY);
-      if (wasHeld) this.stepAfterHold();
-    }
-
-    if (this.act.leap) {
-      this.physics.placeAt(this.act.leap.x, this.act.leap.y);
-      this.physicsAccumulatorMs = 0;
-    }
-
-    while (this.physicsAccumulatorMs >= FIXED_STEP_MS && substeps < 4) {
-      const phys = this.physics.step(FIXED_STEP_MS, {
-        width: vw,
-        height: vh,
-        marginPx: Math.max(16, this.scale * 0.35),
+    const phase = !clip && isGait(visState) ? mot[0] : undefined;
+    const baseDraw = { x: gx, y: gy - totalLift, size: scale, state: visState, direction: dir, timeMs: clipElapsed, flipX };
+    let drewSheet = false;
+    if (preferSheet) {
+      drewSheet = atlasRenderer.render(ctx, {
+        ...baseDraw,
+        act: actId,
+        phase,
+        rollAngleDeg: rollAngle,
+        scaleX: reducedMotion ? 1 : mot[1] * (1 - mot[4]) * (1 + clickSq) * (1 + 0.12 * tuckU),
+        scaleY: reducedMotion ? 1 : (1 + mot[4]) * (1 - clickSq) * (1 - 0.14 * tuckU),
+        tiltDeg: reducedMotion ? 0 : mot[2],
+        nowMs: reducedMotion ? undefined : clk[3],
       });
-      this.rigRenderer.updateSprings(FIXED_STEP_MS, phys.vx, phys.vy);
-      this.physicsAccumulatorMs -= FIXED_STEP_MS;
-      substeps++;
-    }
-    // Time lost to a slow stretch is dropped, not replayed at high speed afterwards.
-    this.physicsAccumulatorMs = Math.min(this.physicsAccumulatorMs, FIXED_STEP_MS);
-
-    const gaitRef = GAIT_REF_PX_PER_SEC[this.sm.getSnapshot().state];
-    if (gaitRef) {
-      const rate = this.physics.getState().speedPxPerSec / gaitRef;
-      this.gaitMs += frameDt * Math.max(0.6, Math.min(1.7, rate));
-    } else {
-      this.gaitMs = 0;
     }
 
-    const snapNow = this.sm.getSnapshot();
-    if (snapNow.state === "roll") {
-      this.rollMs += frameDt;
-      // The machine's angle wraps at 360: unwrap it along the wheel's own direction.
-      const turned = (((snapNow.rollAngleDeg - this.rollLastDeg) % 360) + 360) % 360;
-      this.rollTargetDeg += snapNow.rollDirection < 0 && turned > 0 ? turned - 360 : turned;
-      this.rollLastDeg = snapNow.rollAngleDeg;
-      this.rollVisualDeg += (this.rollTargetDeg - this.rollVisualDeg) * (1 - Math.exp(-frameDt / 70));
-    } else {
-      this.rollMs = 0;
-      this.rollVisualDeg = this.rollTargetDeg = this.rollLastDeg = snapNow.rollAngleDeg;
+    if (!drewSheet || showBones) {
+      rigRenderer.render(ctx, {
+        ...baseDraw,
+        progress: phase,
+        expression: curSnap.expression,
+        showBones,
+        bonesOnly: drewSheet,
+        rollAngleDeg: drewSheet ? undefined : rollAngle,
+      });
     }
 
-    // Waking up and stretching give way as soon as the pointer leaves the pet behind.
-    if (snapNow.state === "wake_up" || snapNow.state === "stretch") {
-      const p = this.physics.getState();
-      if (Math.hypot(p.targetX - p.x, p.targetY - p.y) > this.scale) {
-        this.handleTransitionSideEffects(this.sm.step({ type: "force_state", state: "idle", dtMs: 0 }));
-      }
-    }
-
-    this.renderFrame();
-  }
-
-  /** Length of each extra movement the current skin really has. */
-  private actDurations(): Partial<Record<ActId, number>> {
-    const out: Partial<Record<ActId, number>> = {};
-    for (const [id, clip] of Object.entries(this.skin.manifest.acts?.clips ?? {}) as [ActId, ActClip][]) {
-      if (this.skin.acts?.frames[id]?.S?.length && clip.fps > 0) out[id] = (clip.frameCount / clip.fps) * 1000;
-    }
-    return out;
-  }
-
-  private updateActs(dtMs: number): ActOutput {
-    const p = this.physics.getState();
-    const s = this.sm.getSnapshot();
-    const out = this.acts.update(
-      {
-        dtMs, state: s.state, stateElapsedMs: s.stateElapsedMs, companion: this.mode === "companion", size: this.scale,
-        pointerX: this.pointerX, pointerY: this.pointerY, petX: p.x, petY: p.y, petVx: p.vx, petVy: p.vy, targetX: p.targetX, targetY: p.targetY,
-      },
-      this.actDurations()
+    atlasRenderer.renderEffects(
+      ctx,
+      eff,
+      clicking ? aimX : gx,
+      clicking ? aimY : gy,
+      scale,
+      clk[3],
+      clicking ? clipElapsed - (visState === "both_paws" ? 110 : 23) : clipElapsed,
+      flipX,
+      clicking
     );
-    if (out.started) {
-      const cue = this.skin.manifest.acts?.clips[out.act!]?.sound;
-      if (cue) this.soundEngine.play(cue);
-    }
-    if (out.act !== this.act.act) this.emitSnapshot(false);
-    return out;
-  }
 
-  /** Let go after a hold with the pointer barely moving: the pet walks over instead of sliding. */
-  private stepAfterHold(): void {
-    const p = this.physics.getState();
-    const dx = p.targetX - p.x;
-    const dy = p.targetY - p.y;
-    const gap = Math.hypot(dx, dy) / this.scale;
-    const { state } = this.sm.getSnapshot();
-    if (gap < 0.25 || this.act.speed > 60 || (state !== "idle" && state !== "sit" && state !== "lie_down")) return;
-    this.handleTransitionSideEffects(
-      this.sm.step({
-        type: "force_state", state: gap > 3 ? "run" : "walk", direction: CursorStateMachine.resolveDirection(dx, dy), durationMs: 260, dtMs: 0,
-      })
-    );
-  }
-
-  private handleTransitionSideEffects(snap: StateSnapshot, customSpeech?: string): void {
-    if (snap.sound) {
-      this.soundEngine.play(snap.sound);
-    }
-
-    if (snap.effect === "speech_bubble" || customSpeech) {
-      const lines =
-        this.skin.manifest.stateSpeechLines?.[snap.state]?.[this.language] ??
-        this.skin.manifest.speechLines?.[this.language] ??
-        this.skin.manifest.speechLines?.en ?? ["!"];
-      const chosen = customSpeech ?? lines[this.speechIndex % lines.length];
-      if (!customSpeech) this.speechIndex++;
-      this.speechText = chosen;
-      this.speechUntilMs = this.elapsedClockMs + Math.max(700, this.sm.getStateDurationMs() ?? 900);
-    }
-
-    if (snap.state !== this.lastNotifiedState || snap.direction !== this.lastNotifiedDirection) {
-      this.lastNotifiedState = snap.state;
-      this.lastNotifiedDirection = snap.direction;
-      this.emitSnapshot(false);
+    if (speechText && clk[3] < speechUntilMs) {
+      atlasRenderer.renderSpeechBubble(ctx, gx, gy - scale * 0.88, speechText, {
+        opacity: Math.min(1, (speechUntilMs - clk[3]) / 180),
+        accentHex: m.accentColorHex,
+      });
+    } else if (speechText) {
+      speechText = null;
     }
   }
 
-  private emitSnapshot(force: boolean): void {
-    if (!force && this.listeners.size === 0) return;
-    const snap = this.getSnapshot();
-    for (const cb of this.listeners) {
-      try {
-        cb(snap);
-      } catch {
-        // Isolate consumer callback errors
-      }
-    }
-  }
-
-  private renderFrame(): void {
-    if (!this.ctx || typeof window === "undefined") return;
-    const ctx = this.ctx;
+  function onFrame(now: number): void {
+    const dt = clamp(now - clk[0], 0, 100);
+    clk[0] = now;
+    clk[3] += dt;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    ctx.clearRect(0, 0, vw, vh);
-    if (!this.skinReady) return;
 
-    const smSnap = this.sm.getSnapshot();
-    const phys = this.physics.getState();
-    if (smSnap.state === "idle") {
-      smSnap.direction = turnTowardViewer(smSnap.direction, smSnap.stateElapsedMs);
-      smSnap.flipX = CANONICAL_DIRECTION_MAP[smSnap.direction].flipX;
-    } else if (smSnap.state === "roll") {
-      smSnap.rollAngleDeg = this.rollVisualDeg;
-      smSnap.stateElapsedMs = this.rollMs;
-    }
+    if (ownsHost && hostEl?.isConnected === false) document.body?.appendChild(hostEl);
 
-    const manifest = this.skin.manifest;
-    const { act, actMs, leap } = this.act;
-    const clip = act ? manifest.acts?.clips[act] : undefined;
-    if (clip) {
-      smSnap.effect = clip.effect ?? "none";
-      smSnap.stateElapsedMs = actMs;
-      if (leap && Math.hypot(leap.dx, leap.dy) > 4) smSnap.direction = CursorStateMachine.resolveDirection(leap.dx, leap.dy);
-      smSnap.flipX = CANONICAL_DIRECTION_MAP[smSnap.direction].flipX;
-    }
-    const animSpec = clip ?? manifest?.animations?.[smSnap.state];
-    if (animSpec && animSpec.directional === false) {
-      smSnap.direction = "S";
-      smSnap.flipX = false;
-    }
+    clk[5] += dt;
+    clk[6]++;
+    if (clk[5] >= 500) clk[4] = Math.round((clk[6] * 1000) / clk[5]), (clk[5] = clk[6] = 0);
 
-    // Render external/dragged prop if set
-    if (this.propState && this.propState.visible !== false) {
-      this.atlasRenderer.renderProp(
-        ctx,
-        this.skin.propImage,
-        this.propState.x,
-        this.propState.y,
-        this.propState.size ?? manifest?.prop?.displaySizePx ?? 36,
-        this.propState.angleRad ?? 0,
-        manifest?.prop?.id ?? "carrot"
-      );
-    }
-
-    const anchorY = manifest?.hotspotAnchor?.y ?? 0.88;
-    const groundX = phys.x;
-    // In replace mode the hotspot is the ground anchor itself; beside the arrow, the follow point is the pet's middle.
-    const groundY = phys.y + (this.mode === "replace" ? 0 : this.scale * (anchorY - 0.5));
-
-    const preferSheet =
-      (clip !== undefined || manifest?.animations?.[smSnap.state]?.mode === "sheet") &&
-      this.skin.atlasImage &&
-      this.atlasRenderer.resolveFrame(smSnap.state, smSnap.direction, 0, act) !== null;
-
-    // 1. Soft ground shadow (atlas sprites already carry their own, except in the air)
-    if (!preferSheet || leap) {
-      this.atlasRenderer.renderShadow(
-        ctx,
-        groundX,
-        groundY,
-        this.scale,
-        manifest?.outlineTheme?.shadowRgba ?? "rgba(15, 23, 42, 0.16)",
-        smSnap.state === "sleep" || smSnap.state === "lie_down" ? 1.18 : 1
-      );
-    }
-
-    // 2. Hybrid Sprite Sheet / 2.5D Rig Render
-    let drewSheet = false;
-
-    if (preferSheet) {
-      drewSheet = this.atlasRenderer.render(ctx, {
-        x: groundX,
-        y: groundY - (leap?.lift ?? 0),
-        size: this.scale,
-        state: smSnap.state,
-        act,
-        direction: smSnap.direction,
-        timeMs: !clip && GAIT_REF_PX_PER_SEC[smSnap.state] ? this.gaitMs : smSnap.stateElapsedMs,
-        rollAngleDeg: smSnap.rollAngleDeg,
-        flipX: smSnap.flipX,
+    const m = skin.manifest;
+    const p0 = physics.getState();
+    const radius = Math.max(12, ((m.prop?.displaySizePx ?? 36) / 128) * scale);
+    const toyOut = toy.update({
+      dtMs: dt,
+      unit: 1,
+      size: scale,
+      radius,
+      pointerX,
+      pointerY,
+      down: leftDown,
+      petX: p0.x,
+      petY: p0.y,
+      offsetX: companionOffset.x,
+      offsetY: companionOffset.y,
+      canChase: mode === "companion",
+      bounds: { left: 0, top: 0, right: vw, bottom: vh },
+    });
+    const wasChasing = chasing;
+    chasing = toyOut.look !== null;
+    if (chasing || wasChasing) sm.forgetShake();
+    if (toyOut.paw) stepSm({ type: "mouse_down", button: toyOut.paw, dtMs: 0 });
+    if (toy.present) {
+      propState = { x: toyOut.x, y: toyOut.y, size: radius * 2, angleRad: toyOut.spin };
+      const r = Math.max(16, radius);
+      Object.assign(toyEl!.style, {
+        display: skinReady ? "block" : "none",
+        width: `${r * 2}px`,
+        height: `${r * 2}px`,
+        transform: `translate(${toyOut.x - r}px,${toyOut.y - r}px)`,
+        cursor: mode === "replace" ? "none" : toyOut.held ? "grabbing" : "grab",
       });
     }
+    const at = toyOut.look ?? { x: pointerX, y: pointerY };
+    aimX = at.x;
+    aimY = at.y;
 
-    if (!drewSheet) {
-      this.rigRenderer.render(ctx, {
-        x: groundX,
-        y: groundY,
-        size: this.scale,
-        state: smSnap.state,
-        direction: smSnap.direction,
-        timeMs: smSnap.stateElapsedMs,
-        expression: smSnap.expression,
-        showBones: this.showBones,
-        rollAngleDeg: smSnap.rollAngleDeg,
-        flipX: smSnap.flipX,
-      });
-    } else if (this.showBones) {
-      // Overlay 20-bone colored skeleton even when active state is a hero sprite sheet!
-      this.rigRenderer.render(ctx, {
-        x: groundX,
-        y: groundY,
-        size: this.scale,
-        state: smSnap.state,
-        direction: smSnap.direction,
-        timeMs: smSnap.stateElapsedMs,
-        expression: smSnap.expression,
-        showBones: true,
-        bonesOnly: true,
-        flipX: smSnap.flipX,
-      });
+    const wasHeld = act.hold;
+    const actDurs: Partial<Record<ActId, number>> = {};
+    for (const [id, c] of Object.entries(m.acts?.clips ?? {}) as [ActId, ActClip][]) {
+      if (skin.acts?.frames[id]?.S?.length && c.fps > 0) actDurs[id] = (c.frameCount / c.fps) * 1000;
     }
-
-    // 3. Vector particles (Zzz, hearts, stars, sweat, dust, paw impact bursts)
-    this.atlasRenderer.renderEffects(
-      ctx,
-      smSnap.effect,
-      groundX,
-      groundY,
-      this.scale,
-      this.elapsedClockMs,
-      smSnap.stateElapsedMs,
-      smSnap.flipX
+    const s0 = sm.getSnapshot();
+    const nextAct = acts.update(
+      {
+        dtMs: dt,
+        state: s0.state,
+        stateElapsedMs: s0.stateElapsedMs,
+        companion: mode === "companion",
+        size: scale,
+        pointerX: at.x,
+        pointerY: at.y,
+        petX: p0.x,
+        petY: p0.y,
+        petVx: p0.vx,
+        petVy: p0.vy,
+        targetX: p0.targetX,
+        targetY: p0.targetY,
+      },
+      actDurs
     );
-
-    // 4. Comic speech bubble
-    if (this.speechText && this.elapsedClockMs < this.speechUntilMs) {
-      const remain = this.speechUntilMs - this.elapsedClockMs;
-      const opacity = remain < 180 ? Math.max(0, remain / 180) : 1;
-      this.atlasRenderer.renderSpeechBubble(
-        ctx,
-        groundX,
-        groundY - this.scale * 0.88,
-        this.speechText,
-        { opacity, accentHex: this.skin.manifest.accentColorHex }
-      );
-    } else if (this.speechText && this.elapsedClockMs >= this.speechUntilMs) {
-      this.speechText = null;
+    if (nextAct.started) {
+      const cue = m.acts?.clips[nextAct.act!]?.sound;
+      if (cue) soundEngine.play(cue);
     }
+    if (nextAct.act !== act.act) emit(false);
+    act = nextAct;
+    if (act.hold) {
+      sampledX = at.x;
+      sampledY = at.y;
+      sm.syncPointer(at.x, at.y);
+    }
+
+    if (!smClockReady) {
+      clk[1] = now;
+      smClockReady = true;
+    } else {
+      let smRemain = clamp(now - clk[1], 0, 100);
+      clk[1] = now;
+      sampleMs += smRemain;
+      const moved = Math.hypot(at.x - sampledX, at.y - sampledY);
+      if (hasSeenPointer && moved > 0) {
+        smRemain = 0;
+        if (sampleMs >= 100 || (sampleMs >= 32 && moved >= 4)) {
+          if (chasing) sm.forgetShake();
+          stepSm({ type: "pointer_move", x: at.x, y: at.y, dtMs: sampleMs });
+          if (chasing) sm.forgetShake();
+          sampledX = at.x;
+          sampledY = at.y;
+          sampleMs = 0;
+        }
+      } else {
+        smRemain = sampleMs;
+        sampleMs = 0;
+      }
+      for (let k = 0; smRemain > 0.001 && k < 13; k++) {
+        const stepMs = Math.min(smRemain, FIXED_STEP_MS);
+        stepSm({ type: "tick", dtMs: stepMs });
+        smRemain -= stepMs;
+      }
+    }
+
+    if (clk[7] >= 0 && !toyDragActive) {
+      clk[7] += dt;
+      if (clk[7] >= 280 && clk[8] >= 40 && !toy.present) {
+        toyDragActive = true;
+        stepSm({ type: "drag_start", propId: m.prop?.id, dtMs: 0 });
+      }
+    }
+
+    const nextOp = mot[8] + ((mode !== "replace" && mot[7] >= 0 && clk[3] - mot[7] < 1500 ? 0.2 : 1) - mot[8]) * expA(dt, 90);
+    if (Math.abs(nextOp - mot[8]) > 0.002) imp(canvas, "opacity", (mot[8] = nextOp) > 0.99 ? "1" : nextOp.toFixed(3));
+
+    clk[2] += dt;
+    let snapNow = sm.getSnapshot();
+    if (!act.hold && (mode === "replace" || snapNow.state !== "spin_fall" || Math.hypot(at.x - heldPointerX, at.y - heldPointerY) > scale * 4)) {
+      heldPointerX = at.x;
+      heldPointerY = at.y;
+      physics.setTarget(at.x, at.y);
+      if (wasHeld) {
+        const p = physics.getState();
+        const dx = p.targetX - p.x;
+        const dy = p.targetY - p.y;
+        const gap = Math.hypot(dx, dy) / scale;
+        if (gap >= 0.25 && act.speed <= 60 && (snapNow.state === "idle" || snapNow.state === "sit" || snapNow.state === "lie_down")) {
+          snapNow = stepSm({
+            type: "force_state",
+            state: gap > 3 ? "run" : "walk",
+            direction: CursorStateMachine.resolveDirection(dx, dy),
+            durationMs: 260,
+            dtMs: 0,
+          });
+        }
+      }
+    }
+    if (act.leap) {
+      physics.placeAt(act.leap.x, act.leap.y);
+      clk[2] = 0;
+    }
+    for (let k = 0; clk[2] >= FIXED_STEP_MS && k < 4; k++) {
+      const phys = physics.step(FIXED_STEP_MS, { width: vw, height: vh, marginPx: Math.max(16, scale * 0.35) });
+      rigRenderer.updateSprings(FIXED_STEP_MS, phys.vx, phys.vy);
+      clk[2] -= FIXED_STEP_MS;
+    }
+    clk[2] = Math.min(clk[2], FIXED_STEP_MS);
+
+    const st = snapNow.state;
+    const dtSec = dt / 1000;
+    const physNow = physics.getState();
+
+    // Distance-coupled continuous stride phase across walk <-> run
+    if (isGait(st)) {
+      const run = st === "run";
+      const spd = physNow.speedPxPerSec;
+      const raw = spd / Math.max(1, (run ? 2.55 : 1.4) * scale);
+      const cyc = sm.getStateDurationMs() !== null && spd < 5 ? 1.4 : run ? clamp(raw, 1.5, 4.6) : clamp(raw, 0, 3.5);
+      mot[0] = (mot[0] + cyc * dtSec) % 1;
+    } else {
+      const rest = Math.round(mot[0] * 2) * 0.5;
+      mot[0] = (((mot[0] + (rest - mot[0]) * expA(dt, 70)) % 1) + 1) % 1;
+    }
+
+    // Elastic scroll-roll with upright finish-out past SM's 450ms hold
+    if (st !== "roll" && roll[0] === 2) roll[0] = 0;
+    else if (st === "roll" && !roll[0]) noteWheel(snapNow.rollDirection * 120);
+
+    if (reducedMotion || act.act || (st !== "roll" && (st !== "idle" || physNow.speedPxPerSec > 180))) {
+      roll[0] = roll[3] = roll[5] = roll[6] = roll[8] = 0;
+    } else if (roll[0] === 1) {
+      roll[1] += dt;
+      roll[5] += ((dtSec ? roll[8] / dtSec : 0) - roll[5]) * expA(dt, 140);
+      roll[8] = 0;
+      const forced = st === "roll" && !snapNow.rollDirection;
+      roll[6] = forced ? 0 : Math.max(0, roll[6] - dt);
+      const active = forced || roll[6] > 0;
+      const rt = clamp((roll[5] - 250) / 4250, 0, 1);
+      const tv = forced
+        ? 540 * roll[4]
+        : active
+          ? roll[4] * (414 + 666 * rt * rt * (3 - 2 * rt))
+          : (Math.sign(roll[3]) || roll[4]) * Math.max(Math.abs(roll[3]), 1188);
+      roll[3] += (tv - roll[3]) * expA(dt, 70);
+      const prevP = roll[2] / 360;
+      const stepDeg = roll[3] * dtSec;
+      roll[2] += stepDeg;
+      roll[7] += Math.abs(stepDeg) / 360;
+      const up = roll[3] >= 0 ? 0.9 : 0.1;
+      if (!active && roll[7] >= 0.6 && Math.floor(prevP - up) !== Math.floor(roll[2] / 360 - up)) {
+        roll[0] = st === "roll" ? 2 : 0;
+        roll[3] = roll[5] = 0;
+        mot[5] -= 3.2;
+      }
+    }
+
+    if ((st === "wake_up" || st === "stretch") && Math.hypot(physNow.targetX - physNow.x, physNow.targetY - physNow.y) > scale) {
+      snapNow = handleSideEffects(sm.cancelWake());
+    }
+
+    const visState: SkinState = roll[0] === 1 ? "roll" : snapNow.state === "roll" && roll[0] === 2 ? "idle" : snapNow.state;
+    const elapsed = snapNow.stateElapsedMs;
+    if (reducedMotion) {
+      mot[1] = 1;
+      mot[2] = mot[3] = mot[4] = mot[5] = 0;
+    } else {
+      if (visState !== lastMotionState) {
+        if ((lastMotionState === "walk" || lastMotionState === "run") && visState === "idle") mot[5] -= 2.2;
+        else if (visState === "wake_up") mot[5] += 3.8;
+        clickKickDone = false;
+        lastMotionState = visState;
+      }
+      if (isClick(visState) && elapsed < mot[6]) clickKickDone = false;
+      mot[6] = elapsed;
+      if (wasLeap && !act.leap) mot[5] -= 3.2;
+      wasLeap = Boolean(act.leap);
+      if (isClick(visState) && elapsed >= (visState === "both_paws" ? 220 : 133) && !clickKickDone) {
+        mot[5] -= visState === "both_paws" ? 4.2 : 2.4;
+        clickKickDone = true;
+      }
+      mot[1] += (1 - mot[1]) * expA(dt, 35);
+      const vx = physNow.vx;
+      mot[3] += (vx - mot[3]) * expA(dt, 55);
+      const targetLean =
+        visState === "roll"
+          ? 0
+          : clamp((visState === "walk" || visState === "run" ? clamp(vx / 450, -1, 1) * 5 : 0) + clamp((vx - mot[3]) * 0.012, -5, 5), -7, 7);
+      mot[2] += (targetLean - mot[2]) * expA(dt, 65);
+      const sqDt = Math.min(dt, 16.67) / 1000;
+      mot[5] += (-676 * mot[4] - 52 * mot[5]) * sqDt;
+      mot[4] = clamp(mot[4] + mot[5] * sqDt, -0.18, 0.18);
+    }
+
+    renderFrame(snapNow, physNow, visState, vw, vh);
   }
 
-  // -------------------------------------------------------------------------
-  // Public CursorPetController API
-  // -------------------------------------------------------------------------
-
-  async setSkin(skinOrUrl: LoadedSkin | string | Blob | ArrayBuffer): Promise<void> {
-    const token = ++this.skinLoadToken;
-    let nextOwnsSkin = true;
+  async function setSkin(skinOrUrl: LoadedSkin | string | Blob | ArrayBuffer): Promise<void> {
+    const token = ++skinLoadToken;
+    let nextOwns = true;
     try {
       let loaded: LoadedSkin;
-      if (isLoadedSkinObject(skinOrUrl)) {
-        // Caller-supplied LoadedSkin is owned by the caller (e.g., Studio SkinRegistry cache)
-        loaded = skinOrUrl;
-        nextOwnsSkin = false;
-      } else if (
-        (typeof Blob !== "undefined" && skinOrUrl instanceof Blob) ||
-        skinOrUrl instanceof ArrayBuffer
-      ) {
+      if (typeof skinOrUrl === "object" && skinOrUrl && "manifest" in skinOrUrl) {
+        loaded = skinOrUrl as LoadedSkin;
+        nextOwns = false;
+      } else if ((typeof Blob !== "undefined" && skinOrUrl instanceof Blob) || skinOrUrl instanceof ArrayBuffer) {
         loaded = await loadSkinFromZip(skinOrUrl);
-        nextOwnsSkin = true;
       } else if (typeof skinOrUrl === "string") {
         const trimmed = skinOrUrl.trim();
-        const looksLikeUrl =
-          trimmed.startsWith("http://") ||
-          trimmed.startsWith("https://") ||
-          trimmed.startsWith("chrome-extension://") ||
-          trimmed.startsWith("/") ||
-          trimmed.startsWith("./") ||
-          trimmed.startsWith("../") ||
-          trimmed.endsWith("manifest.json");
-        const url = looksLikeUrl
+        const url = /^(https?:|(chrome|moz|safari-web)-extension:|file:)\/\/|^\.{0,2}\/|manifest\.json$/.test(trimmed)
           ? trimmed
-          : this.skinBaseUrl
-            ? `${this.skinBaseUrl.replace(/\/+$/, "")}/${trimmed}`
+          : skinBaseUrl
+            ? `${skinBaseUrl.replace(/\/+$/, "")}/${trimmed}`
             : "";
-
         if (!url) {
           loaded = createFallbackSkin(trimmed);
         } else {
           try {
             loaded = await loadSkinFromUrl(url);
           } catch (err) {
-            // Graceful fallback to built-in rig when remote skin URL is unreachable
-            if (this.onError) {
-              this.onError(err instanceof Error ? err : new Error(String(err)));
-            }
-            const idGuess = trimmed.replace(/\/manifest\.json$/, "").split("/").pop() || "snowball";
-            loaded = createFallbackSkin(idGuess);
+            options.onError?.(toErr(err));
+            loaded = createFallbackSkin(trimmed.replace(/\/manifest\.json$/, "").split("/").pop() || "snowball");
           }
         }
-        nextOwnsSkin = true;
       } else {
-        throw new Error("Unsupported skin argument passed to setSkin()");
+        throw new Error("skin");
       }
 
-      // Guard against out-of-order async race (GD5)
-      if (token !== this.skinLoadToken || this.destroyed) {
-        if (nextOwnsSkin) loaded.dispose?.();
+      if (token !== skinLoadToken || destroyed) {
+        if (nextOwns) loaded.dispose?.();
         return;
       }
 
-      const prevSkin = this.skin;
-      const prevOwned = this.ownsCurrentSkin;
-      this.skin = loaded;
-      this.ownsCurrentSkin = nextOwnsSkin;
-      this.applyCompanionOffset();
-      this.markSkinReady();
-      this.speechText = null;
-      this.speechUntilMs = 0;
-      if (prevOwned && prevSkin && prevSkin !== loaded) {
-        prevSkin.dispose?.();
-      }
+      if (ownsSkin && skin !== loaded) skin.dispose?.();
+      skin = loaded;
+      ownsSkin = nextOwns;
+      applyOffset();
+      speechText = null;
+      speechUntilMs = 0;
 
-      this.rigRenderer.setSkin(loaded);
-      this.atlasRenderer.setSkin(loaded);
-      this.soundEngine.setSkin(loaded);
-
-      this.onSkinLoaded?.(loaded);
-      this.emitSnapshot(true);
+      rigRenderer.setSkin(loaded);
+      atlasRenderer.setSkin(loaded);
+      soundEngine.setSkin(loaded);
+      options.onSkinLoaded?.(loaded);
+      emit();
     } catch (err) {
-      if (token === this.skinLoadToken && !this.destroyed) this.markSkinReady();
-      const error = err instanceof Error ? err : new Error(String(err));
-      this.onError?.(error);
+      const error = toErr(err);
+      options.onError?.(error);
       throw error;
-    }
-  }
-
-  playAct(id: ActId): void {
-    this.acts.play(id);
-  }
-
-  setMode(mode: CursorMode): void {
-    this.mode = mode === "replace" ? "replace" : "companion";
-    this.physics.setMode(this.mode);
-    this.syncReplaceCursorStyle();
-    this.emitSnapshot(true);
-  }
-
-  setScale(px: number): void {
-    this.scale = this.clampScale(px);
-    this.applyCompanionOffset();
-    this.emitSnapshot(true);
-  }
-
-  setVolume(volume: number): void {
-    this.soundEngine.setVolume(volume);
-    this.emitSnapshot(true);
-  }
-
-  setMuted(muted: boolean): void {
-    this.soundEngine.setMuted(muted);
-    this.emitSnapshot(true);
-  }
-
-  setLanguage(lang: LanguageCode): void {
-    this.language = lang === "en" ? "en" : "vi";
-    this.emitSnapshot(true);
-  }
-
-  setShowBones(show: boolean): void {
-    this.showBones = Boolean(show);
-    this.emitSnapshot(true);
-  }
-
-  setEnabled(enabled: boolean): void {
-    this.enabled = Boolean(enabled);
-    this.syncActiveLoop();
-    this.emitSnapshot(true);
-  }
-
-  toggle(): boolean {
-    this.setEnabled(!this.enabled);
-    return this.enabled;
-  }
-
-  setPropState(prop: PropRenderState | null): void {
-    this.propState = prop ? { ...prop } : null;
-  }
-
-  triggerState(state: SkinState, opts: TriggerStateOptions = {}): void {
-    if (this.destroyed) return;
-    this.soundEngine.unlock();
-    let snap: StateSnapshot;
-    if (opts.respectPriority) {
-      if (state === "voice") {
-        snap = this.sm.step({
-          type: "voice_trigger",
-          volume: opts.volume ?? (this.soundEngine.isMuted() ? 0 : this.soundEngine.getVolume()),
-          dtMs: 0,
-        });
-      } else if (state === "loading") {
-        snap = this.sm.step({ type: "loading_start", durationMs: opts.durationMs, dtMs: 0 });
-      } else if (state === "drag_toy") {
-        snap = this.sm.step({ type: "drag_start", propId: opts.propId, dtMs: 0 });
-      } else if (state === "left_paw" || state === "right_paw" || state === "both_paws") {
-        const button = state === "left_paw" ? "left" : state === "right_paw" ? "right" : "middle";
-        snap = this.sm.step({ type: "mouse_down", button, dtMs: 0 });
-      } else if (state === "roll") {
-        snap = this.sm.step({ type: "wheel", deltaY: 60, dtMs: 16 });
-      } else {
-        snap = this.sm.step({
-          type: "force_state",
-          state,
-          direction: opts.direction,
-          durationMs: opts.durationMs,
-          dtMs: 0,
-        });
+    } finally {
+      if (token === skinLoadToken && !destroyed) {
+        skinReady = true;
+        syncReplaceCss();
       }
-    } else {
-      snap = this.sm.step({
-        type: "force_state",
-        state,
-        direction: opts.direction,
-        durationMs: opts.durationMs,
-        dtMs: 0,
-      });
     }
-    this.handleTransitionSideEffects(snap, opts.speechText);
-    this.emitSnapshot(true);
   }
 
-  dispatchEvent(event: StateMachineEvent): PetSnapshot {
-    const snap = this.sm.step(event);
-    this.handleTransitionSideEffects(snap);
-    return this.getSnapshot();
+  function setEnabled(next: boolean): void {
+    enabled = Boolean(next);
+    syncActiveLoop();
+    emit();
   }
 
-  getSkin(): LoadedSkin {
-    return this.skin;
+  function toggle(): boolean {
+    setEnabled(!enabled);
+    return enabled;
   }
 
-  getSnapshot(): PetSnapshot {
-    const smSnap = this.sm.getSnapshot();
-    const phys = this.physics.getState();
+  function getSnapshot(): PetSnapshot {
+    const s = sm.getSnapshot();
+    const p = physics.getState();
     return {
-      ...smSnap,
-      x: phys.x,
-      y: phys.y,
-      pointerX: this.pointerX,
-      pointerY: this.pointerY,
-      vx: phys.vx,
-      vy: phys.vy,
-      speedPxPerSec: phys.speedPxPerSec,
-      mode: this.mode,
-      scale: this.scale,
-      volume: this.soundEngine.getVolume(),
-      muted: this.soundEngine.isMuted(),
-      language: this.language,
-      showBones: this.showBones,
-      enabled: this.enabled,
-      skinId: this.skin.id,
-      speechText: this.speechText,
-      fps: this.fps,
-      act: this.act.act,
+      ...s,
+      rollAngleDeg: roll[0] === 1 ? ((roll[2] % 360) + 360) % 360 : s.rollAngleDeg,
+      x: p.x,
+      y: p.y,
+      pointerX,
+      pointerY,
+      vx: p.vx,
+      vy: p.vy,
+      speedPxPerSec: p.speedPxPerSec,
+      mode,
+      scale,
+      volume: soundEngine.getVolume(),
+      muted: soundEngine.isMuted(),
+      language,
+      showBones,
+      enabled,
+      skinId: skin.id,
+      speechText,
+      fps: clk[4],
+      act: act.act,
+      toyPresent: toy.present,
     };
   }
 
-  onStateChange(cb: (snapshot: PetSnapshot) => void): () => void {
-    this.listeners.add(cb);
-    return () => {
-      this.listeners.delete(cb);
+  function initDom(): void {
+    pointerX = aimX = Math.round(window.innerWidth * 0.5);
+    pointerY = aimY = Math.round(window.innerHeight * 0.5);
+    physics.snapTo(pointerX, pointerY);
+
+    if (existingHost) {
+      hostEl = existingHost;
+    } else {
+      hostEl = document.createElement("mycursorpet-layer");
+      hostEl.setAttribute("data-mycursorpet-host", "true");
+      hostEl.setAttribute("aria-hidden", "true");
+      (options.container ?? document.body ?? document.documentElement).appendChild(hostEl);
+      ownsHost = true;
+    }
+    setCss(hostEl, HOST_CSS);
+    shadow = hostEl.shadowRoot ?? hostEl.attachShadow({ mode: "open" });
+    while (shadow.firstChild) shadow.removeChild(shadow.firstChild);
+
+    const styleEl = document.createElement("style");
+    styleEl.textContent = HOST_SHADOW_CSS;
+    canvas = document.createElement("canvas");
+    canvas.setAttribute("aria-hidden", "true");
+    setCss(canvas, "position:absolute;inset:0;width:100%;height:100%;pointer-events:none");
+    toyEl = document.createElement("div");
+    toyEl.style.cssText = "position:absolute;left:0;top:0;border-radius:50%;pointer-events:auto;touch-action:none;display:none";
+    shadow.appendChild(styleEl);
+    shadow.appendChild(canvas);
+    shadow.appendChild(toyEl);
+    ctx = canvas.getContext("2d");
+
+    const resize = () => {
+      if (!canvas || !ctx) return;
+      const dpr = clamp(window.devicePixelRatio || 1, 1, 3);
+      canvas.width = Math.round(Math.max(1, window.innerWidth) * dpr);
+      canvas.height = Math.round(Math.max(1, window.innerHeight) * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
-  }
+    const listen = (t: EventTarget, types: string, fn: (e: any) => void, opts: AddEventListenerOptions = { passive: true }) => {
+      for (const type of types.split(" ")) {
+        t.addEventListener(type, fn, opts);
+        cleanups.push(() => t.removeEventListener(type, fn, opts));
+      }
+    };
+    resize();
 
-  destroy(): void {
-    if (this.destroyed) return;
-    this.destroyed = true;
-
-    if (this.rafId !== null && typeof cancelAnimationFrame === "function") {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
-
-    this.removeReplaceCursorStyle();
-
-    for (const fn of this.cleanups) {
-      try {
-        fn();
-      } catch {
-        // ignore
+    if (typeof window.matchMedia === "function") {
+      const watch = (q: string, fn: (m: boolean, chg: boolean) => void) => {
+        const mq = window.matchMedia(q);
+        fn(mq.matches, false);
+        listen(mq, "change", (e: MediaQueryListEvent) => fn(e.matches, true));
+      };
+      if (!options.ignoreReducedMotion) {
+        watch("(prefers-reduced-motion: reduce)", (m, chg) => {
+          reducedMotion = m;
+          if (m || chg) sm.step({ type: "set_reduced_motion", enabled: m, dtMs: 0 });
+          if (chg) {
+            syncActiveLoop();
+            emit();
+          }
+        });
+      }
+      if (!allowTouch) {
+        watch("(pointer: coarse) and (hover: none)", (m, chg) => {
+          touchHidden = m;
+          if (chg) syncActiveLoop();
+        });
       }
     }
-    this.cleanups = [];
+    hiddenByVis = Boolean(document.hidden);
+    listen(document, "visibilitychange", () => {
+      hiddenByVis = Boolean(document.hidden);
+      syncActiveLoop();
+    });
+    listen(window, "resize", resize);
 
-    this.soundEngine.destroy();
-    if (this.ownsCurrentSkin) {
-      this.skin.dispose?.();
-    }
-    this.listeners.clear();
-
-    if (this.ownsHost && this.hostEl && this.hostEl.parentNode) {
-      this.hostEl.parentNode.removeChild(this.hostEl);
-    } else if (this.shadow) {
-      while (this.shadow.firstChild) {
-        this.shadow.removeChild(this.shadow.firstChild);
+    const skipPtr = (e: PointerEvent | MouseEvent) => !isRunning() || ("pointerType" in e && e.pointerType === "touch" && !allowTouch);
+    listen(window, "pointermove", (e: PointerEvent | MouseEvent) => {
+      if (skipPtr(e)) return;
+      if (clk[7] >= 0) clk[8] += Math.hypot(e.clientX - pointerX, e.clientY - pointerY);
+      mot[7] = -1;
+      pointerX = e.clientX;
+      pointerY = e.clientY;
+      if (!hasSeenPointer) {
+        hasSeenPointer = true;
+        sampledX = e.clientX;
+        sampledY = e.clientY;
+        physics.snapTo(e.clientX, e.clientY);
+        stepSm({ type: "pointer_move", x: e.clientX, y: e.clientY, dtMs: 0 });
       }
-    }
+    });
 
-    this.hostEl = null;
-    this.shadow = null;
-    this.canvas = null;
-    this.ctx = null;
+    const capPass = { passive: true, capture: true };
+    listen(
+      window,
+      "pointerdown",
+      (e: PointerEvent | MouseEvent) => {
+        if (skipPtr(e)) return;
+        soundEngine.unlock();
+        const button = e.button === 2 ? "right" : e.button === 1 ? "middle" : "left";
+        if (button === "left") leftDown = true;
+        if (e.target === hostEl) {
+          if (button === "left") {
+            toy.grab();
+            try {
+              toyEl?.setPointerCapture((e as PointerEvent).pointerId);
+            } catch {}
+          }
+          return;
+        }
+        if (chasing) return;
+        if (button === "left") clk[7] = clk[8] = 0;
+        stepSm({ type: "mouse_down", button, dtMs: 0 });
+      },
+      capPass
+    );
+    listen(
+      window,
+      "pointerup pointercancel blur",
+      () => {
+        leftDown = false;
+        clk[7] = -1;
+        if (toyDragActive) {
+          toyDragActive = false;
+          stepSm({ type: "drag_end", dtMs: 0 });
+        }
+      },
+      capPass
+    );
+    listen(
+      window,
+      "pointerdown pointerup mousedown mouseup click auxclick dblclick contextmenu",
+      (e: Event) => {
+        if (e.target !== hostEl) return;
+        e.stopPropagation();
+        if (e.type !== "pointerdown") e.preventDefault();
+        if (e.type === "contextmenu") putToyAway();
+      },
+      { capture: true }
+    );
+    listen(window, "wheel", (e: WheelEvent) => {
+      if (!isRunning() || chasing) return;
+      const snap = stepSm({ type: "wheel", deltaY: e.deltaY, deltaX: e.deltaX, dtMs: 0 });
+      if (snap.state === "roll" && e.deltaY) noteWheel(e.deltaY);
+    });
+    listen(
+      window,
+      "keydown",
+      (e: KeyboardEvent) => {
+        mot[7] = clk[3];
+        if (options.hotkey !== false && e.ctrlKey && e.altKey && e.shiftKey && (e.code === "KeyP" || e.key?.toLowerCase() === "p")) {
+          e.preventDefault();
+          toggle();
+        }
+      },
+      { capture: true }
+    );
+    listen(window, "pagehide", removeReplaceCss);
+    listen(window, "pageshow", syncReplaceCss);
+    syncActiveLoop();
   }
-}
 
-export function createCursorPet(
-  options: CursorPetOptions = {},
-  existingHost?: HTMLElement
-): CursorPetController {
-  return new CursorPetRuntime(options, existingHost);
+  if (typeof window !== "undefined") initDom();
+  applyOffset();
+  if (options.skin) {
+    skinReady = false;
+    syncReplaceCss();
+    void setSkin(options.skin);
+  }
+
+  return {
+    setSkin,
+    setSkinBaseUrl: (url) => {
+      skinBaseUrl = url ?? "";
+    },
+    playAct: (id) => acts.play(id),
+    setMode(next) {
+      mode = next === "replace" ? "replace" : "companion";
+      physics.setMode(mode);
+      syncReplaceCss();
+      emit();
+    },
+    setScale(px) {
+      scale = Number.isFinite(px) ? clamp(Math.round(px), 24, 256) : 64;
+      applyOffset();
+      emit();
+    },
+    setVolume(v) {
+      soundEngine.setVolume(v);
+      emit();
+    },
+    setMuted(m) {
+      soundEngine.setMuted(m);
+      emit();
+    },
+    setLanguage(l) {
+      language = l === "en" ? "en" : "vi";
+      emit();
+    },
+    setShowBones(s) {
+      showBones = Boolean(s);
+      emit();
+    },
+    setEnabled,
+    toggle,
+    setPropState: (prop) => {
+      propState = prop ? { ...prop } : null;
+    },
+    toggleToy() {
+      if (toy.present || !isRunning()) putToyAway();
+      else {
+        toy.toss(pointerX, pointerY);
+        hasSeenPointer = true;
+        emit();
+      }
+      return toy.present;
+    },
+    triggerState(state, opts: TriggerStateOptions = {}) {
+      if (destroyed) return;
+      soundEngine.unlock();
+      const { direction, durationMs, volume, speechText: sp, propId, respectPriority } = opts;
+      let ev: StateMachineEvent = { type: "force_state", state, direction, durationMs, dtMs: 0 };
+      if (respectPriority) {
+        ev =
+          state === "voice"
+            ? { type: "voice_trigger", volume: volume ?? (soundEngine.isMuted() ? 0 : soundEngine.getVolume()), dtMs: 0 }
+            : state === "loading"
+              ? { type: "loading_start", durationMs, dtMs: 0 }
+              : state === "drag_toy"
+                ? { type: "drag_start", propId, dtMs: 0 }
+                : isClick(state)
+                  ? { type: "mouse_down", button: state === "left_paw" ? "left" : state === "right_paw" ? "right" : "middle", dtMs: 0 }
+                  : state === "roll"
+                    ? { type: "wheel", deltaY: 60, dtMs: 16 }
+                    : ev;
+      }
+      const snap = stepSm(ev, sp, volume);
+      if (snap.state === "roll") noteWheel(ev.type === "wheel" ? ev.deltaY : 0);
+      emit();
+    },
+    dispatchEvent(event) {
+      const snap = stepSm(event);
+      if (event.type === "wheel" && snap.state === "roll" && event.deltaY) noteWheel(event.deltaY);
+      return getSnapshot();
+    },
+    getSkin: () => skin,
+    getSnapshot,
+    onStateChange(cb) {
+      listeners.add(cb);
+      return () => {
+        listeners.delete(cb);
+      };
+    },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      stopRaf();
+      removeReplaceCss();
+      for (const fn of cleanups) {
+        try {
+          fn();
+        } catch {}
+      }
+      cleanups = [];
+      soundEngine.destroy();
+      if (ownsSkin) skin.dispose?.();
+      listeners.clear();
+      if (ownsHost && hostEl?.parentNode) hostEl.parentNode.removeChild(hostEl);
+      else if (shadow) while (shadow.firstChild) shadow.removeChild(shadow.firstChild);
+      hostEl = shadow = canvas = ctx = toyEl = null;
+    },
+  };
 }

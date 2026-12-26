@@ -41,15 +41,9 @@ function joinUrl(base: string, rel: string): string {
   return `${cleanBase}${safe}`;
 }
 
+/** Folder of a path in the pack, with its slash; empty at the root. */
 function dirOf(relPath: string): string {
-  const idx = relPath.lastIndexOf("/");
-  return idx >= 0 ? relPath.slice(0, idx) : "";
-}
-
-function resolveRelativeFrom(baseRelDir: string, rel: string): string {
-  const cleanRel = sanitizeRelativePath(rel);
-  if (!baseRelDir) return cleanRel;
-  return sanitizeRelativePath(`${baseRelDir}/${cleanRel}`);
+  return relPath.slice(0, relPath.lastIndexOf("/") + 1);
 }
 
 async function loadImageFromUrl(url: string): Promise<CanvasImageLike | null> {
@@ -66,15 +60,16 @@ async function loadImageFromUrl(url: string): Promise<CanvasImageLike | null> {
 async function loadImageFromBytes(
   bytes: Uint8Array,
   mime: string,
-  objectUrls: string[]
+  objectUrls: string[],
+  bitmaps: ImageBitmap[]
 ): Promise<CanvasImageLike | null> {
   if (typeof Blob === "undefined") return null;
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const blob = new Blob([copy], { type: mime });
+  const blob = new Blob([new Uint8Array(bytes)], { type: mime });
   if (typeof createImageBitmap === "function") {
     try {
-      return await createImageBitmap(blob);
+      const bmp = await createImageBitmap(blob);
+      bitmaps.push(bmp);
+      return bmp;
     } catch {
       // Fallback to HTMLImageElement below
     }
@@ -101,57 +96,24 @@ function parseRig(raw: unknown): RigData {
   return r as RigData;
 }
 
+const isObj = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === "object" && !Array.isArray(v));
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const isStr = (v: unknown): v is string => typeof v === "string";
+
 function validateManifestBasic(raw: unknown): SkinManifest {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw new Error("Invalid manifest.json: expected a JSON object");
-  }
+  if (!isObj(raw)) throw new Error("Invalid manifest.json: expected a JSON object");
   const m = raw as Partial<SkinManifest>;
   const missing: string[] = [];
 
-  if (!m.id || typeof m.id !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(m.id)) {
-    missing.push("id");
-  }
-  if (!m.name || typeof m.name.vi !== "string" || !m.name.vi.trim() || typeof m.name.en !== "string" || !m.name.en.trim()) {
-    missing.push("name.{vi,en}");
-  }
-  if (!m.animations || typeof m.animations !== "object" || Object.keys(m.animations).length === 0) {
-    missing.push("animations");
-  }
-  if (
-    !m.hotspotAnchor ||
-    typeof m.hotspotAnchor !== "object" ||
-    typeof m.hotspotAnchor.x !== "number" ||
-    typeof m.hotspotAnchor.y !== "number" ||
-    !Number.isFinite(m.hotspotAnchor.x) ||
-    !Number.isFinite(m.hotspotAnchor.y)
-  ) {
-    missing.push("hotspotAnchor.{x,y}");
-  }
-  if (
-    !m.outlineTheme ||
-    typeof m.outlineTheme !== "object" ||
-    typeof m.outlineTheme.innerHex !== "string" ||
-    typeof m.outlineTheme.outerHex !== "string" ||
-    typeof m.outlineTheme.shadowRgba !== "string"
-  ) {
-    missing.push("outlineTheme.{innerHex,outerHex,shadowRgba}");
-  }
-  if (
-    !m.prop ||
-    typeof m.prop !== "object" ||
-    typeof m.prop.id !== "string" ||
-    !m.prop.id.trim() ||
-    !m.prop.label ||
-    typeof m.prop.label.vi !== "string" ||
-    typeof m.prop.label.en !== "string"
-  ) {
-    missing.push("prop.{id,label}");
-  }
+  if (!isStr(m.id) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(m.id)) missing.push("id");
+  if (!isObj(m.name) || !isStr(m.name.vi) || !m.name.vi.trim() || !isStr(m.name.en) || !m.name.en.trim()) missing.push("name.{vi,en}");
+  if (!isObj(m.animations) || Object.keys(m.animations).length === 0) missing.push("animations");
+  if (!isObj(m.hotspotAnchor) || !isNum(m.hotspotAnchor.x) || !isNum(m.hotspotAnchor.y)) missing.push("hotspotAnchor.{x,y}");
+  if (!isObj(m.outlineTheme) || !isStr(m.outlineTheme.innerHex) || !isStr(m.outlineTheme.outerHex) || !isStr(m.outlineTheme.shadowRgba)) missing.push("outlineTheme.{innerHex,outerHex,shadowRgba}");
+  if (!isObj(m.prop) || !isStr(m.prop.id) || !m.prop.id.trim() || !isObj(m.prop.label) || !isStr(m.prop.label.vi) || !isStr(m.prop.label.en)) missing.push("prop.{id,label}");
 
   if (missing.length > 0) {
-    throw new Error(
-      `Invalid manifest.json: missing or invalid required field(s): ${missing.join(", ")}`
-    );
+    throw new Error(`Invalid manifest.json: missing or invalid required field(s): ${missing.join(", ")}`);
   }
 
   if (m.atlasPath) m.atlasPath = m.atlasPath.replace(/^(\.\/)+/, "");
@@ -159,42 +121,28 @@ function validateManifestBasic(raw: unknown): SkinManifest {
   if (m.rigPath) m.rigPath = m.rigPath.replace(/^(\.\/)+/, "");
 
   // Security check on manifest relative paths
-  const pathFields: (string | undefined)[] = [
-    m.atlasPath,
-    m.acts?.atlasPath,
-    m.rigPath,
-    m.avatar,
-    m.prop?.icon,
-    m.prop?.sprite,
-    ...Object.values(m.sounds ?? {}),
-  ];
-  for (const p of pathFields) {
-    if (p && !isSafeRelativePath(p)) {
-      throw new Error(`Invalid manifest.json: unsafe asset path "${p}"`);
-    }
+  for (const p of [m.atlasPath, m.acts?.atlasPath, m.rigPath, m.avatar, m.prop?.icon, m.prop?.sprite, ...Object.values(m.sounds ?? {})]) {
+    if (p && !isSafeRelativePath(p)) throw new Error(`Invalid manifest.json: unsafe asset path "${p}"`);
   }
 
-  // Normalize optional fields safely
-  const normalized: SkinManifest = {
+  return {
     ...(m as SkinManifest),
     description: m.description ?? { vi: "", en: "" },
     defaultMode: m.defaultMode === "replace" ? "replace" : "companion",
-    companionOffsetPx:
-      m.companionOffsetPx &&
-      typeof m.companionOffsetPx.x === "number" &&
-      typeof m.companionOffsetPx.y === "number"
-        ? m.companionOffsetPx
-        : { x: 28, y: 24 },
-    displaySizePx:
-      typeof m.displaySizePx === "number" && Number.isFinite(m.displaySizePx)
-        ? m.displaySizePx
-        : 64,
+    companionOffsetPx: isObj(m.companionOffsetPx) && isNum(m.companionOffsetPx.x) && isNum(m.companionOffsetPx.y) ? m.companionOffsetPx : { x: 30, y: 4 },
+    displaySizePx: isNum(m.displaySizePx) ? m.displaySizePx : 64,
     speechLines: m.speechLines ?? { vi: ["!"], en: ["!"] },
     sounds: m.sounds ?? {},
   };
-
-  return normalized;
 }
+
+const FALLBACK_LABELS: readonly [string, string][] = [
+  ["Đứng thở", "Idle"], ["Bước đi", "Walk"], ["Chạy nhanh", "Run"], ["Ngồi ngoan", "Sit"],
+  ["Đang tải", "Loading"], ["Nằm dài", "Lie down"], ["Ngủ khò", "Sleep"], ["Tỉnh giấc", "Wake up"],
+  ["Vươn vai", "Stretch"], ["Vả trái", "Left paw"], ["Vả phải", "Right paw"],
+  ["Song chưởng", "Both paws"], ["Vờn đồ chơi", "Play toy"], ["Lăn tròn", "Roll"],
+  ["Kêu", "Voice"], ["Xoay nũng nịu", "Purr & turn"], ["Quay choáng", "Spin & fall"],
+];
 
 /**
  * Create a complete, 100% spec-compliant built-in fallback skin (Snowball or Mochi Cat)
@@ -204,48 +152,11 @@ export function createFallbackSkin(skinId = "snowball"): LoadedSkin {
   const isCat = skinId.includes("cat") || skinId === "muc";
   const id = isCat ? "mochi-cat" : skinId || "snowball";
 
-  const actionLabels: SkinManifest["actionLabels"] = isCat
-    ? {
-        idle: { vi: "Đứng nghỉ", en: "Idle" },
-        walk: { vi: "Bước đi", en: "Walk" },
-        run: { vi: "Chạy nhanh", en: "Run" },
-        sit: { vi: "Ngồi ngoan", en: "Sit" },
-        loading: { vi: "Chờ tải", en: "Loading" },
-        lie_down: { vi: "Nằm dài", en: "Lie down" },
-        sleep: { vi: "Ngủ khò", en: "Sleep" },
-        wake_up: { vi: "Tỉnh giấc", en: "Wake up" },
-        stretch: { vi: "Vươn vai", en: "Stretch" },
-        left_paw: { vi: "Vả tay trái", en: "Left paw" },
-        right_paw: { vi: "Vả tay phải", en: "Right paw" },
-        both_paws: { vi: "Song chưởng mèo", en: "Both paws" },
-        drag_toy: { vi: "Vờn cuộn len", en: "Play yarn" },
-        roll: { vi: "Lăn tròn", en: "Roll" },
-        voice: { vi: "Kêu Meo", en: "Meow" },
-        purr_turn: { vi: "Gừ nũng nịu", en: "Purr & turn" },
-        spin_fall: { vi: "Quay choáng", en: "Spin & fall" },
-      }
-    : {
-        idle: { vi: "Đứng thở", en: "Idle" },
-        walk: { vi: "Nhảy lò cò", en: "Bunny hop" },
-        run: { vi: "Phi nước đại", en: "Zoomies" },
-        sit: { vi: "Mắt cún con", en: "Sit cute" },
-        loading: { vi: "Nâng tạ hồng", en: "Lift dumbbell" },
-        lie_down: { vi: "Nằm duỗi chân", en: "Lie down" },
-        sleep: { vi: "Ngủ cục bông", en: "Sleep" },
-        wake_up: { vi: "Giật mình dậy", en: "Wake up" },
-        stretch: { vi: "Vươn vai dài", en: "Stretch" },
-        left_paw: { vi: "Đấm trái", en: "Left jab" },
-        right_paw: { vi: "Vả phải", en: "Right slap" },
-        both_paws: { vi: "Song chưởng đại ca", en: "Boss slam" },
-        drag_toy: { vi: "Tha cà rốt", en: "Carry carrot" },
-        roll: { vi: "Lăn cầu tuyết", en: "Snowball roll" },
-        voice: { vi: "Gầm đại ca", en: "Fluffy shout" },
-        purr_turn: { vi: "Xoay nũng nịu", en: "Happy spin" },
-        spin_fall: { vi: "Choáng ngã ngửa", en: "Dizzy fall" },
-      };
-
+  const actionLabels = {} as SkinManifest["actionLabels"];
   const animations = {} as SkinManifest["animations"];
-  for (const st of SKIN_STATES) {
+  SKIN_STATES.forEach((st, idx) => {
+    const [vi, en] = FALLBACK_LABELS[idx];
+    actionLabels[st] = { vi, en };
     const def = STATE_DEFS[st];
     const directional = st === "idle" || st === "walk" || st === "run" || st === "drag_toy";
     animations[st] = {
@@ -260,7 +171,7 @@ export function createFallbackSkin(skinId = "snowball"): LoadedSkin {
       effect: def.effect,
       ...(def.entrySound ? { sound: def.entrySound } : {}),
     };
-  }
+  });
 
   const manifest: SkinManifest = {
     schemaVersion: "1.0.0",
@@ -282,7 +193,7 @@ export function createFallbackSkin(skinId = "snowball"): LoadedSkin {
         },
     accentColorHex: isCat ? "#F5B731" : "#F97316",
     defaultMode: "companion",
-    companionOffsetPx: { x: 28, y: 24 },
+    companionOffsetPx: { x: 30, y: 4 },
     hotspotAnchor: { x: 0.5, y: 0.88 },
     displaySizePx: 64,
     outlineTheme: {
@@ -348,18 +259,69 @@ function parseAtlasJson(raw: unknown): AtlasData | null {
   return a as AtlasData;
 }
 
-/** Extra movements are optional: anything missing or malformed just leaves the skin without them. */
-async function buildActs(
-  raw: unknown,
-  load: (rel: string) => Promise<CanvasImageLike | null>
-): Promise<LoadedActs | undefined> {
-  const atlas = parseAtlasJson(raw);
-  if (!atlas) return undefined;
-  for (const rel of [atlas.imageWebp, atlas.imagePng]) {
-    const image = rel && isSafeRelativePath(rel) ? await load(rel) : null;
-    if (image) return { frames: atlas.frames as LoadedActs["frames"], image };
+/** Reads one file of a pack by its path from the pack root; null when the pack does not have it. */
+interface PackReader {
+  json(rel: string): Promise<unknown>;
+  image(rel: string): Promise<CanvasImageLike | null>;
+}
+
+/** The first picture found, trying each [folder, path] in turn. */
+async function firstImage(pack: PackReader, ...places: [string, string | null | undefined][]): Promise<CanvasImageLike | null> {
+  for (const [dir, rel] of places) {
+    const image = rel && isSafeRelativePath(rel) ? await pack.image(dir + sanitizeRelativePath(rel)) : null;
+    if (image) return image;
   }
-  return undefined;
+  return null;
+}
+
+async function readAtlas(pack: PackReader, atlasRel: string, raw: unknown): Promise<[AtlasData | null, CanvasImageLike | null]> {
+  const atlas = parseAtlasJson(raw);
+  const dir = dirOf(atlasRel);
+  return [atlas, atlas && (await firstImage(pack, [dir, atlas.imageWebp], [dir, atlas.imagePng]))];
+}
+
+/** Extra movements are optional: anything missing or malformed just leaves the skin without them. */
+async function readActs(pack: PackReader, manifest: SkinManifest): Promise<LoadedActs | undefined> {
+  const rel = manifest.acts?.atlasPath;
+  if (!rel) return undefined;
+  try {
+    const [atlas, image] = await readAtlas(pack, rel, await pack.json(rel));
+    return image && atlas
+      ? {
+          frames: atlas.frames as LoadedActs["frames"],
+          image,
+          frameWidth: atlas.frameWidth,
+          frameHeight: atlas.frameHeight,
+        }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Atlas, rig and pictures: either atlas or rig may be absent if the skin only uses one mode. */
+async function readPack(pack: PackReader, manifest: SkinManifest) {
+  const atlasRel = manifest.atlasPath ?? "atlas/atlas.json";
+  const rigRel = manifest.rigPath ?? "rig/rig.json";
+  const [atlasRaw, rigRaw] = await Promise.all([pack.json(atlasRel), pack.json(rigRel)]);
+  const rig = rigRaw === null ? createDefaultRig(manifest.id) : parseRig(rigRaw);
+  const [atlas, atlasImage] = await readAtlas(pack, atlasRel, atlasRaw);
+
+  const rigDir = dirOf(rigRel);
+  const partImages: Record<string, CanvasImageLike> = {};
+  const expressionImages: Partial<Record<ExpressionId, CanvasImageLike>> = {};
+  // Relative to the rig folder first, then to the pack root
+  const loadInto = async <K extends string>(into: Partial<Record<K, CanvasImageLike>>, key: K, rel: string | null | undefined) => {
+    const image = await firstImage(pack, [rigDir, rel], ["", rigDir && rel]);
+    if (image) into[key] = image;
+  };
+  const parts = new Set(rig.parts.flatMap((p) => [p.image, ...Object.values(p.imagesByView ?? {})]));
+  const [propImage] = await Promise.all([
+    firstImage(pack, ["", manifest.prop?.sprite]),
+    ...[...parts].map((rel) => rel && loadInto(partImages, rel, rel)),
+    ...EXPRESSIONS.map((id) => loadInto(expressionImages, id, rig.expressions?.[id]?.overlayImage)),
+  ]);
+  return { id: manifest.id, isFallback: false, manifest, atlas, atlasImage, rig, partImages, expressionImages, propImage };
 }
 
 /**
@@ -384,100 +346,14 @@ export async function loadSkinFromUrl(baseUrl: string): Promise<LoadedSkin> {
   }
   const manifest = validateManifestBasic(await res.json());
 
-  const atlasRel = manifest.atlasPath ?? "atlas/atlas.json";
-  const rigRel = manifest.rigPath ?? "rig/rig.json";
-
-  // Load atlas.json and rig.json in parallel (either may be absent if skin only uses one mode)
-  const [atlasRaw, rigRaw] = await Promise.all([
-    fetch(joinUrl(rootBase, atlasRel))
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null),
-    fetch(joinUrl(rootBase, rigRel))
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null),
-  ]);
-
-  const atlas = parseAtlasJson(atlasRaw);
-  const rig = rigRaw === null ? createDefaultRig(manifest.id) : parseRig(rigRaw);
-
-  // Load atlas image (WebP preferred, PNG fallback)
-  let atlasImage: CanvasImageLike | null = null;
-  if (atlas) {
-    const atlasDir = dirOf(atlasRel);
-    if (atlas.imageWebp && isSafeRelativePath(atlas.imageWebp)) {
-      atlasImage = await loadImageFromUrl(joinUrl(rootBase, resolveRelativeFrom(atlasDir, atlas.imageWebp)));
-    }
-    if (!atlasImage && atlas.imagePng && isSafeRelativePath(atlas.imagePng)) {
-      atlasImage = await loadImageFromUrl(joinUrl(rootBase, resolveRelativeFrom(atlasDir, atlas.imagePng)));
-    }
-  }
-
-  // Load rig part images & expression overlays in parallel
-  const partImages: Record<string, CanvasImageLike> = {};
-  const expressionImages: Partial<Record<ExpressionId, CanvasImageLike>> = {};
-  const rigDir = dirOf(rigRel);
-
-  const imageJobs: Promise<void>[] = [];
-  if (rig && Array.isArray(rig.parts)) {
-    const uniqueSrcs = new Set<string>();
-    for (const part of rig.parts) {
-      if (part.image && isSafeRelativePath(part.image)) uniqueSrcs.add(part.image);
-      if (part.imagesByView) {
-        for (const v of Object.values(part.imagesByView)) {
-          if (v && isSafeRelativePath(v)) uniqueSrcs.add(v);
-        }
-      }
-    }
-    for (const src of uniqueSrcs) {
-      imageJobs.push(
-        (async () => {
-          // Try relative to rig directory first, then relative to skin root
-          let img = await loadImageFromUrl(joinUrl(rootBase, resolveRelativeFrom(rigDir, src)));
-          if (!img && rigDir) {
-            img = await loadImageFromUrl(joinUrl(rootBase, src));
-          }
-          if (img) partImages[src] = img;
-        })()
-      );
-    }
-  }
-
-  if (rig?.expressions) {
-    for (const exprId of EXPRESSIONS) {
-      const overlay = rig.expressions[exprId]?.overlayImage;
-      if (overlay && isSafeRelativePath(overlay)) {
-        imageJobs.push(
-          (async () => {
-            let img = await loadImageFromUrl(joinUrl(rootBase, resolveRelativeFrom(rigDir, overlay)));
-            if (!img && rigDir) {
-              img = await loadImageFromUrl(joinUrl(rootBase, overlay));
-            }
-            if (img) expressionImages[exprId] = img;
-          })()
-        );
-      }
-    }
-  }
-
-  // Load draggable prop sprite
-  let propImage: CanvasImageLike | null = null;
-  if (manifest.prop?.sprite && isSafeRelativePath(manifest.prop.sprite)) {
-    imageJobs.push(
-      loadImageFromUrl(joinUrl(rootBase, manifest.prop.sprite)).then((img) => {
-        propImage = img;
-      })
-    );
-  }
-
-  await Promise.all(imageJobs);
-
-  const actsRel = manifest.acts?.atlasPath;
-  const actsReady = actsRel
-    ? fetch(joinUrl(rootBase, actsRel))
+  const pack: PackReader = {
+    json: (rel) =>
+      fetch(joinUrl(rootBase, rel))
         .then((r) => (r.ok ? r.json() : null))
-        .then((raw) => buildActs(raw, (rel) => loadImageFromUrl(joinUrl(rootBase, resolveRelativeFrom(dirOf(actsRel), rel)))))
-        .catch(() => undefined)
-    : undefined;
+        .catch(() => null),
+    image: (rel) => loadImageFromUrl(joinUrl(rootBase, rel)),
+  };
+  const content = await readPack(pack, manifest);
 
   // Resolve sound URLs
   const soundUrls: Record<string, string> = {};
@@ -488,24 +364,16 @@ export async function loadSkinFromUrl(baseUrl: string): Promise<LoadedSkin> {
   }
 
   const skin: LoadedSkin = {
-    id: manifest.id,
+    ...content,
     baseUrl: rootBase,
-    isFallback: false,
-    manifest,
-    atlas,
-    atlasImage,
-    rig,
-    partImages,
-    expressionImages,
-    propImage,
     propIconUrl: manifest.prop?.icon ? joinUrl(rootBase, manifest.prop.icon) : undefined,
     avatarUrl: manifest.avatar ? joinUrl(rootBase, manifest.avatar) : undefined,
     soundUrls,
   };
   // The pet appears without waiting for its extra movements.
-  void actsReady?.then((acts) => {
+  void readActs(pack, manifest).then((acts) => {
     if (acts) skin.acts = acts;
-  });
+  }, () => {});
   return skin;
 }
 
@@ -548,95 +416,22 @@ export async function loadSkinFromZip(
   const manifest = validateManifestBasic(JSON.parse(decoder.decode(manifestBytes)));
 
   const objectUrls: string[] = [];
-  const atlasRel = manifest.atlasPath ?? "atlas/atlas.json";
-  const rigRel = manifest.rigPath ?? "rig/rig.json";
-
-  let atlas: AtlasData | null = null;
-  let atlasImage: CanvasImageLike | null = null;
-  if (files[atlasRel]) {
-    atlas = parseAtlasJson(JSON.parse(decoder.decode(files[atlasRel])));
-    if (atlas) {
-      const atlasDir = dirOf(atlasRel);
-      const webpKey = atlas.imageWebp ? resolveRelativeFrom(atlasDir, atlas.imageWebp) : "";
-      const pngKey = atlas.imagePng ? resolveRelativeFrom(atlasDir, atlas.imagePng) : "";
-      if (webpKey && files[webpKey]) {
-        atlasImage = await loadImageFromBytes(files[webpKey], "image/webp", objectUrls);
-      }
-      if (!atlasImage && pngKey && files[pngKey]) {
-        atlasImage = await loadImageFromBytes(files[pngKey], "image/png", objectUrls);
-      }
-    }
-  }
-
-  const actsRel = manifest.acts?.atlasPath;
-  const acts =
-    actsRel && files[actsRel]
-      ? await buildActs(JSON.parse(decoder.decode(files[actsRel])), async (rel) => {
-          const data = files[resolveRelativeFrom(dirOf(actsRel), rel)];
-          return data ? loadImageFromBytes(data, guessMime(rel), objectUrls) : null;
-        })
-      : undefined;
-
-  const rig: RigData = files[rigRel]
-    ? parseRig(JSON.parse(decoder.decode(files[rigRel])))
-    : createDefaultRig(manifest.id);
-
-  const rigDir = dirOf(rigRel);
-  const partImages: Record<string, CanvasImageLike> = {};
-  const expressionImages: Partial<Record<ExpressionId, CanvasImageLike>> = {};
-
-  const lookupFile = (baseDir: string, rel: string): Uint8Array | undefined => {
-    if (!isSafeRelativePath(rel)) return undefined;
-    const fromDir = baseDir ? resolveRelativeFrom(baseDir, rel) : rel;
-    return files[fromDir] ?? files[rel];
+  const bitmaps: ImageBitmap[] = [];
+  const pack: PackReader = {
+    json: async (rel) => {
+      if (!files[rel]) return null;
+      return JSON.parse(decoder.decode(files[rel]));
+    },
+    image: async (rel) => (files[rel] ? loadImageFromBytes(files[rel], guessMime(rel), objectUrls, bitmaps) : null),
   };
-
-  if (Array.isArray(rig.parts)) {
-    const seen = new Set<string>();
-    for (const part of rig.parts) {
-      const candidates = [part.image, ...Object.values(part.imagesByView ?? {})].filter(
-        (x): x is string => Boolean(x)
-      );
-      for (const src of candidates) {
-        if (seen.has(src)) continue;
-        seen.add(src);
-        const data = lookupFile(rigDir, src);
-        if (data) {
-          const img = await loadImageFromBytes(data, guessMime(src), objectUrls);
-          if (img) partImages[src] = img;
-        }
-      }
-    }
-  }
-
-  if (rig.expressions) {
-    for (const exprId of EXPRESSIONS) {
-      const overlay = rig.expressions[exprId]?.overlayImage;
-      if (overlay) {
-        const data = lookupFile(rigDir, overlay);
-        if (data) {
-          const img = await loadImageFromBytes(data, guessMime(overlay), objectUrls);
-          if (img) expressionImages[exprId] = img;
-        }
-      }
-    }
-  }
-
-  let propImage: CanvasImageLike | null = null;
-  if (manifest.prop?.sprite) {
-    const data = files[manifest.prop.sprite];
-    if (data) {
-      propImage = await loadImageFromBytes(data, guessMime(manifest.prop.sprite), objectUrls);
-    }
-  }
+  const content = await readPack(pack, manifest);
+  const acts = await readActs(pack, manifest);
 
   const makeObjectUrl = (rel: string | undefined): string | undefined => {
     if (!rel || !files[rel] || typeof Blob === "undefined" || typeof URL === "undefined") {
       return undefined;
     }
-    const copy = new Uint8Array(files[rel].byteLength);
-    copy.set(files[rel]);
-    const url = URL.createObjectURL(new Blob([copy], { type: guessMime(rel) }));
+    const url = URL.createObjectURL(new Blob([new Uint8Array(files[rel])], { type: guessMime(rel) }));
     objectUrls.push(url);
     return url;
   };
@@ -645,31 +440,28 @@ export async function loadSkinFromZip(
   const soundBuffers: Record<string, ArrayBuffer> = {};
   for (const [cue, rel] of Object.entries(manifest.sounds ?? {})) {
     if (rel && files[rel]) {
-      const bytes = files[rel];
-      const copy = new Uint8Array(bytes.byteLength);
-      copy.set(bytes);
-      soundBuffers[cue] = copy.buffer;
+      soundBuffers[cue] = new Uint8Array(files[rel]).buffer;
       const url = makeObjectUrl(rel);
       if (url) soundUrls[cue] = url;
     }
   }
 
   return {
-    id: manifest.id,
-    isFallback: false,
-    manifest,
-    atlas,
-    atlasImage,
+    ...content,
     acts,
-    rig,
-    partImages,
-    expressionImages,
-    propImage,
     propIconUrl: makeObjectUrl(manifest.prop?.icon),
     avatarUrl: makeObjectUrl(manifest.avatar),
     soundUrls,
     soundBuffers,
     dispose: () => {
+      for (const bmp of bitmaps) {
+        try {
+          bmp.close();
+        } catch {
+          // ignore
+        }
+      }
+      bitmaps.length = 0;
       if (typeof URL !== "undefined") {
         for (const u of objectUrls) {
           try {

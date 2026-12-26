@@ -337,22 +337,30 @@ function validateRigSemantics(rig) {
       }
     }
   }
-  for (const [animName, anim] of Object.entries(rig.animations)) {
+  const checkKeyframes = (label, keyframes) => {
     let prevT = -1;
-    for (let i = 0; i < anim.keyframes.length; i++) {
-      const kf = anim.keyframes[i];
+    for (let i = 0; i < keyframes.length; i++) {
+      const kf = keyframes[i];
       if (kf.t < prevT) {
-        errors.push(`rig.animations.${animName}.keyframes[${i}].t (${kf.t}) is out of order`);
+        errors.push(`${label}[${i}].t (${kf.t}) is out of order`);
       }
       prevT = kf.t;
       for (const boneId of Object.keys(kf.bones)) {
         if (!declared.has(boneId)) {
-          errors.push(`rig.animations.${animName}.keyframes[${i}] references unknown bone "${boneId}"`);
+          errors.push(`${label}[${i}] references unknown bone "${boneId}"`);
         }
       }
     }
-    if (anim.keyframes[0].t !== 0 || anim.keyframes[anim.keyframes.length - 1].t !== 1) {
-      errors.push(`rig.animations.${animName}.keyframes must start at t=0 and end at t=1`);
+    if (keyframes.length > 0 && (keyframes[0].t !== 0 || keyframes[keyframes.length - 1].t !== 1)) {
+      errors.push(`${label} must start at t=0 and end at t=1`);
+    }
+  };
+  for (const [animName, anim] of Object.entries(rig.animations)) {
+    checkKeyframes(`rig.animations.${animName}.keyframes`, anim.keyframes);
+    if (anim.viewOverrides) {
+      for (const [view, ov] of Object.entries(anim.viewOverrides)) {
+        checkKeyframes(`rig.animations.${animName}.viewOverrides.${view}.keyframes`, ov.keyframes);
+      }
     }
   }
   return errors;
@@ -824,7 +832,7 @@ class ReferenceStateMachine {
     if (isStationary && !transitionedByExpiry) {
       if (this.state === "walk" || this.state === "run") {
         this.noMoveMs += dtMs;
-        if (this.noMoveMs >= mv.locomotionStopGraceMs) {
+        if (this.stateDurationMs === null && this.noMoveMs >= mv.locomotionStopGraceMs) {
           this.returnToRestingState();
         }
       } else if (["idle", "sit", "lie_down", "sleep"].includes(this.state)) {
@@ -1077,7 +1085,9 @@ function validateActs(manifest, skinDir, schemas) {
     if (clip.sound && !(clip.sound in manifest.sounds)) errors.push(`acts.${id}.sound ("${clip.sound}") missing from manifest.sounds`);
   }
   for (const img of [atlas.imagePng, atlas.imageWebp]) {
-    if (!fs.existsSync(path.join(path.dirname(file), img))) errors.push(`Missing act atlas image on disk: ${img}`);
+    if (img && !fs.existsSync(path.join(path.dirname(file), img))) {
+      errors.push(`Missing act atlas image on disk: ${img}`);
+    }
   }
   return errors;
 }
@@ -1113,10 +1123,28 @@ function validateExternalSkin(skinDir, schemas) {
   failures.push(...validateManifestCrossRefs(manifest, atlas, rig));
   if (manifest.acts) failures.push(...validateActs(manifest, skinDir, schemas));
 
+  // Verify main atlas view & frameCount completeness for sheet animations
+  if (atlas && manifest.animations) {
+    for (const [animId, anim] of Object.entries(manifest.animations)) {
+      if (anim.mode !== "sheet") continue;
+      const views = atlas.frames?.[animId] ?? {};
+      const expectedDirs = anim.directions ?? (anim.directional ? CANONICAL_VIEWS_5 : ["S"]);
+      for (const dir of expectedDirs) {
+        if ((views[dir]?.length ?? 0) !== anim.frameCount) {
+          failures.push(
+            `atlas.frames.${animId}.${dir} has ${views[dir]?.length ?? 0} frames, manifest says ${anim.frameCount}`
+          );
+        }
+      }
+    }
+  }
+
   // Verify referenced asset files exist on disk inside skinDir
   const requiredFiles = [
+    manifest.avatar,
     manifest.prop?.icon,
     manifest.prop?.sprite,
+    ...Object.values(manifest.animations ?? {}).map((a) => a?.sheetPath),
     ...Object.values(manifest.sounds ?? {}),
   ].filter(Boolean);
   if (atlas) {
@@ -1124,6 +1152,26 @@ function validateExternalSkin(skinDir, schemas) {
     for (const img of [atlas.imagePng, atlas.imageWebp]) {
       if (img && !fs.existsSync(path.join(atlasDir, img))) {
         failures.push(`Missing atlas image on disk: ${path.relative(skinDir, path.join(atlasDir, img))}`);
+      }
+    }
+  }
+  if (rig) {
+    const rigDir = path.dirname(rigPath);
+    const hasRigAsset = (rel) =>
+      fs.existsSync(path.join(rigDir, rel)) || fs.existsSync(path.join(skinDir, rel));
+    for (const part of rig.parts ?? []) {
+      if (part.image && !hasRigAsset(part.image)) {
+        failures.push(`Missing rig part "${part.id}" image on disk: ${part.image}`);
+      }
+      for (const [view, rel] of Object.entries(part.imagesByView ?? {})) {
+        if (rel && !hasRigAsset(rel)) {
+          failures.push(`Missing rig part "${part.id}" view "${view}" image on disk: ${rel}`);
+        }
+      }
+    }
+    for (const [exprId, expr] of Object.entries(rig.expressions ?? {})) {
+      if (expr?.overlayImage && !hasRigAsset(expr.overlayImage)) {
+        failures.push(`Missing rig expression "${exprId}" overlayImage on disk: ${expr.overlayImage}`);
       }
     }
   }
@@ -1298,6 +1346,21 @@ function main() {
         const bad = structuredClone(refRig);
         const ear = bad.bones.find((b) => b.id === "ear_l_tip");
         ear.parent = "head"; // must be ear_l_base
+        return validateRigSemantics(bad);
+      },
+    },
+    {
+      name: "rig_viewOverride_unknown_bone",
+      run: () => {
+        const bad = structuredClone(refRig);
+        bad.animations.idle.viewOverrides = {
+          W: {
+            keyframes: [
+              { t: 0, bones: { nonexistent_bone: { x: 1 } } },
+              { t: 1, bones: { spine: { x: 0 } } },
+            ],
+          },
+        };
         return validateRigSemantics(bad);
       },
     },

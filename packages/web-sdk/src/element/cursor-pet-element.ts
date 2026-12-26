@@ -38,10 +38,10 @@ export class CursorPetElement extends BaseHTMLElement {
     return OBSERVED_ATTRS;
   }
 
-  private controller: CursorPetController | null = null;
+  #controller: CursorPetController | null = null;
 
   connectedCallback(): void {
-    if (this.controller) return;
+    if (this.#controller) return;
     const sizeAttr = this.getAttribute("size") ?? this.getAttribute("scale");
     const volumeAttr = this.getAttribute("volume");
     const soundAttr = this.getAttribute("sound");
@@ -57,7 +57,7 @@ export class CursorPetElement extends BaseHTMLElement {
     const modeAttr = (this.getAttribute("mode") === "replace" ? "replace" : "companion") as CursorMode;
     const enabledAttr = this.getAttribute("enabled");
 
-    this.controller = createCursorPet(
+    this.#controller = createCursorPet(
       {
         skin: this.getAttribute("skin") ?? "snowball",
         skinBaseUrl: this.getAttribute("skin-base") ?? "",
@@ -81,59 +81,63 @@ export class CursorPetElement extends BaseHTMLElement {
   }
 
   disconnectedCallback(): void {
-    this.controller?.destroy();
-    this.controller = null;
+    this.#controller?.destroy();
+    this.#controller = null;
   }
 
-  attributeChangedCallback(name: string, _oldVal: string | null, newVal: string | null): void {
-    if (!this.controller) return;
+  attributeChangedCallback(name: string, oldVal: string | null, newVal: string | null): void {
+    if (!this.#controller || oldVal === newVal) return;
     switch (name) {
       case "skin":
-        if (newVal) void this.controller.setSkin(newVal);
+        if (newVal) void this.#controller.setSkin(newVal);
+        break;
+      case "skin-base":
+        this.#controller.setSkinBaseUrl(newVal ?? "");
+        if (newVal) void this.#controller.setSkin(this.getAttribute("skin") ?? "snowball");
         break;
       case "mode":
-        this.controller.setMode(newVal === "replace" ? "replace" : "companion");
+        this.#controller.setMode(newVal === "replace" ? "replace" : "companion");
         break;
       case "size":
       case "scale":
-        if (newVal) this.controller.setScale(Number(newVal));
+        if (newVal) this.#controller.setScale(Number(newVal));
         break;
       case "volume":
-        if (newVal !== null) this.controller.setVolume(Number(newVal));
+        if (newVal !== null) this.#controller.setVolume(Number(newVal));
         break;
       case "muted":
-        this.controller.setMuted(newVal !== null && newVal !== "false" && newVal !== "0");
+        this.#controller.setMuted(newVal !== null && newVal !== "false" && newVal !== "0");
         break;
       case "sound":
-        this.controller.setMuted(newVal === "false" || newVal === "0");
+        this.#controller.setMuted(newVal === "false" || newVal === "0");
         break;
       case "lang":
       case "language":
-        this.controller.setLanguage(newVal === "en" ? "en" : "vi");
+        this.#controller.setLanguage(newVal === "en" ? "en" : "vi");
         break;
       case "show-bones":
-        this.controller.setShowBones(newVal !== null && newVal !== "false" && newVal !== "0");
+        this.#controller.setShowBones(newVal !== null && newVal !== "false" && newVal !== "0");
         break;
       case "enabled":
-        this.controller.setEnabled(newVal !== "false" && newVal !== "0");
+        this.#controller.setEnabled(newVal !== "false" && newVal !== "0");
         break;
     }
   }
 
   getController(): CursorPetController | null {
-    return this.controller;
+    return this.#controller;
   }
 
   setSkin(skinOrUrl: LoadedSkin | string | Blob | ArrayBuffer): Promise<void> {
-    return this.controller ? this.controller.setSkin(skinOrUrl) : Promise.resolve();
+    return this.#controller ? this.#controller.setSkin(skinOrUrl) : Promise.resolve();
   }
 
   triggerState(state: SkinState, opts?: TriggerStateOptions): void {
-    this.controller?.triggerState(state, opts);
+    this.#controller?.triggerState(state, opts);
   }
 
   getSnapshot(): PetSnapshot | null {
-    return this.controller ? this.controller.getSnapshot() : null;
+    return this.#controller ? this.#controller.getSnapshot() : null;
   }
 }
 

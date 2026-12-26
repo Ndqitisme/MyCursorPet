@@ -18,6 +18,9 @@ export interface UseCursorPetResult {
 
 export function useCursorPet(options: CursorPetOptions = {}): UseCursorPetResult {
   const controllerRef = useRef<CursorPetController | null>(null);
+  const onStateChangeRef = useRef(options.onStateChange);
+  onStateChangeRef.current = options.onStateChange;
+  const appliedRef = useRef<Partial<CursorPetOptions>>({});
   const [snapshot, setSnapshot] = useState<PetSnapshot | null>(null);
 
   useEffect(() => {
@@ -25,10 +28,21 @@ export function useCursorPet(options: CursorPetOptions = {}): UseCursorPetResult
       ...options,
       onStateChange: (snap) => {
         setSnapshot(snap);
-        options.onStateChange?.(snap);
+        onStateChangeRef.current?.(snap);
       },
     });
     controllerRef.current = ctrl;
+    appliedRef.current = {
+      skin: options.skin,
+      skinBaseUrl: options.skinBaseUrl,
+      mode: options.mode,
+      scale: options.scale,
+      volume: options.volume,
+      muted: options.muted,
+      language: options.language,
+      showBones: options.showBones,
+      enabled: options.enabled,
+    };
     setSnapshot(ctrl.getSnapshot());
     return () => {
       ctrl.destroy();
@@ -39,51 +53,57 @@ export function useCursorPet(options: CursorPetOptions = {}): UseCursorPetResult
   }, []);
 
   useEffect(() => {
-    if (options.skin && controllerRef.current) {
-      void controllerRef.current.setSkin(options.skin);
-    }
+    if (!controllerRef.current || appliedRef.current.skinBaseUrl === options.skinBaseUrl) return;
+    appliedRef.current.skinBaseUrl = options.skinBaseUrl;
+    controllerRef.current.setSkinBaseUrl(options.skinBaseUrl ?? "");
+  }, [options.skinBaseUrl]);
+
+  useEffect(() => {
+    if (!controllerRef.current || appliedRef.current.skin === options.skin) return;
+    appliedRef.current.skin = options.skin;
+    if (options.skin) void controllerRef.current.setSkin(options.skin);
   }, [options.skin]);
 
   useEffect(() => {
-    if (options.mode && controllerRef.current) {
-      controllerRef.current.setMode(options.mode);
-    }
+    if (!controllerRef.current || appliedRef.current.mode === options.mode) return;
+    appliedRef.current.mode = options.mode;
+    if (options.mode) controllerRef.current.setMode(options.mode);
   }, [options.mode]);
 
   useEffect(() => {
-    if (options.scale !== undefined && controllerRef.current) {
-      controllerRef.current.setScale(options.scale);
-    }
+    if (!controllerRef.current || appliedRef.current.scale === options.scale) return;
+    appliedRef.current.scale = options.scale;
+    if (options.scale !== undefined) controllerRef.current.setScale(options.scale);
   }, [options.scale]);
 
   useEffect(() => {
-    if (options.volume !== undefined && controllerRef.current) {
-      controllerRef.current.setVolume(options.volume);
-    }
+    if (!controllerRef.current || appliedRef.current.volume === options.volume) return;
+    appliedRef.current.volume = options.volume;
+    if (options.volume !== undefined) controllerRef.current.setVolume(options.volume);
   }, [options.volume]);
 
   useEffect(() => {
-    if (options.muted !== undefined && controllerRef.current) {
-      controllerRef.current.setMuted(options.muted);
-    }
+    if (!controllerRef.current || appliedRef.current.muted === options.muted) return;
+    appliedRef.current.muted = options.muted;
+    if (options.muted !== undefined) controllerRef.current.setMuted(options.muted);
   }, [options.muted]);
 
   useEffect(() => {
-    if (options.language && controllerRef.current) {
-      controllerRef.current.setLanguage(options.language);
-    }
+    if (!controllerRef.current || appliedRef.current.language === options.language) return;
+    appliedRef.current.language = options.language;
+    if (options.language) controllerRef.current.setLanguage(options.language);
   }, [options.language]);
 
   useEffect(() => {
-    if (options.showBones !== undefined && controllerRef.current) {
-      controllerRef.current.setShowBones(options.showBones);
-    }
+    if (!controllerRef.current || appliedRef.current.showBones === options.showBones) return;
+    appliedRef.current.showBones = options.showBones;
+    if (options.showBones !== undefined) controllerRef.current.setShowBones(options.showBones);
   }, [options.showBones]);
 
   useEffect(() => {
-    if (options.enabled !== undefined && controllerRef.current) {
-      controllerRef.current.setEnabled(options.enabled);
-    }
+    if (!controllerRef.current || appliedRef.current.enabled === options.enabled) return;
+    appliedRef.current.enabled = options.enabled;
+    if (options.enabled !== undefined) controllerRef.current.setEnabled(options.enabled);
   }, [options.enabled]);
 
   return {

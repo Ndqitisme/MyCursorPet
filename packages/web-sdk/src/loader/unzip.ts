@@ -21,6 +21,8 @@ export const MAX_ENTRY_BYTES = 32 * 1024 * 1024; // 32 MB
 export const MAX_TOTAL_BYTES = 128 * 1024 * 1024; // 128 MB
 
 const SAFE_PATH_RE = /^(?!\/|[A-Za-z]:)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._/-]+$/;
+const badZip = (msg: string) => new Error(`Invalid .petpack archive: ${msg}`);
+const bombErr = (name: string, detail: string) => new Error(`ZIP-bomb / size limit exceeded for "${name}" (${detail})`);
 
 export function sanitizeRelativePath(raw: string): string {
   const trimmed = raw.trim().replace(/^\.\//, "");
@@ -84,9 +86,7 @@ async function inflateRawBounded(
         total += value.byteLength;
         if (total > maxBytes) {
           await reader.cancel().catch(() => {});
-          throw new Error(
-            `ZIP-bomb / size limit exceeded for "${entryName}" (> ${maxBytes} bytes extracted)`
-          );
+          throw bombErr(entryName, `> ${maxBytes} bytes extracted`);
         }
         chunks.push(value);
       }
@@ -122,7 +122,7 @@ export async function unzipBuffer(
   }
 
   if (bytes.byteLength < 22) {
-    throw new Error("Invalid .petpack archive: file too small");
+    throw badZip("file too small");
   }
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -137,7 +137,7 @@ export async function unzipBuffer(
     }
   }
   if (eocdOffset < 0) {
-    throw new Error("Invalid .petpack archive: End of Central Directory not found");
+    throw badZip("End of Central Directory not found");
   }
 
   const entryCount = view.getUint16(eocdOffset + 10, true);
@@ -145,12 +145,10 @@ export async function unzipBuffer(
   const cdOffset = view.getUint32(eocdOffset + 16, true);
 
   if (entryCount > MAX_ZIP_ENTRIES) {
-    throw new Error(
-      `Invalid .petpack archive: too many entries (${entryCount} > ${MAX_ZIP_ENTRIES})`
-    );
+    throw badZip(`too many entries (${entryCount} > ${MAX_ZIP_ENTRIES})`);
   }
   if (cdOffset + cdSize > bytes.byteLength) {
-    throw new Error("Invalid .petpack archive: Central Directory out of bounds");
+    throw badZip("Central Directory out of bounds");
   }
 
   const decoder = new TextDecoder("utf-8");
@@ -161,7 +159,7 @@ export async function unzipBuffer(
 
   for (let i = 0; i < entryCount; i++) {
     if (ptr + 46 > bytes.byteLength || view.getUint32(ptr, true) !== SIG_CD) {
-      throw new Error(`Invalid .petpack archive: corrupt Central Directory entry #${i}`);
+      throw badZip(`corrupt Central Directory entry #${i}`);
     }
 
     const gpFlags = view.getUint16(ptr + 8, true);
@@ -182,18 +180,18 @@ export async function unzipBuffer(
     }
 
     if ((gpFlags & 0x0001) !== 0) {
-      throw new Error(`Invalid .petpack archive: encrypted entry "${rawName}" is not supported`);
+      throw badZip(`encrypted entry "${rawName}" is not supported`);
     }
 
     fileCount++;
     if (fileCount > MAX_ZIP_ENTRIES) {
-      throw new Error(`Invalid .petpack archive: exceeds maximum ${MAX_ZIP_ENTRIES} files`);
+      throw badZip(`exceeds maximum ${MAX_ZIP_ENTRIES} files`);
     }
 
     const cleanName = sanitizeRelativePath(rawName);
 
     if (lfhOffset + 30 > bytes.byteLength || view.getUint32(lfhOffset, true) !== SIG_LFH) {
-      throw new Error(`Invalid .petpack archive: bad Local File Header for "${cleanName}"`);
+      throw badZip(`bad Local File Header for "${cleanName}"`);
     }
 
     const lfhNameLen = view.getUint16(lfhOffset + 26, true);
@@ -202,7 +200,7 @@ export async function unzipBuffer(
     const dataEnd = dataStart + compressedSize;
 
     if (dataEnd > bytes.byteLength) {
-      throw new Error(`Invalid .petpack archive: entry "${cleanName}" truncated`);
+      throw badZip(`entry "${cleanName}" truncated`);
     }
 
     const isManifest = cleanName === "manifest.json" || cleanName.endsWith("/manifest.json");
@@ -213,18 +211,14 @@ export async function unzipBuffer(
     // Fast pre-check on Central Directory declared size (non-spoofed bombs reject in 0 ms / 0 B);
     // streaming inflateRawBounded below still enforces actual extracted bytes against spoofed headers.
     if (declaredUncompressedSize !== 0xffffffff && declaredUncompressedSize > allowedBytes) {
-      throw new Error(
-        `ZIP-bomb / size limit exceeded for "${cleanName}" (declared ${declaredUncompressedSize} > ${allowedBytes} bytes)`
-      );
+      throw bombErr(cleanName, `declared ${declaredUncompressedSize} > ${allowedBytes} bytes`);
     }
 
     const payload = bytes.subarray(dataStart, dataEnd);
     let extracted: Uint8Array;
     if (method === 0) {
       if (payload.byteLength > allowedBytes) {
-        throw new Error(
-          `ZIP-bomb / size limit exceeded for "${cleanName}" (> ${allowedBytes} bytes)`
-        );
+        throw bombErr(cleanName, `> ${allowedBytes} bytes`);
       }
       extracted = payload.slice();
     } else if (method === 8) {
@@ -235,9 +229,7 @@ export async function unzipBuffer(
 
     totalExtractedBytes += extracted.byteLength;
     if (totalExtractedBytes > MAX_TOTAL_BYTES) {
-      throw new Error(
-        `Invalid .petpack archive: total extracted size exceeds ${MAX_TOTAL_BYTES} bytes`
-      );
+      throw badZip(`total extracted size exceeds ${MAX_TOTAL_BYTES} bytes`);
     }
     files[cleanName] = extracted;
   }

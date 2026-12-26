@@ -218,6 +218,8 @@ export interface ActClip {
 export interface LoadedActs {
   frames: Partial<Record<ActId, AtlasDirectionFrameMap>>;
   image: CanvasImageLike;
+  frameWidth: number;
+  frameHeight: number;
 }
 
 export interface AtlasFrameRect {
@@ -432,25 +434,33 @@ export const STATE_MACHINE_CONSTANTS = {
   },
 } as const;
 
-export const STATE_DEFS: Readonly<Record<SkinState, Readonly<StateSpecDef>>> = {
-  idle: { priority: 10, defaultDurationMs: null, loop: true, nextState: null, expression: "neutral", effect: "none", entrySound: null },
-  sit: { priority: 10, defaultDurationMs: null, loop: true, nextState: null, expression: "puppy_plead", effect: "none", entrySound: null },
-  lie_down: { priority: 10, defaultDurationMs: null, loop: true, nextState: null, expression: "sleepy", effect: "none", entrySound: null },
-  sleep: { priority: 10, defaultDurationMs: null, loop: true, nextState: null, expression: "sleepy", effect: "zzz", entrySound: "sleep" },
-  walk: { priority: 20, defaultDurationMs: null, loop: true, nextState: null, expression: "neutral", effect: "none", entrySound: null },
-  run: { priority: 30, defaultDurationMs: null, loop: true, nextState: null, expression: "cheeky", effect: "dust", entrySound: null },
-  stretch: { priority: 45, defaultDurationMs: 800, loop: false, nextState: "idle", expression: "neutral", effect: "none", entrySound: null },
-  loading: { priority: 60, defaultDurationMs: null, loop: true, nextState: null, expression: "chaotic_rage", effect: "sweat", entrySound: "loading" },
-  roll: { priority: 65, defaultDurationMs: 450, loop: true, nextState: null, expression: "happy_purr", effect: "none", entrySound: "roll" },
-  voice: { priority: 70, defaultDurationMs: 700, loop: false, nextState: null, expression: "chaotic_rage", effect: "speech_bubble", entrySound: "voice" },
-  purr_turn: { priority: 75, defaultDurationMs: 1100, loop: false, nextState: null, expression: "happy_purr", effect: "hearts", entrySound: "purr_turn" },
-  left_paw: { priority: 80, defaultDurationMs: 350, loop: false, nextState: null, expression: "cheeky", effect: "impact_left", entrySound: "left_paw" },
-  right_paw: { priority: 80, defaultDurationMs: 350, loop: false, nextState: null, expression: "cheeky", effect: "impact_right", entrySound: "right_paw" },
-  both_paws: { priority: 80, defaultDurationMs: 550, loop: false, nextState: null, expression: "chaotic_rage", effect: "impact_both", entrySound: "both_paws" },
-  wake_up: { priority: 85, defaultDurationMs: 550, loop: false, nextState: "stretch", expression: "surprised", effect: "none", entrySound: "wake_up" },
-  drag_toy: { priority: 90, defaultDurationMs: null, loop: true, nextState: null, expression: "cheeky", effect: "none", entrySound: "drag_toy" },
-  spin_fall: { priority: 100, defaultDurationMs: 1400, loop: false, nextState: null, expression: "dizzy", effect: "stars", entrySound: "spin_fall" },
+type StateDefTuple = readonly [number, number | null, boolean, SkinState | null, ExpressionId, EffectId, string | null];
+const STATE_DEF_TUPLES: Readonly<Record<SkinState, StateDefTuple>> = {
+  idle: [10, null, true, null, "neutral", "none", null],
+  sit: [10, null, true, null, "puppy_plead", "none", null],
+  lie_down: [10, null, true, null, "sleepy", "none", null],
+  sleep: [10, null, true, null, "sleepy", "zzz", "sleep"],
+  walk: [20, null, true, null, "neutral", "none", null],
+  run: [30, null, true, null, "cheeky", "dust", null],
+  stretch: [45, 800, false, "idle", "neutral", "none", null],
+  loading: [60, null, true, null, "chaotic_rage", "sweat", "loading"],
+  roll: [65, 450, true, null, "happy_purr", "none", "roll"],
+  voice: [70, 700, false, null, "chaotic_rage", "speech_bubble", "voice"],
+  purr_turn: [75, 1100, false, null, "happy_purr", "hearts", "purr_turn"],
+  left_paw: [80, 350, false, null, "cheeky", "impact_left", "left_paw"],
+  right_paw: [80, 350, false, null, "cheeky", "impact_right", "right_paw"],
+  both_paws: [80, 550, false, null, "chaotic_rage", "impact_both", "both_paws"],
+  wake_up: [85, 550, false, "stretch", "surprised", "none", "wake_up"],
+  drag_toy: [90, null, true, null, "cheeky", "none", "drag_toy"],
+  spin_fall: [100, 1400, false, null, "dizzy", "stars", "spin_fall"],
 };
+
+export const STATE_DEFS: Readonly<Record<SkinState, Readonly<StateSpecDef>>> = Object.fromEntries(
+  SKIN_STATES.map((st) => {
+    const [priority, defaultDurationMs, loop, nextState, expression, effect, entrySound] = STATE_DEF_TUPLES[st];
+    return [st, { priority, defaultDurationMs, loop, nextState, expression, effect, entrySound }];
+  })
+) as Record<SkinState, Readonly<StateSpecDef>>;
 
 export type MouseButtonName = "left" | "right" | "middle";
 
@@ -540,6 +550,8 @@ export interface PetSnapshot extends StateSnapshot {
   fps: number;
   /** Extra movement playing on top of the state, if any */
   act: ActId | null;
+  /** The toy is out on the screen */
+  toyPresent: boolean;
 }
 
 export interface CursorPetOptions {
@@ -581,6 +593,7 @@ export interface CursorPetOptions {
 
 export interface CursorPetController {
   setSkin(skinOrUrl: LoadedSkin | string | Blob | ArrayBuffer): Promise<void>;
+  setSkinBaseUrl(url: string): void;
   setMode(mode: CursorMode): void;
   setScale(px: number): void;
   setVolume(volume: number): void;
@@ -590,6 +603,8 @@ export interface CursorPetController {
   setEnabled(enabled: boolean): void;
   toggle(): boolean;
   setPropState(prop: PropRenderState | null): void;
+  /** Throw the skin's own prop from the pointer, or put it away; returns whether it is now on screen. */
+  toggleToy(): boolean;
   triggerState(state: SkinState, opts?: TriggerStateOptions): void;
   /** Play one of the skin's extra movements; ignored when the skin does not have it. */
   playAct(id: ActId): void;

@@ -52,12 +52,15 @@ function copyDirFiles(srcDir, dstDir, filterFn = () => true) {
 
 function syncExtensionRuntimeSkins() {
   if (!fs.existsSync(extDir) || !fs.existsSync(sourceSkinsDir)) return [];
+  fs.mkdirSync(extSkinsDir, { recursive: true });
   const synced = [];
+  const index = [];
   for (const skinId of fs.readdirSync(sourceSkinsDir)) {
     const srcSkin = path.join(sourceSkinsDir, skinId);
     const manifestSrc = path.join(srcSkin, "manifest.json");
     if (!fs.existsSync(manifestSrc)) continue;
 
+    const manifest = JSON.parse(fs.readFileSync(manifestSrc, "utf8"));
     const dstSkin = path.join(extSkinsDir, skinId);
     fs.rmSync(dstSkin, { recursive: true, force: true });
     fs.mkdirSync(dstSkin, { recursive: true });
@@ -72,13 +75,26 @@ function syncExtensionRuntimeSkins() {
     copyDirFiles(path.join(srcSkin, "rig", "parts"), path.join(dstSkin, "rig", "parts"));
     copyDirFiles(path.join(srcSkin, "props"), path.join(dstSkin, "props"));
     copyDirFiles(path.join(srcSkin, "sounds"), path.join(dstSkin, "sounds"));
-    copyFileIfExists(path.join(srcSkin, "preview", "avatar.png"), path.join(dstSkin, "preview", "avatar.png"));
+    const avatarRel = typeof manifest.avatar === "string" && !manifest.avatar.includes("..") ? manifest.avatar : null;
+    if (avatarRel) {
+      copyFileIfExists(path.join(srcSkin, avatarRel), path.join(dstSkin, avatarRel));
+    }
     synced.push(skinId);
+    index.push({
+      id: skinId,
+      name: manifest.name,
+      tag: manifest.description,
+      accent: manifest.accentColorHex,
+      avatar: avatarRel ? `skins/${skinId}/${avatarRel}` : null,
+    });
   }
-  const index = synced.map((id) => {
-    const { name, description, accentColorHex, avatar } = JSON.parse(fs.readFileSync(path.join(sourceSkinsDir, id, "manifest.json"), "utf8"));
-    return { id, name, tag: description, accent: accentColorHex, avatar: `skins/${id}/${avatar}` };
-  });
+  // Prune stale skin directories removed from skins/
+  const activeSet = new Set(synced);
+  for (const entry of fs.readdirSync(extSkinsDir, { withFileTypes: true })) {
+    if (entry.isDirectory() && !activeSet.has(entry.name)) {
+      fs.rmSync(path.join(extSkinsDir, entry.name), { recursive: true, force: true });
+    }
+  }
   fs.writeFileSync(path.join(extSkinsDir, "index.json"), JSON.stringify(index, null, 2) + "\n");
   return synced;
 }

@@ -28,87 +28,87 @@ export interface FollowerPhysicsOptions {
 }
 
 export class FollowerPhysics {
-  private x = 0;
-  private y = 0;
-  private targetX = 0;
-  private targetY = 0;
-  private vx = 0;
-  private vy = 0;
-  private speedPxPerSec = 0;
-  private direction: Direction8 = "S";
-  private canonicalView: CanonicalView5 = "S";
-  private flipX = false;
-  private initialized = false;
+  #x = 0;
+  #y = 0;
+  #targetX = 0;
+  #targetY = 0;
+  #vx = 0;
+  #vy = 0;
+  #speedPxPerSec = 0;
+  #direction: Direction8 = "S";
+  #canonicalView: CanonicalView5 = "S";
+  #flipX = false;
+  #initialized = false;
 
-  private stiffness: number;
-  private damping: number;
-  private companionOffsetPx: Point2D;
-  private mode: CursorMode;
-  private directionDeadzonePx: number;
-  private maxSpeedPxPerSec: number;
+  #stiffness: number;
+  #damping: number;
+  #companionOffsetPx: Point2D;
+  #mode: CursorMode;
+  #directionDeadzonePx: number;
+  #maxSpeedPxPerSec: number;
 
   constructor(opts: FollowerPhysicsOptions = {}) {
-    this.stiffness = opts.stiffness ?? 420;
-    this.damping = opts.damping ?? 40;
-    this.companionOffsetPx = opts.companionOffsetPx
+    this.#stiffness = opts.stiffness ?? 420;
+    this.#damping = opts.damping ?? 40;
+    this.#companionOffsetPx = opts.companionOffsetPx
       ? { x: opts.companionOffsetPx.x, y: opts.companionOffsetPx.y }
-      : { x: 28, y: 24 };
-    this.mode = opts.mode ?? "companion";
-    this.directionDeadzonePx = opts.directionDeadzonePx ?? 2.0;
-    this.maxSpeedPxPerSec = opts.maxSpeedPxPerSec ?? 3600;
+      : { x: 30, y: 4 };
+    this.#mode = opts.mode ?? "companion";
+    this.#directionDeadzonePx = opts.directionDeadzonePx ?? 2.0;
+    this.#maxSpeedPxPerSec = opts.maxSpeedPxPerSec ?? 3600;
   }
 
   setMode(mode: CursorMode): void {
-    this.mode = mode;
+    this.#mode = mode;
   }
 
   setCompanionOffset(offset: Point2D): void {
-    this.companionOffsetPx = { x: offset.x, y: offset.y };
+    this.#companionOffsetPx = { x: offset.x, y: offset.y };
   }
 
   snapTo(pointerX: number, pointerY: number): void {
-    const t = this.computeTarget(pointerX, pointerY);
-    this.x = t.x;
-    this.y = t.y;
-    this.targetX = t.x;
-    this.targetY = t.y;
-    this.vx = 0;
-    this.vy = 0;
-    this.speedPxPerSec = 0;
-    this.initialized = true;
+    const t = this.#computeTarget(pointerX, pointerY);
+    this.#x = t.x;
+    this.#y = t.y;
+    this.#targetX = t.x;
+    this.#targetY = t.y;
+    this.#vx = 0;
+    this.#vy = 0;
+    this.#speedPxPerSec = 0;
+    this.#initialized = true;
   }
 
   /** Put the pet somewhere at rest, keeping its target (used while a pounce drives it). */
   placeAt(x: number, y: number): void {
-    this.x = x;
-    this.y = y;
-    this.vx = this.vy = this.speedPxPerSec = 0;
+    this.#x = x;
+    this.#y = y;
+    this.#vx = this.#vy = this.#speedPxPerSec = 0;
   }
 
   setTarget(pointerX: number, pointerY: number): void {
-    const t = this.computeTarget(pointerX, pointerY);
-    if (!this.initialized) {
+    const t = this.#computeTarget(pointerX, pointerY);
+    if (!this.#initialized) {
       this.snapTo(pointerX, pointerY);
       return;
     }
-    this.targetX = t.x;
-    this.targetY = t.y;
+    this.#targetX = t.x;
+    this.#targetY = t.y;
   }
 
   setDirection(dir: Direction8): void {
     const cm = CANONICAL_DIRECTION_MAP[dir];
-    this.direction = dir;
-    this.canonicalView = cm.view;
-    this.flipX = cm.flipX;
+    this.#direction = dir;
+    this.#canonicalView = cm.view;
+    this.#flipX = cm.flipX;
   }
 
-  private computeTarget(pointerX: number, pointerY: number): Point2D {
-    if (this.mode === "replace") {
+  #computeTarget(pointerX: number, pointerY: number): Point2D {
+    if (this.#mode === "replace") {
       return { x: pointerX, y: pointerY };
     }
     return {
-      x: pointerX + this.companionOffsetPx.x,
-      y: pointerY + this.companionOffsetPx.y,
+      x: pointerX + this.#companionOffsetPx.x,
+      y: pointerY + this.#companionOffsetPx.y,
     };
   }
 
@@ -120,65 +120,71 @@ export class FollowerPhysics {
     dtMs: number,
     viewport?: { width: number; height: number; marginPx?: number }
   ): FollowerState {
-    if (!this.initialized || !Number.isFinite(dtMs) || dtMs <= 0) {
+    if (!this.#initialized || !Number.isFinite(dtMs) || dtMs <= 0) {
       return this.getState();
     }
 
     const clampedMs = Math.min(dtMs, 50);
     const dt = clampedMs / 1000;
 
-    if (this.mode === "replace") {
+    if (this.#mode === "replace") {
       // Snappy low-latency tracking in Replace mode so click precision stays effortless
       const alpha = 1 - Math.exp(-36 * dt);
-      const prevX = this.x;
-      const prevY = this.y;
-      this.x += (this.targetX - this.x) * alpha;
-      this.y += (this.targetY - this.y) * alpha;
-      this.vx = (this.x - prevX) / dt;
-      this.vy = (this.y - prevY) / dt;
+      const prevX = this.#x;
+      const prevY = this.#y;
+      this.#x += (this.#targetX - this.#x) * alpha;
+      this.#y += (this.#targetY - this.#y) * alpha;
+      this.#vx = (this.#x - prevX) / dt;
+      this.#vy = (this.#y - prevY) / dt;
     } else {
-      // Critically-damped spring follow in Companion mode for organic bounce/lag
-      const dx = this.targetX - this.x;
-      const dy = this.targetY - this.y;
-      const ax = dx * this.stiffness - this.vx * this.damping;
-      const ay = dy * this.stiffness - this.vy * this.damping;
-      this.vx += ax * dt;
-      this.vy += ay * dt;
+      // Substep spring integration (<= 10ms per substep) so high dtMs (40..50ms) stays unconditionally stable
+      const steps = Math.max(1, Math.ceil(clampedMs / 10));
+      const subDt = dt / steps;
+      let spd = 0;
+      for (let i = 0; i < steps; i++) {
+        const dx = this.#targetX - this.#x;
+        const dy = this.#targetY - this.#y;
+        const ax = dx * this.#stiffness - this.#vx * this.#damping;
+        const ay = dy * this.#stiffness - this.#vy * this.#damping;
+        this.#vx += ax * subDt;
+        this.#vy += ay * subDt;
 
-      const spd = Math.hypot(this.vx, this.vy);
-      if (spd > this.maxSpeedPxPerSec) {
-        const scale = this.maxSpeedPxPerSec / spd;
-        this.vx *= scale;
-        this.vy *= scale;
+        spd = Math.hypot(this.#vx, this.#vy);
+        if (spd > this.#maxSpeedPxPerSec) {
+          const scale = this.#maxSpeedPxPerSec / spd;
+          this.#vx *= scale;
+          this.#vy *= scale;
+          spd = this.#maxSpeedPxPerSec;
+        }
+
+        this.#x += this.#vx * subDt;
+        this.#y += this.#vy * subDt;
       }
 
-      this.x += this.vx * dt;
-      this.y += this.vy * dt;
-
       // Snap micro residuals to rest so pet doesn't jitter at sub-pixel level
-      if (Math.hypot(this.targetX - this.x, this.targetY - this.y) < 0.15 && spd < 2) {
-        this.x = this.targetX;
-        this.y = this.targetY;
-        this.vx = 0;
-        this.vy = 0;
+      if (Math.hypot(this.#targetX - this.#x, this.#targetY - this.#y) < 0.15 && spd < 2) {
+        this.#x = this.#targetX;
+        this.#y = this.#targetY;
+        this.#vx = 0;
+        this.#vy = 0;
       }
     }
 
     if (viewport && viewport.width > 0 && viewport.height > 0) {
       const m = viewport.marginPx ?? 16;
-      this.x = Math.max(m, Math.min(viewport.width - m, this.x));
-      this.y = Math.max(m, Math.min(viewport.height - m, this.y));
+      this.#x = Math.max(m, Math.min(viewport.width - m, this.#x));
+      this.#y = Math.max(m, Math.min(viewport.height - m, this.#y));
     }
 
-    this.speedPxPerSec = Math.hypot(this.vx, this.vy);
+    this.#speedPxPerSec = Math.hypot(this.#vx, this.#vy);
 
-    const stepDx = this.vx * dt;
-    const stepDy = this.vy * dt;
+    const stepDx = this.#vx * dt;
+    const stepDy = this.#vy * dt;
     if (
-      Math.hypot(stepDx, stepDy) >= this.directionDeadzonePx ||
-      this.speedPxPerSec >= 35
+      Math.hypot(stepDx, stepDy) >= this.#directionDeadzonePx ||
+      this.#speedPxPerSec >= 35
     ) {
-      this.setDirection(CursorStateMachine.resolveDirection(this.vx, this.vy));
+      this.setDirection(CursorStateMachine.resolveDirection(this.#vx, this.#vy));
     }
 
     return this.getState();
@@ -186,16 +192,16 @@ export class FollowerPhysics {
 
   getState(): FollowerState {
     return {
-      x: this.x,
-      y: this.y,
-      targetX: this.targetX,
-      targetY: this.targetY,
-      vx: this.vx,
-      vy: this.vy,
-      speedPxPerSec: this.speedPxPerSec,
-      direction: this.direction,
-      canonicalView: this.canonicalView,
-      flipX: this.flipX,
+      x: this.#x,
+      y: this.#y,
+      targetX: this.#targetX,
+      targetY: this.#targetY,
+      vx: this.#vx,
+      vy: this.#vy,
+      speedPxPerSec: this.#speedPxPerSec,
+      direction: this.#direction,
+      canonicalView: this.#canonicalView,
+      flipX: this.#flipX,
     };
   }
 }

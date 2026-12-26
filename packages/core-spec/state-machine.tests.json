@@ -802,6 +802,16 @@
         { "event": {"type": "tick", "dtMs": 5000}, "expect": {"state": "drag_toy"} },
         { "event": {"type": "drag_end", "dtMs": 0}, "expect": {"state": "idle", "dragging": false} }
       ]
+    },
+    {
+      "id": "V40_timed_walk_survives_stop_grace",
+      "description": "Timed force_state walk/run (e.g. 260ms step-after-hold) runs for its full durationMs instead of being cut short at locomotionStopGraceMs (120ms).",
+      "steps": [
+        { "event": {"type": "force_state", "state": "walk", "direction": "E", "durationMs": 260, "dtMs": 0}, "expect": {"state": "walk", "direction": "E", "flipX": true} },
+        { "event": {"type": "tick", "dtMs": 150}, "expect": {"state": "walk"} },
+        { "event": {"type": "tick", "dtMs": 109}, "expect": {"state": "walk"} },
+        { "event": {"type": "tick", "dtMs": 1}, "expect": {"state": "idle", "stillMs": 0} }
+      ]
     }
   ]
 }

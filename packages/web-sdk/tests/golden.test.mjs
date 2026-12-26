@@ -215,11 +215,35 @@ for (const vec of goldenSuite.vectors) {
   }
 }
 
-assertEq("Golden vectors count", goldenSuite.vectors.length, 39);
-assertEq("Golden vectors passed", goldenVectorsPassed, 39);
-assertEq("Golden assertions count", goldenAssertions, 372);
+assertEq("Golden vectors count", goldenSuite.vectors.length, 40);
+assertEq("Golden vectors passed", goldenVectorsPassed, 40);
+assertEq("Golden assertions count", goldenAssertions, 379);
 assertEq("Golden state coverage", coveredStates.size, 17);
 assertEq("Golden direction coverage", coveredDirections.size, 8);
+
+// Phase 2A regression: CursorStateMachine.forgetShake() & cancelWake() preserving loadingActive
+{
+  const sm = new SDK.CursorStateMachine();
+  sm.step({ type: "pointer_move", x: 0, y: 0, dtMs: 0 });
+  sm.step({ type: "pointer_move", x: 80, y: 0, dtMs: 50 });
+  sm.step({ type: "pointer_move", x: 0, y: 0, dtMs: 50 });
+  sm.step({ type: "pointer_move", x: 80, y: 0, dtMs: 50 });
+  sm.forgetShake();
+  const afterForget = sm.step({ type: "pointer_move", x: 0, y: 0, dtMs: 50 });
+  check("forgetShake() prevents accumulated shake reversals from triggering purr_turn", afterForget.state !== "purr_turn" && afterForget.state !== "spin_fall");
+
+  sm.reset();
+  sm.step({ type: "tick", dtMs: 14500 });
+  assertEq("cancelWake setup reaches sleep", sm.getSnapshot().state, "sleep");
+  sm.step({ type: "loading_start", durationMs: 2000, dtMs: 0 });
+  sm.step({ type: "force_state", state: "wake_up", dtMs: 0 });
+  // Re-arm loading_start while in wake_up (priority 85 > loading 60 -> background loadingActive=true)
+  sm.step({ type: "loading_start", durationMs: 2000, dtMs: 0 });
+  assertEq("loadingActive stays true during wake_up", sm.getSnapshot().loadingActive, true);
+  const cancelled = sm.cancelWake();
+  assertEq("cancelWake() preserves loadingActive", cancelled.loadingActive, true);
+  assertEq("cancelWake() returns to loading when loadingActive is true", cancelled.state, "loading");
+}
 
 // Negative trap: ensure deliberate mismatch fails check
 {
@@ -334,6 +358,46 @@ for (const c of mirrorCases) {
   st = phys.step(5000, { width: 800, height: 600, marginPx: 20 });
   check("Clamped X inside viewport", st.x <= 780 && st.x >= 20 && Number.isFinite(st.x));
   check("Clamped Y inside viewport", st.y <= 580 && st.y >= 20 && Number.isFinite(st.y));
+
+  // Phase 2A regression (#3): Companion spring stability at dtMs=50 and dtMs=40 (no Euler explosion)
+  for (const dtMs of [50, 40]) {
+    const p = new SDK.FollowerPhysics(); // default stiffness=420, damping=40, offset=(30, 4)
+    p.snapTo(100, 100);
+    p.setTarget(200, 100);
+    let maxOvershoot = 0;
+    for (let i = 0; i < 40; i++) {
+      st = p.step(dtMs);
+      maxOvershoot = Math.max(maxOvershoot, Math.abs(st.x - 230));
+    }
+    check(`FollowerPhysics converges cleanly at dtMs=${dtMs} (no explosion)`, Math.abs(st.x - 230) < 0.5 && Math.abs(st.vx) < 2, `x=${st.x.toFixed(2)}, vx=${st.vx.toFixed(2)}`);
+    check(`FollowerPhysics stays bounded at dtMs=${dtMs}`, maxOvershoot <= 105, `maxOvershoot=${maxOvershoot.toFixed(2)}`);
+  }
+
+  // Phase 2A regression (#5): ActDirector Replace Mode guard & .pet expiry on skin swap
+  {
+    const dir = new SDK.ActDirector(() => 0.1);
+    const durs = { pet: 1800, pounce: 620, startle: 580 };
+    const baseIn = {
+      dtMs: 16, state: "idle", stateElapsedMs: 0, companion: false, size: 64,
+      pointerX: 28, pointerY: 24, petX: 28, petY: 24, petVx: 0, petVy: 0, targetX: 28, targetY: 24,
+    };
+    dir.play("startle");
+    const r1 = dir.update(baseIn, durs);
+    assertEq("ActDirector play('startle') ignored in Replace Mode (act=null)", r1.act, null);
+    assertEq("ActDirector play('startle') never holds cursor in Replace Mode", r1.hold, false);
+
+    dir.play("pounce");
+    const r2 = dir.update({ ...baseIn, state: "run", targetX: 220 }, durs);
+    assertEq("ActDirector play('pounce') ignored in Replace Mode (act=null)", r2.act, null);
+    assertEq("ActDirector play('pounce') never detaches cursor in Replace Mode", r2.leap, null);
+
+    // Skin swap: active .pet must terminate immediately when new skin has no 'pet' clip
+    dir.play("pet");
+    const p1 = dir.update({ ...baseIn, companion: true }, durs);
+    assertEq("ActDirector play('pet') activates in Companion Mode", p1.act, "pet");
+    const p2 = dir.update({ ...baseIn, companion: true }, {});
+    assertEq("ActDirector clears active .pet immediately when new skin lacks pet clip", p2.act, null);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -515,6 +579,118 @@ for (const c of mirrorCases) {
     showBones: true,
   });
   checkUnrotatedBaseline("U4 Rig25DRenderer", rollRigCtx.calls);
+
+  // Phase 2A regression (#4): AtlasRenderer uses acts.frameWidth (192 != atlas 256) and works on rig-only skins (atlas === null)
+  {
+    const actsObj = {
+      image: { width: 384, height: 192 },
+      frameWidth: 192,
+      frameHeight: 192,
+      frames: {
+        pet: {
+          S: [{ index: 0, x: 0, y: 0, w: 192, h: 192, anchorX: 96, anchorY: 168 }],
+        },
+      },
+    };
+    const actSkin = SDK.createFallbackSkin("snowball");
+    actSkin.manifest.acts = {
+      atlasPath: "atlas/acts.json",
+      clips: { pet: { fps: 12, loop: true, frameCount: 1, directional: false } },
+    };
+    actSkin.atlas = skin.atlas; // main atlas frameWidth = 256
+    actSkin.atlasImage = skin.atlasImage;
+    actSkin.acts = actsObj;
+
+    const arAct = new SDK.AtlasRenderer(actSkin);
+    const actCtx = createMockCanvasContext();
+    const okAct = arAct.render(actCtx, { x: 100, y: 100, size: 64, state: "idle", act: "pet", direction: "S", frameIndex: 0 });
+    check("AtlasRenderer renders act using acts.frameWidth", okAct === true);
+    const dc = actCtx.calls.find((c) => c.name === "drawImage");
+    // 192 * (64 / 192) = 64 (NOT 48 from atlas.frameWidth=256!)
+    assertEq("AtlasRenderer act drawW uses acts.frameWidth (64, not 48)", dc.args[7], 64);
+    assertEq("AtlasRenderer act drawH uses acts.frameWidth (64, not 48)", dc.args[8], 64);
+
+    // Rig-only skin (atlas === null, atlasImage === null) with acts
+    const rigOnlySkin = SDK.createFallbackSkin("snowball");
+    rigOnlySkin.manifest.acts = actSkin.manifest.acts;
+    rigOnlySkin.atlas = null;
+    rigOnlySkin.atlasImage = null;
+    rigOnlySkin.acts = actsObj;
+    const rigOnlyCtx = createMockCanvasContext();
+    const okRigOnly = new SDK.AtlasRenderer(rigOnlySkin).render(rigOnlyCtx, { x: 100, y: 100, size: 64, state: "idle", act: "pet", direction: "S", frameIndex: 0 });
+    check("AtlasRenderer renders acts on rig-only skin (atlas === null)", okRigOnly === true);
+
+    // Phase 2A (#26) regression: non-directional animMap.S MUST NEVER flipX when facing E/SE/NE
+    skin.atlas.frames.left_paw = {
+      S: [{ index: 0, x: 0, y: 0, w: 256, h: 256, anchorX: 128, anchorY: 224 }],
+    };
+    for (const dir of ["E", "SE", "NE"]) {
+      const lp = ar.resolveFrame("left_paw", dir, 0);
+      check(`AtlasRenderer non-directional animMap.S (${dir}) keeps flipX=false`, lp !== null && lp.flipX === false, `flipX=${lp?.flipX}`);
+    }
+
+    // Phase 2A (#26) regression: 3D roll (>=12 frames) scrubs frame from rollAngleDeg with zero 2D ctx.rotate
+    skin.atlas.frames.roll = {
+      S: Array.from({ length: 16 }, (_, idx) => ({ index: idx, x: idx * 32, y: 0, w: 32, h: 32, anchorX: 16, anchorY: 28 })),
+    };
+    const roll3DCtx = createMockCanvasContext();
+    ar.render(roll3DCtx, { x: 200, y: 220, size: 64, state: "roll", direction: "S", rollAngleDeg: 90 });
+    const roll3DDraw = roll3DCtx.calls.find((c) => c.name === "drawImage");
+    const roll3DRotates = roll3DCtx.calls.filter((c) => c.name === "rotate");
+    assertEq("3D roll (>=12f) scrubs frame 4 at rollAngleDeg=90 (sx=4*32=128)", roll3DDraw?.args[1], 128);
+    assertEq("3D roll (>=12f) skips 2D canvas rotate (zero double-rotation)", roll3DRotates.length, 0);
+
+    // Phase 2A (#26) regression: impact_* waits for contact timing (>=110ms) and draws paired L/R bursts on impact_both
+    const earlyImpactCtx = createMockCanvasContext();
+    ar.renderEffects(earlyImpactCtx, "impact_both", 200, 200, 64, 100, 60);
+    assertEq("impact_both silent during anticipation wind-up (<110ms)", earlyImpactCtx.calls.filter((c) => c.name === "stroke").length, 0);
+    const contactImpactCtx = createMockCanvasContext();
+    ar.renderEffects(contactImpactCtx, "impact_both", 200, 200, 64, 200, 180);
+    // 1 ground contact ring + 2 paired bursts * 5 rays = 11 strokes
+    assertEq("impact_both draws ground ring + paired L/R bursts at contact (11 strokes)", contactImpactCtx.calls.filter((c) => c.name === "stroke").length, 11);
+
+    // Track D regression: phase stride scrubbing, zero-RAM 70-110ms crossfade, and exact-pointer atTarget impacts
+    skin.atlas.frames.walk = {
+      SW: Array.from({ length: 8 }, (_, idx) => ({ index: idx, x: idx * 32, y: 0, w: 32, h: 32, anchorX: 16, anchorY: 28 })),
+    };
+    skin.atlas.frames.run = {
+      SW: Array.from({ length: 6 }, (_, idx) => ({ index: idx, x: idx * 32, y: 32, w: 32, h: 32, anchorX: 16, anchorY: 28 })),
+    };
+    skin.atlas.frames.idle = {
+      SW: [{ index: 0, x: 0, y: 64, w: 32, h: 32, anchorX: 16, anchorY: 28 }],
+    };
+    const phaseWalkCtx = createMockCanvasContext();
+    ar.render(phaseWalkCtx, { x: 100, y: 100, size: 64, state: "walk", direction: "SW", phase: 0.5 });
+    assertEq("Track D walk phase=0.5 resolves frame 4 (sx=128)", phaseWalkCtx.calls.find((c) => c.name === "drawImage")?.args[1], 128);
+    const phaseRunCtx = createMockCanvasContext();
+    ar.render(phaseRunCtx, { x: 100, y: 100, size: 64, state: "run", direction: "SW", phase: 0.5 });
+    assertEq("Track D run phase=0.5 resolves frame 3 (sx=96, sy=32)", phaseRunCtx.calls.find((c) => c.name === "drawImage")?.args[1], 96);
+
+    const xfAr = new SDK.AtlasRenderer(skin);
+    const xf1 = createMockCanvasContext();
+    xfAr.render(xf1, { x: 100, y: 100, size: 64, state: "idle", direction: "SW", nowMs: 1000 });
+    assertEq("Track D crossfade baseline single drawImage", xf1.calls.filter((c) => c.name === "drawImage").length, 1);
+    const xf2 = createMockCanvasContext();
+    xfAr.render(xf2, { x: 100, y: 100, size: 64, state: "walk", direction: "SW", phase: 0.25, nowMs: 1016 });
+    assertEq("Track D crossfade blends prev+cur on clip switch (2 drawImage calls)", xf2.calls.filter((c) => c.name === "drawImage").length, 2);
+    const xf3 = createMockCanvasContext();
+    xfAr.render(xf3, { x: 100, y: 100, size: 64, state: "walk", direction: "SW", phase: 0.35, nowMs: 1120 });
+    assertEq("Track D crossfade settles to 1 drawImage after duration", xf3.calls.filter((c) => c.name === "drawImage").length, 1);
+    const xfRoll = createMockCanvasContext();
+    xfAr.render(xfRoll, { x: 100, y: 100, size: 64, state: "roll", direction: "S", rollAngleDeg: 30, nowMs: 1200 });
+    const xfRollMid = createMockCanvasContext();
+    xfAr.render(xfRollMid, { x: 100, y: 100, size: 64, state: "roll", direction: "S", rollAngleDeg: 60, nowMs: 1260 });
+    assertEq("Track D roll crossfade stays active at 60ms (<95ms)", xfRollMid.calls.filter((c) => c.name === "drawImage").length, 2);
+    const xfOff = createMockCanvasContext();
+    xfAr.render(xfOff, { x: 100, y: 100, size: 64, state: "idle", direction: "SW" });
+    assertEq("Track D crossfade disabled when nowMs omitted (reducedMotion)", xfOff.calls.filter((c) => c.name === "drawImage").length, 1);
+
+    const tgtLeftCtx = createMockCanvasContext();
+    ar.renderEffects(tgtLeftCtx, "impact_left", 350, 240, 64, 200, 140, false, true);
+    const tgtRing = tgtLeftCtx.calls.find((c) => c.name === "ellipse");
+    assertEq("Track D atTarget impact_left ring centered at exact pointerX (350)", tgtRing?.args[0], 350);
+    assertEq("Track D atTarget impact_left ring centered at exact pointerY (240)", tgtRing?.args[1], 240);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -661,6 +837,50 @@ await (async () => {
     caughtSpoofBomb && spoofMs < 500,
     `caught=${caughtSpoofBomb}, ms=${spoofMs.toFixed(1)}`
   );
+
+  // Phase 2A regression (#30): malformed optional acts.json does not break ZIP load, and dispose() closes ImageBitmaps
+  {
+    const actManifest = structuredClone(refSkin.manifest);
+    actManifest.acts = {
+      atlasPath: "atlas/acts.json",
+      clips: { pet: { fps: 12, loop: true, frameCount: 1, directional: false } },
+    };
+    const badActsZip = buildTestZip([
+      { name: "manifest.json", data: JSON.stringify(actManifest), deflate: true },
+      { name: "rig/rig.json", data: JSON.stringify(refSkin.rig), deflate: false },
+      { name: "atlas/acts.json", data: "{not-valid-json", deflate: false },
+    ]);
+    const loadedBadActs = await SDK.loadSkinFromZip(badActsZip);
+    assertEq("ZIP loader survives malformed optional acts.json", loadedBadActs.id, "snowball");
+    assertEq("ZIP loader leaves acts undefined when acts.json is malformed", loadedBadActs.acts, undefined);
+    loadedBadActs.dispose?.();
+
+    // Verify dispose() invokes close() on ImageBitmaps created during loadSkinFromZip
+    const origCreateBitmap = globalThis.createImageBitmap;
+    let closedBitmaps = 0;
+    globalThis.createImageBitmap = async () => ({
+      width: 16,
+      height: 16,
+      close() {
+        closedBitmaps++;
+      },
+    });
+    try {
+      const tinyPng = Buffer.from("89504e470d0a1a0a", "hex");
+      const bmpZip = buildTestZip([
+        { name: "manifest.json", data: JSON.stringify(refSkin.manifest), deflate: false },
+        { name: "rig/rig.json", data: JSON.stringify(refSkin.rig), deflate: false },
+        { name: "props/carrot.png", data: tinyPng, deflate: false },
+      ]);
+      const loadedBmp = await SDK.loadSkinFromZip(bmpZip);
+      check("ZIP loader decoded prop ImageBitmap", Boolean(loadedBmp.propImage));
+      loadedBmp.dispose?.();
+      check("ZIP dispose() calls ImageBitmap.close()", closedBitmaps >= 1, `closed=${closedBitmaps}`);
+    } finally {
+      if (origCreateBitmap === undefined) delete globalThis.createImageBitmap;
+      else globalThis.createImageBitmap = origCreateBitmap;
+    }
+  }
 })();
 
 // ---------------------------------------------------------------------------
@@ -876,6 +1096,27 @@ await (async () => {
     );
   }
 
+  // Phase 2A regression (#6): triggerState('roll') visibly spins rollAngleDeg across RAF frames
+  {
+    firstInstance.triggerState("roll", { durationMs: 1200 });
+    const startAngle = firstInstance.getSnapshot().rollAngleDeg;
+    for (let frame = 1; frame <= 12; frame++) {
+      mockNowMs += 1000 / 60; // ~200ms
+      if (pendingRafCb) {
+        const cb = pendingRafCb;
+        pendingRafCb = null;
+        cb(mockNowMs);
+      }
+    }
+    const afterRoll = firstInstance.getSnapshot();
+    assertEq("triggerState('roll') remains in roll during durationMs", afterRoll.state, "roll");
+    check(
+      "triggerState('roll') advances visual rollAngleDeg smoothly (not stuck at 0)",
+      afterRoll.rollAngleDeg > startAngle + 50,
+      `start=${startAngle}, after=${afterRoll.rollAngleDeg.toFixed(1)}`
+    );
+  }
+
   // B1 Test: External caller-owned LoadedSkin MUST NOT have dispose() called on skin swap or destroy
   {
     let externalDisposed = 0;
@@ -924,6 +1165,280 @@ await (async () => {
   firstInstance.destroy();
   assertEq("destroy() removes overlay host from DOM", mockBody.children.length, 0);
   assertEq("B1 destroy() never disposes caller-owned LoadedSkin", extDestroyDisposed, 0);
+
+  // Phase 2A regression (#9): CursorPetElement handles skin-base attributeChangedCallback dynamically
+  {
+    reducedMotionMatches = false;
+    const CustomEl = mockWindow.MyCursorPet.CursorPetElement;
+    const el = new CustomEl();
+    const attrs = new Map([["skin", "snowball"]]);
+    el.getAttribute = (k) => attrs.get(k) ?? null;
+    el.hasAttribute = (k) => attrs.has(k);
+    el.setAttribute = (k, v) => attrs.set(k, v);
+    el.removeAttribute = (k) => attrs.delete(k);
+    el.style = { setProperty: () => {} };
+    el.shadowRoot = null;
+    el.attachShadow = () => makeEl("#shadow-root");
+    el.dispatchEvent = () => true;
+
+    let fetchedUrl = null;
+    sandbox.fetch = async (url) => {
+      fetchedUrl = String(url);
+      return { ok: false, status: 404 };
+    };
+    el.connectedCallback();
+    assertEq("CursorPetElement initially uses fallback without skin-base", fetchedUrl, null);
+    attrs.set("skin-base", "/custom-skins");
+    el.attributeChangedCallback("skin-base", null, "/custom-skins");
+    await Promise.resolve();
+    check(
+      "CursorPetElement attributeChangedCallback('skin-base') updates base URL & triggers skin fetch",
+      fetchedUrl === "/custom-skins/snowball/manifest.json",
+      `fetchedUrl=${fetchedUrl}`
+    );
+    el.disconnectedCallback();
+  }
+
+  // Track D end-to-end runtime regressions: upright roll finish-out, stride phase continuity,
+  // Companion SW default, LMB/RMB pointer targeting + mirroring, MMB parabolic leap apex/touchdown, and brake lean
+  {
+    reducedMotionMatches = false;
+    let liveCtx = null;
+    const origCreate = mockDocument.createElement;
+    mockDocument.createElement = (tag) => {
+      const node = origCreate(tag);
+      if (tag === "canvas") {
+        node.getContext = () => {
+          liveCtx = createMockCanvasContext();
+          return liveCtx;
+        };
+      }
+      return node;
+    };
+
+    const motionSkin = mockWindow.MyCursorPet.createFallbackSkin("snowball");
+    motionSkin.atlasImage = { width: 512, height: 512 };
+    const mkFrames = (count, rowY) =>
+      Array.from({ length: count }, (_, idx) => ({ index: idx, x: idx * 32, y: rowY, w: 32, h: 32, anchorX: 16, anchorY: 28 }));
+    for (const st of ["idle", "walk", "run", "roll", "left_paw", "right_paw", "both_paws"]) {
+      motionSkin.manifest.animations[st].mode = "sheet";
+    }
+    motionSkin.atlas = {
+      schemaVersion: "1.0.0",
+      skinId: "snowball",
+      imageWebp: "atlas.webp",
+      imagePng: "atlas.png",
+      atlasWidth: 512,
+      atlasHeight: 512,
+      frameWidth: 32,
+      frameHeight: 32,
+      baselineY: 28,
+      frames: {
+        idle: { S: mkFrames(4, 0), SW: mkFrames(4, 32), W: mkFrames(4, 32), NW: mkFrames(4, 32), N: mkFrames(4, 32) },
+        walk: { S: mkFrames(8, 64), SW: mkFrames(8, 64), W: mkFrames(8, 64), NW: mkFrames(8, 64), N: mkFrames(8, 64) },
+        run: { S: mkFrames(6, 96), SW: mkFrames(6, 96), W: mkFrames(6, 96), NW: mkFrames(6, 96), N: mkFrames(6, 96) },
+        roll: { S: mkFrames(16, 128) },
+        left_paw: { S: mkFrames(6, 160) },
+        right_paw: { S: mkFrames(6, 192) },
+        both_paws: { S: mkFrames(8, 224) },
+      },
+    };
+
+    const pet = mockWindow.MyCursorPet.createCursorPet({ skin: motionSkin, mode: "companion", scale: 64, muted: true });
+    await Promise.resolve();
+    const stepFrame = (dtMs = 1000 / 60) => {
+      liveCtx.calls.length = 0;
+      mockNowMs += dtMs;
+      if (pendingRafCb) {
+        const cb = pendingRafCb;
+        pendingRafCb = null;
+        cb(mockNowMs);
+      }
+      return liveCtx.calls.slice();
+    };
+    const emitMove = (x, y) => {
+      for (const fn of listeners.get("win:pointermove") ?? []) fn({ clientX: x, clientY: y, pointerType: "mouse" });
+    };
+
+    // 1. Companion default resting idle draws SW (sy=32), NOT dead-front S (sy=0)
+    emitMove(400, 300);
+    const idleCalls = stepFrame(16);
+    const idleDraw = idleCalls.find((c) => c.name === "drawImage");
+    assertEq("Track D Companion default resting idle renders SW view (sy=32)", idleDraw?.args[2], 32);
+
+    // 2. Elastic scroll-roll upright finish-out PAST StateMachine exit (never freezes upside-down)
+    pet.triggerState("roll", { durationMs: 220 });
+    let sawEntryTuck = false;
+    let sawPastSmExitRoll = false;
+    let landedAfterPastExit = false;
+    let sawExitCrossfade = false;
+    let lastRollDeg = 0;
+    for (let f = 1; f <= 48; f++) {
+      const calls = stepFrame(16.6667);
+      const snap = pet.getSnapshot();
+      const draws = calls.filter((c) => c.name === "drawImage");
+      const hasRollDraw = draws.some((d) => d.args[2] === 128);
+      const hasIdleDraw = draws.some((d) => d.args[2] === 32 || d.args[2] === 0);
+      if (f <= 5) {
+        const sc = calls.find((c) => c.name === "scale");
+        if (sc && Math.abs(sc.args[0]) > 1.02 && sc.args[1] < 0.98) sawEntryTuck = true;
+      }
+      if (snap.state === "idle" && hasRollDraw && !hasIdleDraw) {
+        sawPastSmExitRoll = true;
+        lastRollDeg = snap.rollAngleDeg;
+      }
+      if (sawPastSmExitRoll && hasIdleDraw) {
+        landedAfterPastExit = true;
+        if (draws.length === 2) sawExitCrossfade = true;
+        break;
+      }
+    }
+    check("Track D roll applies entry tuck squash within 110ms", sawEntryTuck);
+    check("Track D roll continues spinning visually past StateMachine idle exit", sawPastSmExitRoll, `lastRollDeg=${lastRollDeg.toFixed(1)}`);
+    check("Track D roll finishes upright crossing ~324° and returns to idle", landedAfterPastExit && lastRollDeg > 270, `lastRollDeg=${lastRollDeg.toFixed(1)}`);
+    check("Track D roll upright exit triggers 95ms crossfade (2 draws)", sawExitCrossfade);
+
+    // 2b. Real wheel events (forward +120 and reverse -120) finish upright after 160ms quiet without re-triggering during SM's 450ms hold
+    for (const [dirLabel, dy] of [["forward", 120], ["reverse", -120]]) {
+      pet.dispatchEvent({ type: "wheel", deltaY: dy, dtMs: 0 });
+      let wheelLanded = false;
+      let retriggered = false;
+      for (let f = 1; f <= 45; f++) {
+        const calls = stepFrame(16.6667);
+        const draws = calls.filter((c) => c.name === "drawImage");
+        const onlyRoll = draws.some((d) => d.args[2] === 128) && !draws.some((d) => d.args[2] === 32 || d.args[2] === 0);
+        const onlyIdle = draws.length === 1 && (draws[0].args[2] === 32 || draws[0].args[2] === 0);
+        if (onlyIdle && f > 12) wheelLanded = true;
+        else if (wheelLanded && onlyRoll) retriggered = true;
+      }
+      check(`Track D ${dirLabel} wheel roll finishes upright cleanly without re-triggering`, wheelLanded && !retriggered, `landed=${wheelLanded}, retriggered=${retriggered}`);
+    }
+
+    // 3. Continuous stride phase preserved across walk <-> run (no reset to frame 0!)
+    let curX = 400;
+    let lastWalkPhase = 0;
+    for (let f = 0; f < 16; f++) {
+      curX -= 4; // ~240 px/s -> walk
+      emitMove(curX, 300);
+      const calls = stepFrame(16.6667);
+      const d = calls.filter((c) => c.name === "drawImage").pop();
+      if (d && d.args[2] === 64) lastWalkPhase = (d.args[1] / 32) / 8;
+    }
+    let firstRunPhase = null;
+    for (let f = 0; f < 16; f++) {
+      curX -= 18; // ~1080 px/s -> run
+      emitMove(curX, 300);
+      const calls = stepFrame(16.6667);
+      const d = calls.filter((c) => c.name === "drawImage").pop();
+      if (d && d.args[2] === 96 && firstRunPhase === null) {
+        firstRunPhase = (d.args[1] / 32) / 6;
+        break;
+      }
+    }
+    check("Track D walk advances continuous stride phase > 0", lastWalkPhase > 0.1, `walkPhase=${lastWalkPhase.toFixed(3)}`);
+    const phaseJump = firstRunPhase === null ? 1 : Math.min(Math.abs(firstRunPhase - lastWalkPhase), 1 - Math.abs(firstRunPhase - lastWalkPhase));
+    check(
+      "Track D stride phase preserved continuously across walk -> run (no snap to 0)",
+      firstRunPhase !== null && phaseJump < 0.35,
+      `walkPhase=${lastWalkPhase.toFixed(3)}, runPhase=${firstRunPhase}`
+    );
+
+    // Brake from run -> idle to verify inertial braking lean tilt occurs
+    let sawBrakeLean = false;
+    for (let f = 0; f < 12; f++) {
+      const calls = stepFrame(16.6667);
+      if (calls.some((c) => c.name === "rotate" && Math.abs(c.args[0]) > 0.005)) sawBrakeLean = true;
+    }
+    check("Track D inertial braking lean applies non-zero tilt when stopping from run", sawBrakeLean);
+
+    // Settle back at (400, 300) for exact pointer click tests
+    emitMove(400, 300);
+    for (let f = 0; f < 45; f++) stepFrame(16.6667);
+    const restSnap = pet.getSnapshot();
+    const baseGX = restSnap.x;
+
+    // 4. Exact pointer-targeted LMB & RMB lunge toward (400, 300) + exact pointer impact + dx>4 mirror
+    for (const [label, st, rowY] of [["LMB", "left_paw", 160], ["RMB", "right_paw", 192]]) {
+      pet.triggerState(st);
+      let contactCalls = [];
+      for (let f = 0; f < 9; f++) contactCalls = stepFrame(16.6667); // ~150ms (t=0.43)
+      const tr = contactCalls.find((c) => c.name === "translate");
+      const ring = contactCalls.find((c) => c.name === "ellipse");
+      const sc = contactCalls.find((c) => c.name === "scale");
+      const draw = contactCalls.filter((c) => c.name === "drawImage").pop();
+      check(`Track D ${label} lunges left toward pointer (x < baseGX)`, tr && tr.args[0] < baseGX - 6, `tx=${tr?.args[0]?.toFixed(1)}, base=${baseGX.toFixed(1)}`);
+      check(`Track D ${label} faces left toward pointer (flipX=false)`, !sc || sc.args[0] > 0, `sx=${sc?.args[0]}`);
+      assertEq(`Track D ${label} impact ring centered at exact pointerX (400)`, ring?.args[0], 400);
+      assertEq(`Track D ${label} impact ring centered at exact pointerY (300)`, ring?.args[1], 300);
+      assertEq(`Track D ${label} renders click clip row`, draw?.args[2], rowY);
+      for (let f = 0; f < 16; f++) stepFrame(16.6667);
+    }
+
+    // Mirror check when pointer is RIGHT of pet (dx > 4): jump pointer right to 540 and click immediately
+    emitMove(540, 300);
+    pet.triggerState("right_paw");
+    const rightSideCalls = stepFrame(16.6667);
+    const rightScale = rightSideCalls.find((c) => c.name === "scale");
+    check("Track D mirrors click (flipX=true, scaleX<0) when pointer is right of pet (dx > 4)", Boolean(rightScale && rightScale.args[0] < 0), `sx=${rightScale?.args[0]}`);
+    for (let f = 0; f < 35; f++) stepFrame(16.6667);
+
+    // 5. MMB (both_paws, 550ms) parabolic leap-pounce: coil -> airborne apex -> slam touchdown at exact pointer -> mini hop return
+    emitMove(400, 300);
+    for (let f = 0; f < 45; f++) stepFrame(16.6667);
+    const mmbBaseX = pet.getSnapshot().x;
+    pet.triggerState("both_paws");
+    let coilOk = false;
+    let apexLift = 0;
+    let apexHasShadow = false;
+    let tdX = NaN;
+    let tdY = NaN;
+    let tdRingX = NaN;
+    let tdRingY = NaN;
+    let returnHopLift = 0;
+    for (let f = 1; f <= 33; f++) {
+      const calls = stepFrame(16.6667);
+      const tMs = f * 16.6667;
+      const tr = calls.find((c) => c.name === "translate");
+      const ellipses = calls.filter((c) => c.name === "ellipse");
+      const sc = calls.find((c) => c.name === "scale");
+      // Coil (~66ms, t~0.12)
+      if (tMs >= 55 && tMs <= 78 && tr && sc && tr.args[0] > mmbBaseX + 1 && Math.abs(sc.args[0]) > 1.05 && sc.args[1] < 0.95) {
+        coilOk = true;
+      }
+      // Airborne leap apex (~148ms, t~0.27): grounded shadow ellipse[0].y vs lifted sprite translate.y
+      if (tMs >= 130 && tMs <= 168 && tr && ellipses.length > 0) {
+        const sh = ellipses[0];
+        const lift = (sh.args[1] + 1) - tr.args[1]; // renderShadow draws at groundY - 1
+        if (lift > apexLift) {
+          apexLift = lift;
+          apexHasShadow = true;
+        }
+      }
+      // Touchdown slam (~233ms, t~0.42)
+      if (tMs >= 225 && tMs <= 250 && tr && ellipses.length > 0) {
+        tdX = tr.args[0];
+        tdY = tr.args[1];
+        const impRing = ellipses[ellipses.length - 1];
+        tdRingX = impRing.args[0];
+        tdRingY = impRing.args[1];
+      }
+      // Mini hop return (~430ms, t~0.78)
+      if (tMs >= 410 && tMs <= 450 && tr && ellipses.length > 0) {
+        const sh = ellipses[0];
+        const lift = (sh.args[1] + 1) - tr.args[1];
+        if (lift > returnHopLift) returnHopLift = lift;
+      }
+    }
+    check("Track D MMB coil pulls back with crouch squash (scaleX>1.05, scaleY<0.95)", coilOk);
+    check("Track D MMB parabolic leap apex lifts ~0.24*size (~15px) with grounded shadow", apexHasShadow && apexLift >= 12 && apexLift <= 18, `apexLift=${apexLift.toFixed(2)}`);
+    check("Track D MMB touchdown slams onto exact pointer (400, 300)", Math.abs(tdX - 400) < 2 && Math.abs(tdY - 300) < 2, `td=(${tdX.toFixed(1)},${tdY.toFixed(1)})`);
+    assertEq("Track D MMB impact ground ripple at exact pointerX (400)", tdRingX, 400);
+    assertEq("Track D MMB impact ground ripple at exact pointerY (300)", tdRingY, 300);
+    check("Track D MMB mini hop return lifts ~0.09*size (~5.8px)", returnHopLift >= 3.5 && returnHopLift <= 8, `returnHopLift=${returnHopLift.toFixed(2)}`);
+
+    pet.destroy();
+    mockDocument.createElement = origCreate;
+  }
 })();
 
 // ---------------------------------------------------------------------------
@@ -942,6 +1457,61 @@ await (async () => {
   // Headless Node has no AudioContext -> returns false gracefully without throwing
   assertEq("SoundEngine play without AudioContext is safe", se.play("voice"), false);
   se.destroy();
+
+  // Phase 2A regression (#31 + pitch variety): playbackRate within ±5% [0.95..1.05] & muted async guard
+  const origWindow = globalThis.window;
+  const playedRates = [];
+  const playedGains = [];
+  let resolveFetch;
+  const fakeCtx = {
+    state: "running",
+    currentTime: 0,
+    destination: {},
+    resume: () => Promise.resolve(),
+    close: () => Promise.resolve(),
+    decodeAudioData: async () => ({ duration: 0.2 }),
+    createBufferSource: () => {
+      const src = { buffer: null, playbackRate: { value: 1 }, connect() {}, start() { playedRates.push(src.playbackRate.value); } };
+      return src;
+    },
+    createGain: () => {
+      const g = { gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} };
+      playedGains.push(g);
+      return g;
+    },
+    createOscillator: () => ({ type: "sine", frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, start() {}, stop() {} }),
+  };
+  globalThis.window = {
+    AudioContext: function () { return fakeCtx; },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = () => new Promise((r) => { resolveFetch = () => r({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }); });
+  try {
+    const se2 = new SDK.SoundEngine({ volume: 0.8, muted: false });
+    const skinA = SDK.createFallbackSkin("snowball");
+    skinA.soundUrls = { voice: "https://example.test/a.wav" };
+    se2.setSkin(skinA);
+    // Start async load on skinA, then mute before resolve -> must NOT play when fetch resolves
+    se2.play("voice");
+    se2.setMuted(true);
+    resolveFetch();
+    await new Promise((r) => setTimeout(r, 10));
+    assertEq("SoundEngine async play honors mute toggled during fetch", playedRates.length, 0);
+
+    // Unmute and play cached buffer -> playbackRate must be within [0.95, 1.05]
+    se2.setMuted(false);
+    await new Promise((r) => setTimeout(r, 70)); // clear 60ms throttle
+    se2.play("voice", 0.5);
+    assertEq("SoundEngine plays cached buffer when unmuted", playedRates.length, 1);
+    check("SoundEngine applies ±5% pitch jitter [0.95..1.05]", playedRates[0] >= 0.95 && playedRates[0] <= 1.05, `rate=${playedRates[0]}`);
+    se2.destroy();
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origWindow === undefined) delete globalThis.window;
+    else globalThis.window = origWindow;
+  }
 }
 
 // ---------------------------------------------------------------------------
