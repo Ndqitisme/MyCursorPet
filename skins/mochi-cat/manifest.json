@@ -23,8 +23,8 @@
   "avatar": "preview/avatar.png",
   "defaultMode": "companion",
   "companionOffsetPx": {
-    "x": 28,
-    "y": 24
+    "x": 30,
+    "y": 4
   },
   "hotspotAnchor": {
     "x": 0.5,
@@ -186,12 +186,68 @@
     "loading": "sounds/loading.wav",
     "step": "sounds/step.wav"
   },
+  "acts": {
+    "atlasPath": "atlas/acts.json",
+    "clips": {
+      "pet": {
+        "fps": 6.67,
+        "loop": true,
+        "frameCount": 12,
+        "directional": false,
+        "effect": "hearts",
+        "sound": "purr_turn"
+      },
+      "wash": {
+        "fps": 5.71,
+        "loop": false,
+        "frameCount": 14,
+        "directional": false,
+        "effect": "none"
+      },
+      "knead": {
+        "fps": 5.28,
+        "loop": false,
+        "frameCount": 14,
+        "directional": false,
+        "effect": "none"
+      },
+      "ear_scratch": {
+        "fps": 5.96,
+        "loop": false,
+        "frameCount": 14,
+        "directional": false,
+        "effect": "none"
+      },
+      "peek_bug": {
+        "fps": 5.09,
+        "loop": false,
+        "frameCount": 14,
+        "directional": false,
+        "effect": "none"
+      },
+      "pounce": {
+        "fps": 16.13,
+        "loop": false,
+        "frameCount": 10,
+        "directional": true,
+        "effect": "none"
+      },
+      "startle": {
+        "fps": 17.24,
+        "loop": false,
+        "frameCount": 10,
+        "directional": false,
+        "effect": "none",
+        "sound": "wake_up"
+      }
+    }
+  },
   "animations": {
     "idle": {
-      "mode": "rig",
-      "fps": 60,
+      "mode": "sheet",
+      "fps": 8,
       "loop": true,
-      "frameCount": 4,
+      "frameCount": 8,
       "directional": true,
       "directions": [
         "S",
@@ -210,9 +266,9 @@
     },
     "walk": {
       "mode": "sheet",
-      "fps": 11,
+      "fps": 18,
       "loop": true,
-      "frameCount": 6,
+      "frameCount": 12,
       "directional": true,
       "directions": [
         "S",
@@ -232,9 +288,9 @@
     },
     "run": {
       "mode": "sheet",
-      "fps": 15,
+      "fps": 24,
       "loop": true,
-      "frameCount": 6,
+      "frameCount": 10,
       "directional": true,
       "directions": [
         "S",
@@ -253,10 +309,10 @@
       "sound": "step"
     },
     "sit": {
-      "mode": "rig",
-      "fps": 60,
+      "mode": "sheet",
+      "fps": 4,
       "loop": true,
-      "frameCount": 4,
+      "frameCount": 3,
       "directional": false,
       "directions": [
         "S"
@@ -281,7 +337,7 @@
       "mode": "sheet",
       "fps": 4,
       "loop": true,
-      "frameCount": 4,
+      "frameCount": 3,
       "directional": false,
       "directions": [
         "S"
@@ -293,7 +349,7 @@
       "mode": "sheet",
       "fps": 4,
       "loop": true,
-      "frameCount": 4,
+      "frameCount": 3,
       "directional": false,
       "directions": [
         "S"
@@ -304,9 +360,9 @@
     },
     "wake_up": {
       "mode": "sheet",
-      "fps": 11,
+      "fps": 10,
       "loop": false,
-      "frameCount": 6,
+      "frameCount": 5,
       "directional": false,
       "directions": [
         "S"
@@ -317,9 +373,9 @@
     },
     "stretch": {
       "mode": "sheet",
-      "fps": 8,
+      "fps": 7,
       "loop": false,
-      "frameCount": 6,
+      "frameCount": 5,
       "directional": false,
       "directions": [
         "S"
@@ -329,9 +385,9 @@
     },
     "left_paw": {
       "mode": "sheet",
-      "fps": 16,
+      "fps": 28,
       "loop": false,
-      "frameCount": 6,
+      "frameCount": 10,
       "directional": false,
       "directions": [
         "S"
@@ -342,9 +398,9 @@
     },
     "right_paw": {
       "mode": "sheet",
-      "fps": 16,
+      "fps": 28,
       "loop": false,
-      "frameCount": 6,
+      "frameCount": 10,
       "directional": false,
       "directions": [
         "S"
@@ -355,9 +411,9 @@
     },
     "both_paws": {
       "mode": "sheet",
-      "fps": 12,
+      "fps": 24,
       "loop": false,
-      "frameCount": 6,
+      "frameCount": 12,
       "directional": false,
       "directions": [
         "S"
@@ -368,9 +424,9 @@
     },
     "drag_toy": {
       "mode": "sheet",
-      "fps": 11,
+      "fps": 12,
       "loop": true,
-      "frameCount": 6,
+      "frameCount": 4,
       "directional": true,
       "directions": [
         "S",
@@ -390,9 +446,9 @@
     },
     "roll": {
       "mode": "sheet",
-      "fps": 16,
+      "fps": 24,
       "loop": true,
-      "frameCount": 8,
+      "frameCount": 16,
       "directional": false,
       "directions": [
         "S"
@@ -403,9 +459,9 @@
     },
     "voice": {
       "mode": "sheet",
-      "fps": 10,
+      "fps": 9,
       "loop": false,
-      "frameCount": 6,
+      "frameCount": 5,
       "directional": false,
       "directions": [
         "S"
@@ -416,9 +472,9 @@
     },
     "purr_turn": {
       "mode": "sheet",
-      "fps": 9,
+      "fps": 12,
       "loop": false,
-      "frameCount": 8,
+      "frameCount": 10,
       "directional": false,
       "directions": [
         "S"
@@ -429,9 +485,9 @@
     },
     "spin_fall": {
       "mode": "sheet",
-      "fps": 9,
+      "fps": 14,
       "loop": false,
-      "frameCount": 8,
+      "frameCount": 12,
       "directional": false,
       "directions": [
         "S"

@@ -22,8 +22,8 @@
   "avatar": "preview/avatar.png",
   "defaultMode": "companion",
   "companionOffsetPx": {
-    "x": 28,
-    "y": 24
+    "x": 30,
+    "y": 4
   },
   "hotspotAnchor": {
     "x": 0.5,
@@ -201,9 +201,9 @@
     },
     "walk": {
       "mode": "sheet",
-      "fps": 20,
+      "fps": 22,
       "loop": true,
-      "frameCount": 12,
+      "frameCount": 16,
       "directional": true,
       "directions": [
         "S",
@@ -223,9 +223,9 @@
     },
     "run": {
       "mode": "sheet",
-      "fps": 22,
+      "fps": 26,
       "loop": true,
-      "frameCount": 10,
+      "frameCount": 12,
       "directional": true,
       "directions": [
         "S",
@@ -320,9 +320,9 @@
     },
     "left_paw": {
       "mode": "sheet",
-      "fps": 29,
+      "fps": 30,
       "loop": false,
-      "frameCount": 10,
+      "frameCount": 12,
       "directional": false,
       "directions": [
         "S"
@@ -333,9 +333,9 @@
     },
     "right_paw": {
       "mode": "sheet",
-      "fps": 29,
+      "fps": 30,
       "loop": false,
-      "frameCount": 10,
+      "frameCount": 12,
       "directional": false,
       "directions": [
         "S"
@@ -346,9 +346,9 @@
     },
     "both_paws": {
       "mode": "sheet",
-      "fps": 26,
+      "fps": 28,
       "loop": false,
-      "frameCount": 14,
+      "frameCount": 16,
       "directional": false,
       "directions": [
         "S"
@@ -381,9 +381,9 @@
     },
     "roll": {
       "mode": "sheet",
-      "fps": 12,
+      "fps": 28,
       "loop": true,
-      "frameCount": 8,
+      "frameCount": 24,
       "directional": false,
       "directions": [
         "S"
@@ -407,9 +407,9 @@
     },
     "purr_turn": {
       "mode": "sheet",
-      "fps": 22,
+      "fps": 26,
       "loop": false,
-      "frameCount": 24,
+      "frameCount": 32,
       "directional": false,
       "directions": [
         "S"
@@ -420,9 +420,9 @@
     },
     "spin_fall": {
       "mode": "sheet",
-      "fps": 19,
+      "fps": 24,
       "loop": false,
-      "frameCount": 26,
+      "frameCount": 32,
       "directional": false,
       "directions": [
         "S"

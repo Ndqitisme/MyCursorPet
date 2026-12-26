@@ -6,8 +6,8 @@
       "en": "Com"
     },
     "tag": {
-      "vi": "Thỏ nâu tai cụp, quàng khăn xanh cốm.",
-      "en": "Brown lop-eared rabbit in a green scarf."
+      "vi": "Thỏ nâu tai dài vểnh cong, quàng khăn xanh cốm, mê cà rốt tươi.",
+      "en": "Brown bunny with tall arched ears in a green scarf. Loves fresh carrots."
     },
     "accent": "#5C7A46",
     "avatar": "skins/com/preview/avatar.png"
@@ -19,8 +19,8 @@
       "en": "Dau"
     },
     "tag": {
-      "vi": "Cún kem đốm nâu, đeo vòng cổ xanh.",
-      "en": "Cream puppy with brown patches and a blue collar."
+      "vi": "Cún kem đốm nâu, đeo vòng cổ xanh, mê rượt bóng tennis.",
+      "en": "Cream puppy with brown patches and a blue collar. Loves tennis balls."
     },
     "accent": "#3A7CA8",
     "avatar": "skins/dau/preview/avatar.png"
@@ -32,8 +32,8 @@
       "en": "Khoai"
     },
     "tag": {
-      "vi": "Gấu tím khoai môn, thắt nơ vàng.",
-      "en": "Taro-purple bear with a yellow bow."
+      "vi": "Gấu tím khoai môn, thắt nơ vàng, mê hũ mật ong thơm.",
+      "en": "Taro-purple bear cub with a yellow bow. Loves sweet honey pots."
     },
     "accent": "#7A6296",
     "avatar": "skins/khoai/preview/avatar.png"
@@ -71,8 +71,8 @@
       "en": "Black cat"
     },
     "tag": {
-      "vi": "Mèo đen mềm như nhung, mắt vàng.",
-      "en": "Velvety black cat with golden eyes."
+      "vi": "Mèo đen lông nhung, mắt hổ phách tinh anh, thích rình vờn lông vũ.",
+      "en": "Velvety black cat with bright golden eyes who loves stalking feathers."
     },
     "accent": "#6B4E8E",
     "avatar": "skins/paw-black/preview/avatar.png"
@@ -84,8 +84,8 @@
       "en": "Calico"
     },
     "tag": {
-      "vi": "Mèo tam thể trắng, cam và đen.",
-      "en": "White, orange and black calico."
+      "vi": "Mèo tam thể trắng cam đen lanh lợi, chuyên rượt bắt chuột bông.",
+      "en": "Spirited tricolor calico who loves batting plush toy mice."
     },
     "accent": "#E08B45",
     "avatar": "skins/paw-calico/preview/avatar.png"
@@ -97,8 +97,8 @@
       "en": "Orange tabby"
     },
     "tag": {
-      "vi": "Mèo cam vằn nâu.",
-      "en": "Orange cat with brown stripes."
+      "vi": "Mèo cam vằn đậm siêu háu ăn, hay ríu rít đòi cá khô giòn.",
+      "en": "Cheerful striped orange tabby who chirps eagerly for dried fish."
     },
     "accent": "#F08A32",
     "avatar": "skins/paw-orange/preview/avatar.png"
@@ -110,8 +110,8 @@
       "en": "Siamese"
     },
     "tag": {
-      "vi": "Mèo Xiêm mặt nâu, mắt xanh.",
-      "en": "Siamese cat with a dark mask and blue eyes."
+      "vi": "Mèo Xiêm mặt nâu mắt xanh biếc, hay trò chuyện và mê nhảy vồ lông vũ.",
+      "en": "Chatty blue-eyed Siamese with a dark mask who leaps for feathers."
     },
     "accent": "#4E8FC4",
     "avatar": "skins/paw-siamese/preview/avatar.png"
@@ -123,8 +123,8 @@
       "en": "Silver tabby"
     },
     "tag": {
-      "vi": "Mèo lông ngắn vằn bạc.",
-      "en": "Short-haired silver tabby."
+      "vi": "Mèo lông ngắn Mỹ vằn bạc thanh lịch, tay săn chuột bông cừ khôi.",
+      "en": "Sleek silver American Shorthair tabby and nimble toy-mouse hunter."
     },
     "accent": "#8A93A3",
     "avatar": "skins/paw-silver/preview/avatar.png"
@@ -136,8 +136,8 @@
       "en": "Brown tabby"
     },
     "tag": {
-      "vi": "Mèo mướp vằn nâu đen.",
-      "en": "Brown tabby with dark stripes."
+      "vi": "Mèo mướp vằn nâu đen nhanh nhẹn, vừa nghe mùi cá khô là chạy tới ngay.",
+      "en": "Nimble classic brown mackerel tabby who dashes over for dried fish."
     },
     "accent": "#A9793F",
     "avatar": "skins/paw-tabby/preview/avatar.png"
@@ -149,8 +149,8 @@
       "en": "White cat"
     },
     "tag": {
-      "vi": "Mèo trắng có dấu tim xám trên trán.",
-      "en": "White cat with a grey heart on its forehead."
+      "vi": "Mèo trắng muốt có dấu tim xám trên trán, mê vờn cuộn len hồng.",
+      "en": "Snowy white cat with a grey forehead heart who adores pink yarn."
     },
     "accent": "#8C8C99",
     "avatar": "skins/paw-white/preview/avatar.png"
@@ -162,8 +162,8 @@
       "en": "Que"
     },
     "tag": {
-      "vi": "Cáo đỏ mắt hổ phách, đuôi to chót trắng.",
-      "en": "Red fox with amber eyes and a big white-tipped tail."
+      "vi": "Cáo đỏ mắt hổ phách, đuôi xù chót trắng, thích vờn hạt sồi.",
+      "en": "Red fox with amber eyes and a bushy white-tipped tail. Loves woodland acorns."
     },
     "accent": "#A83E30",
     "avatar": "skins/que/preview/avatar.png"

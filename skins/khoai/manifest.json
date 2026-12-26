@@ -15,15 +15,15 @@
     "en": "Khoai"
   },
   "description": {
-    "vi": "Gấu tím khoai môn, thắt nơ vàng.",
-    "en": "Taro-purple bear with a yellow bow."
+    "vi": "Gấu tím khoai môn, thắt nơ vàng, mê hũ mật ong thơm.",
+    "en": "Taro-purple bear cub with a yellow bow. Loves sweet honey pots."
   },
   "accentColorHex": "#7A6296",
   "avatar": "preview/avatar.png",
   "defaultMode": "companion",
   "companionOffsetPx": {
-    "x": 28,
-    "y": 24
+    "x": 30,
+    "y": 4
   },
   "hotspotAnchor": {
     "x": 0.5,
@@ -40,13 +40,13 @@
   "atlasPath": "atlas/atlas.json",
   "rigPath": "rig/rig.json",
   "prop": {
-    "id": "bell-ball",
+    "id": "honey-pot",
     "label": {
-      "vi": "Bóng chuông",
-      "en": "Bell ball"
+      "vi": "Hũ mật ong",
+      "en": "Honey pot"
     },
-    "icon": "props/bell_ball_icon.png",
-    "sprite": "props/bell_ball.png",
+    "icon": "props/honey_pot_icon.png",
+    "sprite": "props/honey_pot.png",
     "displaySizePx": 26,
     "anchor": {
       "x": 0.5,
@@ -71,8 +71,8 @@
       "en": "Sit"
     },
     "loading": {
-      "vi": "Vờn bóng chuông",
-      "en": "Bat the bell"
+      "vi": "Nếm mật ong",
+      "en": "Taste honey"
     },
     "lie_down": {
       "vi": "Nằm",
@@ -103,20 +103,20 @@
       "en": "Both paws"
     },
     "drag_toy": {
-      "vi": "Đẩy bóng chuông",
-      "en": "Push the bell"
+      "vi": "Ôm hũ mật ong",
+      "en": "Carry honey pot"
     },
     "roll": {
       "vi": "Cuộn tròn",
       "en": "Roll"
     },
     "voice": {
-      "vi": "Kêu",
-      "en": "Call"
+      "vi": "Gừm gừm",
+      "en": "Cub grunt"
     },
     "purr_turn": {
-      "vi": "Gừ và xoay",
-      "en": "Purr and turn"
+      "vi": "Gừm vui xoay",
+      "en": "Happy bear hum"
     },
     "spin_fall": {
       "vi": "Chóng mặt",
@@ -127,12 +127,12 @@
     "vi": [
       "GỪM!",
       "MĂM MĂM",
-      "LENG KENG!"
+      "MẬT ONG!"
     ],
     "en": [
       "GRR!",
       "YUM",
-      "JINGLE!"
+      "HONEY!"
     ]
   },
   "stateSpeechLines": {
@@ -146,10 +146,10 @@
     },
     "drag_toy": {
       "vi": [
-        "LENG KENG!"
+        "MẬT ONG!"
       ],
       "en": [
-        "JINGLE!"
+        "HONEY!"
       ]
     },
     "sleep": {
@@ -161,7 +161,7 @@
       ]
     }
   },
-  "soundSynthPreset": "cat",
+  "soundSynthPreset": "custom",
   "volumeScale": 0.85,
   "sounds": {
     "voice": "sounds/voice.wav",
@@ -201,9 +201,9 @@
     },
     "walk": {
       "mode": "sheet",
-      "fps": 20,
+      "fps": 22,
       "loop": true,
-      "frameCount": 12,
+      "frameCount": 16,
       "directional": true,
       "directions": [
         "S",
@@ -223,9 +223,9 @@
     },
     "run": {
       "mode": "sheet",
-      "fps": 22,
+      "fps": 26,
       "loop": true,
-      "frameCount": 10,
+      "frameCount": 12,
       "directional": true,
       "directions": [
         "S",
@@ -320,9 +320,9 @@
     },
     "left_paw": {
       "mode": "sheet",
-      "fps": 29,
+      "fps": 30,
       "loop": false,
-      "frameCount": 10,
+      "frameCount": 12,
       "directional": false,
       "directions": [
         "S"
@@ -333,9 +333,9 @@
     },
     "right_paw": {
       "mode": "sheet",
-      "fps": 29,
+      "fps": 30,
       "loop": false,
-      "frameCount": 10,
+      "frameCount": 12,
       "directional": false,
       "directions": [
         "S"
@@ -346,9 +346,9 @@
     },
     "both_paws": {
       "mode": "sheet",
-      "fps": 26,
+      "fps": 28,
       "loop": false,
-      "frameCount": 14,
+      "frameCount": 16,
       "directional": false,
       "directions": [
         "S"
@@ -381,9 +381,9 @@
     },
     "roll": {
       "mode": "sheet",
-      "fps": 12,
+      "fps": 28,
       "loop": true,
-      "frameCount": 8,
+      "frameCount": 24,
       "directional": false,
       "directions": [
         "S"
@@ -407,9 +407,9 @@
     },
     "purr_turn": {
       "mode": "sheet",
-      "fps": 22,
+      "fps": 26,
       "loop": false,
-      "frameCount": 24,
+      "frameCount": 32,
       "directional": false,
       "directions": [
         "S"
@@ -420,9 +420,9 @@
     },
     "spin_fall": {
       "mode": "sheet",
-      "fps": 19,
+      "fps": 24,
       "loop": false,
-      "frameCount": 26,
+      "frameCount": 32,
       "directional": false,
       "directions": [
         "S"

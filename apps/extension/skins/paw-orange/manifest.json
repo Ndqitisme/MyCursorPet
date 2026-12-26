@@ -13,39 +13,39 @@
     "en": "Orange tabby"
   },
   "description": {
-    "vi": "Mèo cam vằn nâu.",
-    "en": "Orange cat with brown stripes."
+    "vi": "Mèo cam vằn đậm siêu háu ăn, hay ríu rít đòi cá khô giòn.",
+    "en": "Cheerful striped orange tabby who chirps eagerly for dried fish."
   },
   "accentColorHex": "#F08A32",
   "avatar": "preview/avatar.png",
   "defaultMode": "companion",
   "companionOffsetPx": {
-    "x": 28,
-    "y": 24
+    "x": 30,
+    "y": 4
   },
   "hotspotAnchor": {
     "x": 0.5,
-    "y": 0.7812
+    "y": 0.849
   },
   "displaySizePx": 64,
   "outlineTheme": {
     "innerHex": "#7A3E14",
     "outerHex": "#FFFFFF",
-    "innerWidthPx": 1.5,
-    "outerWidthPx": 3,
-    "shadowRgba": "rgba(45, 32, 31, 0.05)"
+    "innerWidthPx": 1.8,
+    "outerWidthPx": 2.8,
+    "shadowRgba": "rgba(45, 32, 31, 0.15)"
   },
   "atlasPath": "atlas/atlas.json",
   "rigPath": "rig/rig.json",
   "prop": {
-    "id": "yarn",
+    "id": "dried-fish",
     "label": {
-      "vi": "Cuộn len",
-      "en": "Ball of yarn"
+      "vi": "Cá khô nướng",
+      "en": "Dried fish"
     },
-    "icon": "props/yarn_icon.png",
-    "sprite": "props/yarn.png",
-    "displaySizePx": 24,
+    "icon": "props/dried_fish_icon.png",
+    "sprite": "props/dried_fish.png",
+    "displaySizePx": 28,
     "anchor": {
       "x": 0.5,
       "y": 0.5
@@ -69,8 +69,8 @@
       "en": "Sit"
     },
     "loading": {
-      "vi": "Chờ xử lý",
-      "en": "Loading"
+      "vi": "Đợi đồ ăn",
+      "en": "Waiting for snacks"
     },
     "lie_down": {
       "vi": "Nằm",
@@ -101,20 +101,20 @@
       "en": "Both paws"
     },
     "drag_toy": {
-      "vi": "Vờn cuộn len",
-      "en": "Play with yarn"
+      "vi": "Săn cá khô",
+      "en": "Chase dried fish"
     },
     "roll": {
       "vi": "Cuộn tròn",
       "en": "Roll"
     },
     "voice": {
-      "vi": "Meo",
-      "en": "Meow"
+      "vi": "Ríu rít",
+      "en": "Happy chirp"
     },
     "purr_turn": {
-      "vi": "Gừ và xoay",
-      "en": "Purr and turn"
+      "vi": "Mừng có cá",
+      "en": "Snack-time spin"
     },
     "spin_fall": {
       "vi": "Chóng mặt",
@@ -123,37 +123,51 @@
   },
   "speechLines": {
     "vi": [
-      "MEO!",
-      "GỪ GỪ"
+      "BRRRP!",
+      "CÁ KHÔ ĐÂU?",
+      "MEO CHÍP!"
     ],
     "en": [
-      "MEOW!",
-      "PURR"
+      "BRRRP!",
+      "SNACK TIME!",
+      "CHIRP!"
     ]
   },
   "stateSpeechLines": {
     "voice": {
       "vi": [
-        "MEO!"
+        "BRRRP!",
+        "CHÍP MEO!"
       ],
       "en": [
-        "MEOW!"
+        "BRRRP!",
+        "CHIRP!"
       ]
     },
     "drag_toy": {
       "vi": [
-        "LEN!"
+        "CÁ KHÔ!",
+        "MĂM MĂM!"
       ],
       "en": [
-        "YARN!"
+        "FISHY!",
+        "NOM NOM!"
+      ]
+    },
+    "purr_turn": {
+      "vi": [
+        "NGON QUÁ~"
+      ],
+      "en": [
+        "YUMMY PURR~"
       ]
     },
     "sleep": {
       "vi": [
-        "Zzz"
+        "Zzz... cá..."
       ],
       "en": [
-        "Zzz"
+        "Zzz... fish..."
       ]
     }
   },
@@ -197,9 +211,9 @@
     },
     "walk": {
       "mode": "sheet",
-      "fps": 20,
+      "fps": 22,
       "loop": true,
-      "frameCount": 12,
+      "frameCount": 16,
       "directional": true,
       "directions": [
         "S",
@@ -219,9 +233,9 @@
     },
     "run": {
       "mode": "sheet",
-      "fps": 22,
+      "fps": 26,
       "loop": true,
-      "frameCount": 10,
+      "frameCount": 12,
       "directional": true,
       "directions": [
         "S",
@@ -253,9 +267,9 @@
     },
     "loading": {
       "mode": "sheet",
-      "fps": 12,
+      "fps": 9,
       "loop": true,
-      "frameCount": 16,
+      "frameCount": 12,
       "directional": false,
       "directions": [
         "S"
@@ -266,9 +280,9 @@
     },
     "lie_down": {
       "mode": "sheet",
-      "fps": 12,
+      "fps": 10,
       "loop": false,
-      "frameCount": 20,
+      "frameCount": 16,
       "directional": false,
       "directions": [
         "S"
@@ -304,9 +318,9 @@
     },
     "stretch": {
       "mode": "sheet",
-      "fps": 27,
+      "fps": 22,
       "loop": false,
-      "frameCount": 22,
+      "frameCount": 18,
       "directional": false,
       "directions": [
         "S"
@@ -316,9 +330,9 @@
     },
     "left_paw": {
       "mode": "sheet",
-      "fps": 29,
+      "fps": 30,
       "loop": false,
-      "frameCount": 10,
+      "frameCount": 12,
       "directional": false,
       "directions": [
         "S"
@@ -329,9 +343,9 @@
     },
     "right_paw": {
       "mode": "sheet",
-      "fps": 29,
+      "fps": 30,
       "loop": false,
-      "frameCount": 10,
+      "frameCount": 12,
       "directional": false,
       "directions": [
         "S"
@@ -342,9 +356,9 @@
     },
     "both_paws": {
       "mode": "sheet",
-      "fps": 26,
+      "fps": 28,
       "loop": false,
-      "frameCount": 14,
+      "frameCount": 16,
       "directional": false,
       "directions": [
         "S"
@@ -377,9 +391,9 @@
     },
     "roll": {
       "mode": "sheet",
-      "fps": 12,
+      "fps": 28,
       "loop": true,
-      "frameCount": 8,
+      "frameCount": 24,
       "directional": false,
       "directions": [
         "S"
@@ -403,9 +417,9 @@
     },
     "purr_turn": {
       "mode": "sheet",
-      "fps": 22,
+      "fps": 26,
       "loop": false,
-      "frameCount": 24,
+      "frameCount": 32,
       "directional": false,
       "directions": [
         "S"
@@ -416,9 +430,9 @@
     },
     "spin_fall": {
       "mode": "sheet",
-      "fps": 19,
+      "fps": 24,
       "loop": false,
-      "frameCount": 26,
+      "frameCount": 32,
       "directional": false,
       "directions": [
         "S"
