@@ -34,6 +34,10 @@ if let flagIndex = cliArgs.firstIndex(of: "--logictest") {
         fputs("[MyCursorPet macOS --logictest] SETTINGS FAILED: a settings.json without the newer keys lost its values\n", stderr)
         exitCode = 1
     }
+    if !AppSettings.corruptFieldPreservesOtherSettings() {
+        fputs("[MyCursorPet macOS --logictest] SETTINGS FAILED: corrupt/unknown field wiped valid values\n", stderr)
+        exitCode = 1
+    }
     exit(exitCode)
 }
 

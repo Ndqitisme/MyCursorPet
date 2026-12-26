@@ -19,8 +19,8 @@ public struct FollowerConfig: Sendable {
     public var stopEpsilonPx: Double
 
     public init(
-        companionOffsetX: Double = 28.0,
-        companionOffsetY: Double = 24.0,
+        companionOffsetX: Double = 30.0,
+        companionOffsetY: Double = 4.0,
         companionStiffness: Double = 16.0,
         replaceStiffness: Double = 42.0,
         teleportDistancePx: Double = 900.0,

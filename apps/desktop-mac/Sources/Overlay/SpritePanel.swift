@@ -36,7 +36,11 @@ public final class SpritePanel: NSPanel {
 
     /// The panel leaves room for the picture's corners when it turns. `hitRadius` is the circle that takes the mouse.
     public func setPicture(_ image: CGImage, side: Double, hitRadius: Double = 0) {
-        if spriteView.image === image && spriteView.imageSide == CGFloat(side) { return }
+        if spriteView.image === image &&
+            spriteView.imageSide == CGFloat(side) &&
+            spriteView.hitRadius == CGFloat(hitRadius) {
+            return
+        }
         spriteView.image = image
         spriteView.imageSide = CGFloat(side)
         spriteView.hitRadius = CGFloat(hitRadius)
@@ -105,6 +109,17 @@ private final class SpriteView: NSView {
         guard let image, let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.saveGState()
         ctx.clear(bounds)
+        // Paint the interactive hit disk with minimal non-zero alpha so macOS WindowServer
+        // never clicks through transparent gaps of thin sprites (e.g. carrot.png) inside hitRadius.
+        if hitRadius > 0 {
+            ctx.setFillColor(NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.005).cgColor)
+            ctx.fillEllipse(in: CGRect(
+                x: bounds.midX - hitRadius,
+                y: bounds.midY - hitRadius,
+                width: hitRadius * 2,
+                height: hitRadius * 2
+            ))
+        }
         ctx.interpolationQuality = .high
         ctx.translateBy(x: bounds.midX, y: bounds.midY)
         // This view is Y-up, where a positive angle turns counter-clockwise.

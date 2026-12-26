@@ -81,6 +81,17 @@ cp "${BINARY_PATH}" "${APP_BUNDLE}/Contents/MacOS/MyCursorPet"
 chmod +x "${APP_BUNDLE}/Contents/MacOS/MyCursorPet"
 cp "${SCRIPT_DIR}/Info.plist" "${APP_BUNDLE}/Contents/Info.plist"
 
+# Bundle unified brand app icon (.icns) and menu bar icons
+if [[ -f "${SCRIPT_DIR}/Resources/AppIcon.icns" ]]; then
+  cp "${SCRIPT_DIR}/Resources/AppIcon.icns" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
+fi
+if [[ -f "${SCRIPT_DIR}/Resources/brand-icon.png" ]]; then
+  cp "${SCRIPT_DIR}/Resources/brand-icon.png" "${APP_BUNDLE}/Contents/Resources/brand-icon.png"
+fi
+if [[ -f "${SCRIPT_DIR}/Resources/brand-icon-20.png" ]]; then
+  cp "${SCRIPT_DIR}/Resources/brand-icon-20.png" "${APP_BUNDLE}/Contents/Resources/brand-icon-20.png"
+fi
+
 # Bundle strictly runtime skin assets (exclude raw/, processed/, qc_*, contact sheets, *.petpack)
 if [[ -d "${SKINS_SRC}" ]]; then
   for skin_dir in "${SKINS_SRC}"/*; do

@@ -140,12 +140,14 @@ public final class ActDirector {
 
         if let current = act {
             actMs += i.dtMs
-            let over = current == .pet ? (!resting || (pinnedMs <= 0 && charge <= 0.1)) : actMs >= (durations[current] ?? 0)
+            let over = current == .pet
+                ? (durations[.pet] == nil || !resting || (pinnedMs <= 0 && charge <= 0.1))
+                : actMs >= (durations[current] ?? 0)
             let allowed: Bool
             switch current {
-            case .pounce: allowed = Self.isMoving(i.state)
-            case .startle: allowed = resting || Self.isMoving(i.state)
-            default: allowed = resting
+            case .pounce: allowed = i.companion && Self.isMoving(i.state)
+            case .startle: allowed = i.companion && (resting || Self.isMoving(i.state))
+            default: allowed = i.companion && resting
             }
             if over || !allowed {
                 if current == .pounce { pounceWaitMs = 3500 + random() * 2000 }
@@ -155,7 +157,7 @@ public final class ActDirector {
 
         let wantsPet = canPet && charge >= 0.65
         let canInterrupt = act != .pet && act != .pounce && act != .startle
-        if let asked = pending, let askedMs = durations[asked] {
+        if i.companion, let asked = pending, let askedMs = durations[asked] {
             act = asked
             actMs = 0
             if asked == .pet { pinnedMs = 2 * askedMs }
@@ -178,8 +180,8 @@ public final class ActDirector {
         out.actMs = actMs
         out.started = act != nil && (act != previousAct || actMs == 0)
         out.speed = speed
-        out.hold = (i.companion && durations[.pet] != nil && resting && (act == .pet || reaching)) || act == .startle
-        if act == .pounce { out.leap = leap(i, durationMs: durations[.pounce] ?? 1) }
+        out.hold = i.companion && ((durations[.pet] != nil && resting && (act == .pet || reaching)) || act == .startle)
+        if i.companion, act == .pounce { out.leap = leap(i, durationMs: durations[.pounce] ?? 1) }
         return out
     }
 

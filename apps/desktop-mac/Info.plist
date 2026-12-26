@@ -8,6 +8,8 @@
     <string>MyCursorPet</string>
     <key>CFBundleExecutable</key>
     <string>MyCursorPet</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>dev.mycursorpet.desktop.mac</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -41,6 +43,37 @@
             <string>MyCursorPet Skin Pack</string>
             <key>CFBundleTypeRole</key>
             <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>dev.mycursorpet.petpack</string>
+            </array>
+        </dict>
+    </array>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.zip-archive</string>
+                <string>public.data</string>
+            </array>
+            <key>UTTypeDescription</key>
+            <string>MyCursorPet Skin Pack</string>
+            <key>UTTypeIdentifier</key>
+            <string>dev.mycursorpet.petpack</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>petpack</string>
+                </array>
+                <key>public.mime-type</key>
+                <array>
+                    <string>application/vnd.mycursorpet.petpack+zip</string>
+                </array>
+            </dict>
         </dict>
     </array>
 </dict>

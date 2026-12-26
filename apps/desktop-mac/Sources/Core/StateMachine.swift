@@ -411,6 +411,9 @@ public final class CursorStateMachine {
     private var loadingActive: Bool = false
     private var loadingRemainingMs: Double? = nil
     private var reducedMotion: Bool = false
+    /// When `false`, stillness caps at `lie_down` instead of transitioning into `.sleep`.
+    /// Defaults to `true` to preserve exact `core-spec` Golden Test Vector semantics.
+    public var allowSleep: Bool = true
 
     public init() {
         reset()
@@ -588,10 +591,17 @@ public final class CursorStateMachine {
 
     /// The pointer moved without the pet reacting to it: later motion is measured from here.
     public func syncPointer(x: Double, y: Double) {
+        hasPointer = true
         pointerX = x
         pointerY = y
         anchorX = x
         anchorY = y
+    }
+
+    /// Discards buffered shake motion so synthetic pointer trajectories (such as toy chase)
+    /// or post-pause jumps cannot trigger dizzy `purr_turn` or `spin_fall`.
+    public func forgetShake() {
+        shakeSamples.removeAll(keepingCapacity: true)
     }
 
     @discardableResult
@@ -871,7 +881,10 @@ public final class CursorStateMachine {
                 }
             } else if state.isPassive {
                 stillMs += dtMs
-                if stillMs >= StateMachineConstants.sleepAfterMs && state != .sleep {
+                if !allowSleep && state != .sleep {
+                    stillMs = min(stillMs, StateMachineConstants.lieDownAfterMs)
+                }
+                if allowSleep && stillMs >= StateMachineConstants.sleepAfterMs && state != .sleep {
                     enterState(.sleep, duration: .useDefault, sound: .automatic(emitSound: true))
                 } else if stillMs >= StateMachineConstants.lieDownAfterMs &&
                     stillMs < StateMachineConstants.sleepAfterMs &&

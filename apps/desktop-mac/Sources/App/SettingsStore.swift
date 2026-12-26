@@ -27,30 +27,61 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var fadeWhileTyping: Bool = true
     public var reactToVolume: Bool = true
     public var hideFromCapture: Bool = false
+    public var allowSleep: Bool = true
+    public var reducedMotion: Bool = false
 
     public init() {}
 
-    /// A file written by an older version lacks the newer keys: those keep their defaults.
+    /// Each field decodes independently: missing keys from older versions and single corrupt/unknown
+    /// values fall back to defaults without wiping the rest of `settings.json`.
     public init(from decoder: Decoder) throws {
         self.init()
         let box = try decoder.container(keyedBy: CodingKeys.self)
-        let savedSkin: String = try box.decodeIfPresent(String.self, forKey: .skinId) ?? skinId
-        let savedSize: Int = try box.decodeIfPresent(Int.self, forKey: .displaySizePx) ?? displaySizePx
-        let savedVolume: Double = try box.decodeIfPresent(Double.self, forKey: .volume) ?? volume
-        let savedOpacity: Double = try box.decodeIfPresent(Double.self, forKey: .opacity) ?? opacity
-        skinId = savedSkin.isEmpty ? skinId : savedSkin
-        displaySizePx = max(24, min(256, savedSize))
-        volume = max(0.0, min(1.0, savedVolume))
-        opacity = max(0.3, min(1.0, savedOpacity))
-        mode = try box.decodeIfPresent(CursorMode.self, forKey: .mode) ?? mode
-        soundEnabled = try box.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? soundEnabled
-        language = try box.decodeIfPresent(AppLanguage.self, forKey: .language) ?? language
-        enabled = try box.decodeIfPresent(Bool.self, forKey: .enabled) ?? enabled
-        pointer = try box.decodeIfPresent(PointerToy.self, forKey: .pointer) ?? pointer
-        hideOnFullScreen = try box.decodeIfPresent(Bool.self, forKey: .hideOnFullScreen) ?? hideOnFullScreen
-        fadeWhileTyping = try box.decodeIfPresent(Bool.self, forKey: .fadeWhileTyping) ?? fadeWhileTyping
-        reactToVolume = try box.decodeIfPresent(Bool.self, forKey: .reactToVolume) ?? reactToVolume
-        hideFromCapture = try box.decodeIfPresent(Bool.self, forKey: .hideFromCapture) ?? hideFromCapture
+        if let savedSkin = try? box.decode(String.self, forKey: .skinId), !savedSkin.isEmpty {
+            skinId = savedSkin
+        }
+        if let savedSize = try? box.decode(Int.self, forKey: .displaySizePx) {
+            displaySizePx = max(24, min(256, savedSize))
+        }
+        if let savedVolume = try? box.decode(Double.self, forKey: .volume), savedVolume.isFinite {
+            volume = max(0.0, min(1.0, savedVolume))
+        }
+        if let savedOpacity = try? box.decode(Double.self, forKey: .opacity), savedOpacity.isFinite {
+            opacity = max(0.3, min(1.0, savedOpacity))
+        }
+        if let savedMode = try? box.decode(CursorMode.self, forKey: .mode) {
+            mode = savedMode
+        }
+        if let savedSound = try? box.decode(Bool.self, forKey: .soundEnabled) {
+            soundEnabled = savedSound
+        }
+        if let savedLang = try? box.decode(AppLanguage.self, forKey: .language) {
+            language = savedLang
+        }
+        if let savedEnabled = try? box.decode(Bool.self, forKey: .enabled) {
+            enabled = savedEnabled
+        }
+        if let savedPointer = try? box.decode(PointerToy.self, forKey: .pointer) {
+            pointer = savedPointer
+        }
+        if let savedFullScreen = try? box.decode(Bool.self, forKey: .hideOnFullScreen) {
+            hideOnFullScreen = savedFullScreen
+        }
+        if let savedTyping = try? box.decode(Bool.self, forKey: .fadeWhileTyping) {
+            fadeWhileTyping = savedTyping
+        }
+        if let savedReact = try? box.decode(Bool.self, forKey: .reactToVolume) {
+            reactToVolume = savedReact
+        }
+        if let savedCapture = try? box.decode(Bool.self, forKey: .hideFromCapture) {
+            hideFromCapture = savedCapture
+        }
+        if let savedAllowSleep = try? box.decode(Bool.self, forKey: .allowSleep) {
+            allowSleep = savedAllowSleep
+        }
+        if let savedReducedMotion = try? box.decode(Bool.self, forKey: .reducedMotion) {
+            reducedMotion = savedReducedMotion
+        }
     }
 
     /// Run by `--logictest`: a file from version 1.0.0 keeps every value it has.
@@ -67,6 +98,23 @@ public struct AppSettings: Codable, Equatable, Sendable {
         expected.soundEnabled = false
         expected.volume = 0.5
         let loaded: AppSettings? = try? JSONDecoder().decode(AppSettings.self, from: Data(old.utf8))
+        return loaded == expected
+    }
+
+    /// Run by `--logictest`: one unknown enum or corrupt field falls back to default without wiping valid settings.
+    static func corruptFieldPreservesOtherSettings() -> Bool {
+        let mixed = """
+        {"skinId": "muc", "language": "en", "pointer": "unknown_future_toy", "displaySizePx": "bad", "allowSleep": false, "reducedMotion": true, "volume": 0.4}
+        """
+        var expected = AppSettings()
+        expected.skinId = "muc"
+        expected.language = .en
+        expected.pointer = .arrow
+        expected.displaySizePx = 64
+        expected.allowSleep = false
+        expected.reducedMotion = true
+        expected.volume = 0.4
+        let loaded: AppSettings? = try? JSONDecoder().decode(AppSettings.self, from: Data(mixed.utf8))
         return loaded == expected
     }
 }

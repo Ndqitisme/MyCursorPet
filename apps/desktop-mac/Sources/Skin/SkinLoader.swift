@@ -144,7 +144,13 @@ public struct SkinManifest: Codable, Equatable, Sendable {
     public let acts: ActsSpec?
 
     public var resolvedCompanionOffset: Point2D {
-        companionOffsetPx ?? Point2D(x: 28.0, y: 24.0)
+        companionOffsetPx ?? Point2D(x: 30.0, y: 4.0)
+    }
+
+    /// Fraction of `displaySizePx` between the pet's visual middle and its ground-contact baseline.
+    public var resolvedFeetDipRatio: Double {
+        let anchorY = hotspotAnchor.y.isFinite ? hotspotAnchor.y : 0.875
+        return max(0.15, min(0.45, anchorY - 0.5))
     }
 
     public var resolvedAtlasPath: String {
@@ -223,6 +229,7 @@ public struct ResolvedSpriteFrame {
     public let frameHeight: Int
     public let baselineY: Double
     public let flipX: Bool
+    public let frameCount: Int
 }
 
 public enum SkinSource: String, Sendable {
@@ -285,13 +292,76 @@ public final class LoadedSkin {
         self.actDurations = durations
     }
 
+    /// Deterministic fallback direction order (avoids hash-randomized `Dictionary.values.first`).
+    private static let deterministicDirectionOrder: [String] = ["S", "SW", "W", "NW", "N", "NE", "E", "SE"]
+
+    private static func firstNonEmptySequence(in views: [String: [AtlasFrameRect]]) -> [AtlasFrameRect]? {
+        for key in deterministicDirectionOrder {
+            if let seq = views[key], !seq.isEmpty {
+                return seq
+            }
+        }
+        for key in views.keys.sorted() {
+            if let seq = views[key], !seq.isEmpty {
+                return seq
+            }
+        }
+        return nil
+    }
+
+    private static func resolveSequence(
+        in views: [String: [AtlasFrameRect]],
+        direction: PetDirection,
+        isDirectional: Bool,
+        mirrorMap: [String: String]?
+    ) -> (frames: [AtlasFrameRect], flipX: Bool)? {
+        guard !views.isEmpty else { return nil }
+
+        if !isDirectional {
+            if let front = views["S"], !front.isEmpty {
+                return (front, false)
+            }
+            if let fallback = firstNonEmptySequence(in: views) {
+                return (fallback, false)
+            }
+            return nil
+        }
+
+        // 1. Prefer native exact direction frames first (supports full 8-direction custom packs)
+        if let native = views[direction.rawValue], !native.isEmpty {
+            return (native, false)
+        }
+
+        // 2. Explicit mirrorMap entry (guard identity mapping: only mirror when source != target)
+        if let mapped = mirrorMap?[direction.rawValue],
+           let mirrored = views[mapped], !mirrored.isEmpty {
+            return (mirrored, mapped != direction.rawValue)
+        }
+
+        // 3. Canonical 5-view mapping (SE->SW, E->W, NE->NW with flipX)
+        if let canonical = views[direction.canonicalView.rawValue], !canonical.isEmpty {
+            return (canonical, direction.flipX)
+        }
+
+        // 4. Deterministic fallback within the same view map
+        if let fallback = firstNonEmptySequence(in: views) {
+            return (fallback, direction.flipX)
+        }
+
+        return nil
+    }
+
     public func actFrame(_ act: PetAct, direction: PetDirection, elapsedMs: Double) -> ResolvedSpriteFrame? {
         guard let actsAtlas, let actsImage,
               let clip = manifest.acts?.clips[act.rawValue],
               let views = actsAtlas.frames[act.rawValue],
-              let frames = views[clip.directional ? direction.canonicalView.rawValue : "S"] ?? views["S"],
-              !frames.isEmpty else { return nil }
-        let rect = frames[resolveFrameIndex(frames: frames, elapsedMs: elapsedMs, fps: clip.fps, loop: clip.loop)]
+              let resolved = Self.resolveSequence(
+                  in: views,
+                  direction: direction,
+                  isDirectional: clip.directional,
+                  mirrorMap: nil
+              ) else { return nil }
+        let rect = resolved.frames[resolveFrameIndex(frames: resolved.frames, elapsedMs: elapsedMs, fps: clip.fps, loop: clip.loop)]
         guard let cropped = croppedImage(from: actsImage, rect: rect, sheet: "acts") else { return nil }
         return ResolvedSpriteFrame(
             image: cropped,
@@ -299,48 +369,65 @@ public final class LoadedSkin {
             frameWidth: actsAtlas.frameWidth,
             frameHeight: actsAtlas.frameHeight,
             baselineY: actsAtlas.baselineY,
-            flipX: clip.directional && direction.flipX
+            flipX: resolved.flipX,
+            frameCount: resolved.frames.count
         )
     }
 
     public func frame(
         for state: PetState,
         direction: PetDirection,
-        elapsedMs: Double
+        elapsedMs: Double,
+        rollAngleDeg: Double? = nil
     ) -> ResolvedSpriteFrame? {
         guard let atlas, let atlasImage else { return nil }
 
         let animSpec = manifest.animations[state.rawValue]
         let isDirectional = animSpec?.directional ?? true
-        var lookupDir: String
-        var shouldFlipX: Bool
 
-        if isDirectional {
-            if let mapped = animSpec?.mirrorMap?[direction.rawValue] {
-                lookupDir = mapped
-                shouldFlipX = true
-            } else {
-                lookupDir = direction.canonicalView.rawValue
-                shouldFlipX = direction.flipX
-            }
+        // Deterministic fallback hierarchy: own state views -> idle views -> lexicographically first atlas state
+        let resolved: (frames: [AtlasFrameRect], flipX: Bool)?
+        if let ownViews = atlas.frames[state.rawValue],
+           let own = Self.resolveSequence(
+               in: ownViews,
+               direction: direction,
+               isDirectional: isDirectional,
+               mirrorMap: animSpec?.mirrorMap
+           ) {
+            resolved = own
+        } else if let idleViews = atlas.frames[PetState.idle.rawValue],
+                  let idleResolved = Self.resolveSequence(
+                      in: idleViews,
+                      direction: direction,
+                      isDirectional: manifest.animations[PetState.idle.rawValue]?.directional ?? true,
+                      mirrorMap: manifest.animations[PetState.idle.rawValue]?.mirrorMap
+                  ) {
+            resolved = idleResolved
         } else {
-            lookupDir = "S"
-            shouldFlipX = false
+            var anyFallback: (frames: [AtlasFrameRect], flipX: Bool)? = nil
+            for stateKey in atlas.frames.keys.sorted() {
+                if let views = atlas.frames[stateKey],
+                   let seq = Self.firstNonEmptySequence(in: views) {
+                    anyFallback = (seq, isDirectional && direction.flipX)
+                    break
+                }
+            }
+            resolved = anyFallback
         }
 
-        // Graceful fallback lookup hierarchy
-        let ownViews: [String: [AtlasFrameRect]] = atlas.frames[state.rawValue] ?? [:]
-        let idleViews: [String: [AtlasFrameRect]] = atlas.frames[PetState.idle.rawValue] ?? [:]
-        var sequence: [AtlasFrameRect]? = ownViews[lookupDir] ?? ownViews["S"] ?? ownViews.values.first
-        if sequence == nil {
-            sequence = idleViews[lookupDir] ?? idleViews["S"] ?? atlas.frames.values.first?.values.first
-        }
-
-        guard let frames = sequence, !frames.isEmpty else { return nil }
+        guard let (frames, shouldFlipX) = resolved, !frames.isEmpty else { return nil }
 
         let shouldLoop = animSpec?.loop ?? state.isLooping
         let fps = resolvePlaybackFps(for: state, animSpec: animSpec, frameCount: frames.count, loop: shouldLoop)
-        let frameIndex = resolveFrameIndex(frames: frames, elapsedMs: elapsedMs, fps: fps, loop: shouldLoop)
+        let frameIndex: Int
+        if state == .roll, frames.count >= 12, let angleDeg = rollAngleDeg {
+            // True 3D somersault clips (>= 12 frames): scrub frame directly from scroll angle (1:1 scroll coupling).
+            let wrapped = angleDeg.truncatingRemainder(dividingBy: 360.0)
+            let positive = wrapped < 0 ? wrapped + 360.0 : wrapped
+            frameIndex = Int(floor((positive / 360.0) * Double(frames.count))) % frames.count
+        } else {
+            frameIndex = resolveFrameIndex(frames: frames, elapsedMs: elapsedMs, fps: fps, loop: shouldLoop)
+        }
         let rect = frames[frameIndex]
 
         guard let cropped = croppedImage(from: atlasImage, rect: rect, sheet: "atlas") else {
@@ -353,7 +440,8 @@ public final class LoadedSkin {
             frameWidth: atlas.frameWidth,
             frameHeight: atlas.frameHeight,
             baselineY: atlas.baselineY,
-            flipX: shouldFlipX
+            flipX: shouldFlipX,
+            frameCount: frames.count
         )
     }
 
@@ -474,7 +562,7 @@ public final class LoadedSkin {
             accentColorHex: "#F97316",
             avatar: nil,
             defaultMode: "companion",
-            companionOffsetPx: Point2D(x: 28, y: 24),
+            companionOffsetPx: Point2D(x: 30, y: 4),
             hotspotAnchor: Point2D(x: 0.5, y: 0.88),
             displaySizePx: 64,
             outlineTheme: OutlineTheme(innerHex: "#2A303C", outerHex: "#FFFFFF", shadowRgba: "rgba(15, 23, 42, 0.16)"),

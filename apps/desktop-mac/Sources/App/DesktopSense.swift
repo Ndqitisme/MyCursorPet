@@ -13,13 +13,19 @@ final class DesktopSense {
 
     private var nextScreenCheck: TimeInterval = 0
     private var nextVolumeCheck: TimeInterval = 0
+    private var nextTypingCheck: TimeInterval = 0
+    private var cachedTyping: Bool = false
     private var lastVolume: (device: AudioDeviceID, level: Float32)?
     private var lastKeyAt: TimeInterval?
     private var typedAt: TimeInterval?
 
     /// Two keys close together count as typing, one shortcut does not.
-    func isTyping() -> Bool {
-        let now: TimeInterval = ProcessInfo.processInfo.systemUptime
+    /// Polls `CGEventSource` at most every 50 ms to avoid unnecessary 60 Hz event-source queries.
+    func isTyping(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        if now < nextTypingCheck {
+            return cachedTyping
+        }
+        nextTypingCheck = now + 0.05
         let ago: TimeInterval = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
         let keyAt: TimeInterval = now - ago
         // The two clocks are read a moment apart: a smaller step is the same key.
@@ -31,8 +37,12 @@ final class DesktopSense {
         } else {
             lastKeyAt = keyAt
         }
-        guard let typedAt else { return false }
-        return now - typedAt < 1.5
+        if let typedAt {
+            cachedTyping = (now - typedAt) < 1.5
+        } else {
+            cachedTyping = false
+        }
+        return cachedTyping
     }
 
     func checkFullScreen(now: TimeInterval, pointer: (x: Double, y: Double)) {
