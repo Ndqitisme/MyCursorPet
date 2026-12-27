@@ -111,8 +111,8 @@ internal sealed partial class Cat : IDisposable
                 mHead  = new V(p.head.x * .82, Math.Max(31.2, p.head.y * .84), p.head.z * .10 + 1.2);
                 return;
             case BodyArchetype.Terrier:
-                // Max: TALL, LEAN, LANKY Jack Russell Terrier with noticeably raised slim body on tall skinny legs (1:1 Max.png!)
-                mHips  = new V(p.hips.x, p.hips.y * 1.16, p.hips.z * .82);
+                // Max: TALL, LEAN, LANKY Jack Russell Terrier with proud level topline on tall sleek legs (1:1 Max.png!)
+                mHips  = new V(p.hips.x, p.hips.y * 1.22, p.hips.z * .82);
                 mChest = new V(p.chest.x, p.chest.y * 1.24, p.chest.z * .82);
                 mHead  = new V(p.head.x, p.head.y * 1.20, p.head.z * .78);
                 return;
@@ -459,8 +459,12 @@ internal sealed partial class Cat : IDisposable
         if (isDach && rawP.y < 10)
             // Buddy: super short stubby legs placed cleanly at the VERY front & rear ends of his ultra-long sausage tube!
             rawP = new V(rawP.x * .68, rawP.y * .52, front ? (rawP.z * 1.48 + 3.4) : (rawP.z * 1.54 - 3.6));
-        else if (isTerrier && rawP.y < 10)
-            rawP = new V(rawP.x * .70, rawP.y * .88, front ? (rawP.z * .78 + 1.0) : (rawP.z * .78));
+        else if (isTerrier && rawP.y < 18)
+        {
+            double gMix = Ease.Ramp(rawP.y, 18.0, 10.0);
+            V grounded = new V(rawP.x * .70, rawP.y * .88, front ? (rawP.z * .78 + 0.8) : (rawP.z * .82 - 0.8));
+            rawP = V.Mix(rawP, grounded, gMix);
+        }
         else if (isGiant && rawP.y < 8)
             // Duke: hide standing paws cleanly underneath his floor-length shaggy fur skirt (ZERO sticking-out teddy-bear nubs at 0°!)
             rawP = new V(rawP.x * .74, rawP.y * .40 + 2.2, front ? (rawP.z * .70 + 1.0) : (rawP.z * .70));
@@ -480,7 +484,7 @@ internal sealed partial class Cat : IDisposable
         V ray = tgtP - joint;
         V axis = ray.Unit(V.Y * (-1));
         double reach = ray.Length;
-        double bone = isDach ? 6.2 : isPom ? 11.4 : isPug ? 9.6 : isFat ? 12.2 : isTerrier ? (front ? 15.8 : 16.2) : isGiant ? 9.4 : isCapy ? 8.6 : isRedPanda ? 9.8 : (front ? 10.5 : 11.5);
+        double bone = isDach ? 6.2 : isPom ? 11.4 : isPug ? 9.6 : isFat ? 12.2 : isTerrier ? (front ? 15.4 : 14.3) : isGiant ? 9.4 : isCapy ? 8.6 : isRedPanda ? 9.8 : (front ? 10.5 : 11.5);
         double horizontal = axis.Dot(across);
         V bend = (flat * (front ? -1 : 1) + across * (sign * .29) + V.Y * ((front ? -1 : 1) * .75 * horizontal * horizontal))
             .Reject(axis).Unit(across * sign);
@@ -1085,7 +1089,7 @@ internal sealed partial class Cat : IDisposable
             // Max (1:1 Max.png!): TALL, SKINNY WHITE TERRIER LEGS with neat tiny dog paws (NOT chunky cat stumps!)
             V anchorT = front ? chest : hips;
             V saT = V.Mix(mounts[i], anchorT, .20), sbT = paws[i];
-            V hingeT = V.Mix(saT, sbT, .5) + (knees[i] - V.Mix(saT, sbT, .5)) * 1.45;
+            V hingeT = V.Mix(saT, sbT, .5) + (knees[i] - V.Mix(saT, sbT, .5)) * (front ? 1.12 : 1.06);
             double r0 = front ? 4.2 : 5.4;
             double r1 = front ? 2.9 : 3.2;
             double r2 = 2.4;

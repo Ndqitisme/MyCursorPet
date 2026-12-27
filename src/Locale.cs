@@ -162,13 +162,13 @@ sealed class Locale
             Timeout = "Khởi động quá thời gian",
             RunningNote = "Đang đồng hành 3D · GPU D3D11",
             PausedNote = "Đã tạm dừng",
-            GroupNames = new[] { "Mèo (8)", "Chiikawa (8)", "ĐC Thú Cưng (8)", "Anh hùng (6)", "Hoang dã (6)" },
+            GroupNames = new[] { "Mèo (8)", "Chiikawa (8)", "Đẳng Cấp Thú Cưng (8)", "Anh hùng (6)", "Hoang dã (6)" },
             GroupShortNames = new[] { "Mèo", "Chiikawa", "Thú Cưng", "Anh hùng", "Hoang dã" },
             Coats = new[]
             {
                 "Mèo Đen", "Mèo Cam", "Mèo Trắng · Tim", "Mèo Tam Thể", "Mèo Vằn Bạc", "Mèo Mướp", "Mèo Xiêm", "Mèo Noel",
                 "Chiikawa", "Hachiware", "Usagi", "Momonga", "Rakko", "Kurimanju", "Shisa", "Furuhonya",
-                "Snowball (Thỏ)", "Max (Chó Sục)", "Duke (Chó Xù)", "Gidget (Phốc Sóc)", "Chloe (Mèo Mập)", "Mel (Chó Pug)", "Buddy (Lạp Xưởng)", "Norman (Chuột Lang)",
+                "Snowball", "Max", "Duke", "Gidget", "Chloe", "Mel", "Buddy", "Norman",
                 "Voltpaw (Sét)", "Emberfox (Lửa)", "Frostbun (Băng)", "Bouldor (Địa chấn)", "Duskclaw (Bóng tối)", "Novahound (Tinh tú)",
                 "Cáo Đỏ", "Gấu Trúc Đỏ", "Cua Đỏ", "Chó Golden", "Capybara (Yuzu)", "Chim Cánh Cụt"
             },
@@ -332,8 +332,8 @@ sealed class Locale
             Timeout = "Startup timed out",
             RunningNote = "Live 3D VSync · D3D11 GPU",
             PausedNote = "Paused",
-            GroupNames = new[] { "Cats (8)", "Chiikawa (8)", "SLOP (8)", "Heroes (6)", "Wild (6)" },
-            GroupShortNames = new[] { "Cats", "Chiikawa", "SLOP", "Heroes", "Wild" },
+            GroupNames = new[] { "Cats (8)", "Chiikawa (8)", "Secret Life of Pets (8)", "Heroes (6)", "Wild (6)" },
+            GroupShortNames = new[] { "Cats", "Chiikawa", "Pets", "Heroes", "Wild" },
             Coats = new[]
             {
                 "Black Cat", "Orange Tabby", "White · Heart", "Calico", "Silver Tabby", "Mackerel Tabby", "Siamese", "Santa Paws",

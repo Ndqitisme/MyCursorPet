@@ -1270,22 +1270,33 @@ sealed class StudioWindow : Form
             if (activeTab == 0)
             {
                 // Tab 0 (y = 118..638, bottom margin 18px):
-                // 1. 5-Group filter bar (118..152, h=34)
+                // 1. 5-Group filter bar (118..152, h=34) with dynamic text-measured proportional pill widths
                 var grpBar = new RectangleF(rx, contentY, rw, 34);
                 FillRound(g, grpBar, 11f, stagePane, border, 1f);
-                float[] gWeights = { 0.16f, 0.20f, 0.27f, 0.19f, 0.18f };
-                float gx = grpBar.X + 4;
-                float gAvail = rw - 8;
-                for (int gIdx = 0; gIdx < Characters.GroupTotal; gIdx++)
+                int gTotal = Characters.GroupTotal;
+                float[] gTextW = new float[gTotal];
+                float gSumW = 0f;
+                for (int gIdx = 0; gIdx < gTotal; gIdx++)
                 {
-                    float gw = gAvail * gWeights[gIdx];
+                    gTextW[gIdx] = g.MeasureString(loc.GroupNames[gIdx], chipFont).Width;
+                    gSumW += gTextW[gIdx];
+                }
+                float gx = grpBar.X + 4f;
+                float gAvail = rw - 8f;
+                float gExtra = gAvail - gSumW;
+                for (int gIdx = 0; gIdx < gTotal; gIdx++)
+                {
+                    float gw = gExtra >= 0f
+                        ? (gTextW[gIdx] + gExtra / gTotal)
+                        : (gAvail * (gTextW[gIdx] / Math.Max(1f, gSumW)));
+                    if (gIdx == gTotal - 1) gw = (grpBar.X + 4f + gAvail) - gx;
                     var gr = new RectangleF(gx, grpBar.Y + 4, gw, 26);
                     gx += gw;
                     bool gAct = activeGroup == gIdx, gHov = IsHover("group", gIdx);
                     if (gAct) FillRound(g, gr, 8f, card, accent, 1.3f);
                     else if (gHov) FillRound(g, gr, 8f, cardHover, Color.Transparent, 0);
                     using (var gb = new SolidBrush(gAct ? accentText : gHov ? ink : muted))
-                        g.DrawString(loc.GroupNames[gIdx], tinyFont, gb, gr, fmtC);
+                        g.DrawString(loc.GroupNames[gIdx], chipFont, gb, gr, fmtC);
                     if (recordZones) AddZone(gr, "group", gIdx);
                 }
 
