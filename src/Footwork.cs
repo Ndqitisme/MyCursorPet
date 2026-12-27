@@ -16,6 +16,17 @@ internal sealed class Footwork
 
     public void Reset() { Array.Clear(legs,0,legs.Length); }
 
+    public void Rescale(double factor)
+    {
+        if (factor <= 0 || Math.Abs(factor - 1.0) < 1e-6) return;
+        for (int i = 0; i < legs.Length; i++)
+        {
+            legs[i].home *= factor;
+            legs[i].from *= factor;
+            legs[i].to *= factor;
+        }
+    }
+
     public double AlignStride(bool fast,Posture old)
     {
         double best=double.PositiveInfinity,phase=0;

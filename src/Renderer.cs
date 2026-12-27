@@ -5,13 +5,19 @@ using System.Drawing;
 sealed class PetStageRenderer : IDisposable
 {
     readonly Kitten kitten = new Kitten();
+    readonly DesktopCat.Pose poseBuf = new DesktopCat.Pose();
     Cat model;
     int density;
 
     public double PetScreenX { get; private set; }
     public double PetScreenY { get; private set; }
+    public float PawScreenX { get; private set; }
+    public float PawScreenY { get; private set; }
+    public double PetSpeed { get { return kitten.path.speed; } }
+    public double CalmTime { get { return kitten.CalmTime; } }
+    public double StillTime { get { return kitten.StillTime; } }
 
-    public void RenderFrame(
+    public Rectangle RenderFrame(
         IntPtr dibPixels,
         int side,
         Graphics bmpGraphics,
@@ -23,6 +29,9 @@ sealed class PetStageRenderer : IDisposable
         bool showBones,
         bool allowSleep,
         bool fastRest,
+        int idleToyMode,
+        int langId,
+        int theme,
         DesktopCat.Input input,
         out DesktopCat.Pose pose)
     {
@@ -41,12 +50,14 @@ sealed class PetStageRenderer : IDisposable
             scroll = input.scroll,
             volume = input.volume,
             toy = input.toy,
+            idleToyMode = idleToyMode,
             grab = input.grab,
             busy = input.busy,
             reset = input.reset,
             fastRest = fastRest,
             toyReaction = input.toyReaction,
             allowSleep = allowSleep,
+            typed = input.typed,
             demo = input.demo
         };
 
@@ -63,25 +74,26 @@ sealed class PetStageRenderer : IDisposable
         }
 
         int ox = (int)Math.Round(kitten.x - side * .5);
-        int oy = (int)Math.Round(kitten.y - side * .7);
+        int oy = (int)Math.Round(kitten.y - side * .725);
         float drawX = (float)(kitten.x - ox);
         float drawY = (float)(kitten.y - oy);
 
-        model.DrawDirect(dibPixels, side, bmpGraphics, drawX, drawY, unit, coat, kitten.pose, input.time, showBones);
+        Rectangle dirty = model.DrawDirect(dibPixels, side, side, bmpGraphics, drawX, drawY, unit, coat, kitten.pose, input.time, showBones, langId, theme);
 
-        pose = new DesktopCat.Pose
-        {
-            origin = new Point(area.X + ox, area.Y + oy),
-            state = kitten.state,
-            hit = kitten.hit,
-            voice = kitten.voice
-        };
+        V grip = model.Grip;
+        PawScreenX = (float)(area.X + ox + drawX + grip.x * unit);
+        PawScreenY = (float)(area.Y + oy + drawY + grip.y * unit);
 
-        if (kitten.ball)
-        {
-            V grip = model.Grip;
-            pose.ball = new PointF(drawX + (float)(grip.x * unit), drawY + (float)((grip.y + 6) * unit));
-        }
+        poseBuf.origin = new Point(area.X + ox, area.Y + oy);
+        poseBuf.state = kitten.state;
+        poseBuf.hit = kitten.hit;
+        poseBuf.voice = kitten.voice;
+        poseBuf.ball = kitten.ball
+            ? (PointF?)new PointF(drawX + (float)(grip.x * unit), drawY + (float)((grip.y + 6) * unit))
+            : null;
+        pose = poseBuf;
+
+        return dirty;
     }
 
     public void Dispose()

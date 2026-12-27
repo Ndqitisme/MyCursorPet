@@ -5,8 +5,8 @@ using System;
 internal struct FrameInput
 {
     public double time,dt,x,y,width,height,unit,dpi;
-    public int press,scroll,volume,toy;
-    public bool grab,busy,reset,fastRest,toyReaction,allowSleep;
+    public int press,scroll,volume,toy,idleToyMode;
+    public bool grab,busy,reset,fastRest,toyReaction,allowSleep,typed;
     public string demo;
 }
 
@@ -32,12 +32,15 @@ internal sealed partial class Kitten
     double jumpDuration,jumpHeight,jumpYaw,pounceCooldown;
     double runApproachTime,idleQuirkCooldown,idleQuirkAt;
     double petCharge,petPhase,petLean,startleCooldown,sleepPeek,energy,pupilSmooth;
-    double blinkTimer,nextBlink,blinkDur,earTwitchTimer,earTwitchNext,demoLock;
-    int paw,pending,wheelSign,blinkKind,earTwitchSide,activeToy;
+    double blinkTimer,nextBlink,blinkDur,earTwitchTimer,earTwitchNext,demoLock,sleepAtCur=12.5;
+    double prevUnit,windSmooth,calmTime,playFrom,playFor,idleToyClock,idleToyFade;
+    int paw,pending,wheelSign,blinkKind,earTwitchSide,activeToy,activeIdleToy;
     string action,manual;
     double duration;
     bool initialized,standing,fastWake,pouncePreview,jumpLaunched,quickRest,petWasSitting;
     bool approachActive,approachWillPounce,idleQuirkTried,idleQuirkPlaying;
+    public double CalmTime { get { return calmTime; } }
+    public double StillTime { get { return stillTime; } }
 
     public void Reset(V point,V pixels,double time)
     {
@@ -56,6 +59,7 @@ internal sealed partial class Kitten
         petCharge=petPhase=petLean=startleCooldown=sleepPeek=pupilSmooth=0;energy=.85;
         blinkTimer=0;nextBlink=2.6;blinkDur=.18;blinkKind=0;
         earTwitchTimer=0;earTwitchNext=3.8;earTwitchSide=1;demoLock=0;
+        windSmooth=0;calmTime=0;playFrom=11.5;playFor=16.0;idleToyClock=0;idleToyFade=0;activeIdleToy=IdleToys.Yarn;
         paw=pending=0;
         blend=1;
         standing=fastWake=pouncePreview=jumpLaunched=petWasSitting=approachActive=approachWillPounce=idleQuirkTried=idleQuirkPlaying=ball=voice=false;
@@ -162,6 +166,17 @@ internal sealed partial class Kitten
             Change(name,.12);
             age=0;
             path.pivoting=false;
+            return;
+        }
+        if(name=="playToy")
+        {
+            manual="playToy";
+            duration=8.0;
+            demoLock=2.4;
+            activeIdleToy=IdleToys.PickReal(f.idleToyMode==IdleToys.None?IdleToys.Yarn:f.idleToyMode,rng);
+            idleToyClock=0;
+            Change("playToy",.20);
+            age=0;
             return;
         }
         manual=name;
@@ -398,7 +413,7 @@ internal sealed partial class Kitten
         {
             petCharge=0;
             Change(shake==2?"spinFall":"purr360",.14);
-            centerOfPlay=Plane(shakes.Middle,f.unit);
+            centerOfPlay=Plane(shakes.Middle,unit);
             path.pivoting=false;
             playing=true;
             petting=false;
@@ -559,7 +574,7 @@ internal sealed partial class Kitten
         if(rest>.5&&!standing && !path.pivoting)
         {
             standing=true;
-            double goal=path.RestDirection(0,f.width/f.unit,0,f.height/f.unit/Axes.Below);
+            double goal=path.RestDirection(0,f.width/unit,0,f.height/unit/Axes.Below);
             if(Math.Abs(Ease.Delta(path.yaw-goal))>.04)path.Pivot(goal,95/Pursuit.Radius);
         }
         if(action=="spinFall")
@@ -619,17 +634,48 @@ internal sealed partial class Kitten
         if(willHold)pursuer+=new V(0,0,7.5/Axes.Below);
         bool brake=shakes.Count>=2||action=="purr360";
         if(action=="purr360")pursuer=centerOfPlay;
-        else if(brake)pursuer=Plane(shakes.Middle,f.unit);
+        else if(brake)pursuer=Plane(shakes.Middle,unit);
         releaseTime=Math.Max(0,releaseTime-dt);
-        bool holdStill=action=="spinFall"||pouncing||petting||startling||sitWatch||inDeadzone||demoLock>0||(!f.fastRest&&petCharge>.08);
+        bool holdStill=action=="spinFall"||pouncing||petting||startling||sitWatch||inDeadzone||demoLock>0||(!f.fastRest&&petCharge>.08)||action=="playToy";
+        if((action=="spinFall"||action=="purr360")&&visibleGap>95&&!f.fastRest)
+        {
+            double pull=Ease.Limit(1.0-95.0/Math.Max(1.0,visibleGap));
+            V delta=(point-Pursuit.Forward(path.yaw)*Pursuit.Radius)-path.center;
+            path.center+=delta*(Ease.Follow(8.5,dt)*pull);
+        }
         path.Follow(pursuer,brake?new V():path.velocity,dt,holdStill,brake,releaseTime>0);
         if(playing||pouncing||petting||startling||action=="roll"||manual!=""&&manual!="stretch")return;
         if(action=="wake"&&age<(fastWake?.29:2.8)&&manual==""&&!eventNow)return;
         quickRest=f.fastRest;
         bool canSleep=quickRest||f.allowSleep;
+        bool hasIdleToy=!quickRest&&f.idleToyMode!=IdleToys.None;
         double sitAt=quickRest?1.0:2.5;
-        double lieAt=quickRest?2.2:9.0;
-        double sleepAt=quickRest?3.71:12.5;
+        double lieAt=quickRest?2.2:(hasIdleToy?38.0:9.0);
+        double sleepAt=quickRest?3.71:(hasIdleToy?44.0:12.5);
+        sleepAtCur=sleepAt;
+        if(hasIdleToy&&calmTime>=playFrom&&action!="sleep"&&action!="lieDown"&&paw==0&&calling<0&&busyAge<=0&&!willHold)
+        {
+            if(calmTime<playFrom+playFor)
+            {
+                if(action!="playToy")
+                {
+                    activeIdleToy=IdleToys.PickReal(f.idleToyMode,rng);
+                    idleToyClock=0;
+                    Change("playToy",.22);
+                }
+                return;
+            }
+            else
+            {
+                playFrom=calmTime+8.0+rng.NextDouble()*6.0;
+                playFor=14.0+rng.NextDouble()*6.0;
+                if(action=="playToy") Change("sit",.25);
+            }
+        }
+        else if(action=="playToy"&&manual=="")
+        {
+            Change("sit",.22);
+        }
         // Spontaneous pre-sleep feline quirks (wash, knead, gentle curiosity tap, or rare easter eggs)
         // Only occasionally (global 20-30s cooldown, at most once per rest), keeping desktop life fresh!
         if(!quickRest&&action=="sit"&&!idleQuirkTried&&!path.pivoting&&idleQuirkCooldown<=0&&
@@ -714,7 +760,7 @@ internal sealed partial class Kitten
                 }
                 if(manual!="lieDown")
                 {
-                    double sleepAt=quickRest?3.71:12.5;
+                    double sleepAt=quickRest?3.71:sleepAtCur;
                     p.snooze=quickRest?Ease.Ramp(u,.91,.99):Ease.Ramp(rest,sleepAt-1.0,sleepAt-.1);
                 }
                 return p;
@@ -732,6 +778,7 @@ internal sealed partial class Kitten
             case "peekBug": return Moves.PeekBug(Ease.Limit(age/2.75));
             case "pet": return Moves.Pet(petPhase,petLean,petWasSitting);
             case "startle": return Moves.Startle(Ease.Limit(age/.58));
+            case "playToy": return IdleToys.BuildPose(activeIdleToy,idleToyClock);
             default: return Moves.Idle(age);
         }
     }
@@ -873,14 +920,39 @@ internal sealed partial class Kitten
         if(!initialized||f.reset)
         {
             Reset(point,pixels,f.time);
+            prevUnit=unit;
             dt=.016;
+        }
+        else if(prevUnit>0 && Math.Abs(unit-prevUnit)>1e-6)
+        {
+            double kScale=prevUnit/unit;
+            path.Rescale(kScale);
+            feet.Rescale(kScale);
+            restAnchor*=kScale;
+            centerOfPlay*=kScale;
+            jumpFrom*=kScale;
+            jumpTo*=kScale;
+            jumpSlideVel*=kScale;
+            prevUnit=unit;
         }
         step+=dt;
         activeToy=(!f.fastRest&&f.toyReaction)?f.toy:CursorToys.Default;
         path.Observe(point,f.time);
+        bool anyActivity=f.press!=0||f.scroll!=0||f.grab||f.volume!=0||f.typed||path.screenSpeed>6.0;
+        if(anyActivity)
+        {
+            if(calmTime>0){playFrom=11.0+rng.NextDouble()*3.0;playFor=14.0+rng.NextDouble()*6.0;}
+            calmTime=0;
+        }
+        else calmTime+=dt;
         Direct(ref f,pixels,point,dt);
         age+=dt;
+        if(action=="playToy") idleToyClock+=dt;
+        idleToyFade+=((action=="playToy"?1.0:0.0)-idleToyFade)*Ease.Follow(8.5,dt);
+        if(idleToyFade<0.01) idleToyFade=0;
         if(path.screenSpeed<12)stillTime+=dt; else stillTime=0;
+        double wantWind=(action=="run"||action=="pounce")?1.0:(action=="walk"||ball)?0.45:(action=="spinFall")?0.72:0.0;
+        windSmooth+=((wantWind)-windSmooth)*Ease.Follow(7.0,dt);
 
         Posture target=BasePose(dt);
         double t=blend>0?Ease.Smooth(age/blend):1;
@@ -890,7 +962,7 @@ internal sealed partial class Kitten
         if(action=="wake")p.snooze*=Ease.Ramp(age,.10,0);
         bool clipped=action=="roll"||action=="purr360"||action=="spinFall"||action=="pounce"||
             action=="sleep"||action=="lieDown"||action=="wake"||action=="wash"||action=="knead"||
-            action=="earScratch"||action=="peekBug"||action=="pet"||action=="startle";
+            action=="earScratch"||action=="peekBug"||action=="pet"||action=="startle"||action=="playToy";
         double swayWeight=clipped?0:(action=="sit"||action=="loading")?.18:1;
         path.Sway(ref p,dt,swayWeight);
 
@@ -910,10 +982,14 @@ internal sealed partial class Kitten
         bool stationary=action=="idle"||action=="sit"||action=="loading"||action=="pet";
         bool lifted=action=="roll"||action=="purr360"||action=="spinFall"||action=="pounce"||
             action=="sleep"||action=="lieDown"||action=="wake"||action=="wash"||
-            action=="earScratch"||action=="peekBug"||action=="startle";
+            action=="earScratch"||action=="peekBug"||action=="startle"||action=="playToy";
         feet.Plant(ref p,path,dt,paw,stationary,lifted,hold);
 
         p.yaw+=path.yaw;
+        p.wind=windSmooth;
+        p.idleToyKind=activeIdleToy;
+        p.idleToyTime=idleToyClock;
+        p.idleToyShow=idleToyFade;
         pose=p;
 
         if(action=="spinFall"||action=="purr360"||action=="roll"||action=="pounce"||action=="pet"||action=="startle")state=action;

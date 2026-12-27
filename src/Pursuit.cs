@@ -32,6 +32,21 @@ internal sealed class Pursuit
         turnRate=speed=screenSpeed=curb=reverse=swerve=spinSign=spring=torque=brakeDip=prevTravelSpeed=0;
         velocity=travel=lag=drag=inertia=chaseVel=new V();pivoting=backing=false;
     }
+    // Keeps exact desktop screen position invariant when unit scale changes (menuShrink, size, DPI)!
+    public void Rescale(double factor)
+    {
+        if (factor <= 0.01 || Math.Abs(factor - 1.0) < 1e-6) return;
+        center *= factor;
+        cursor *= factor;
+        previous *= factor;
+        velocity *= factor;
+        travel *= factor;
+        chaseVel *= factor;
+        lag *= factor;
+        drag *= factor;
+        inertia *= factor;
+        for (int i = 0; i < recent.Length; i++) recent[i] *= factor;
+    }
     public void Pivot(double to,double rate)
     {
         pivoting=true;rotationGoal=to;turnSpeed=rate;

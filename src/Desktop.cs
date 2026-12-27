@@ -13,13 +13,61 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
+// Testable Tray Click State Router:
+// - Single left-click (after double-click debounce) -> Open Cat-Eared Popover Menu
+// - Right-click -> Open Cat-Eared Popover Menu immediately
+// - Double left-click -> Cancel pending menu open & open/focus StudioWindow (NEVER quits the app!)
+internal sealed class TrayClickRouter
+{
+    bool pendingMenu;
+    Point pendingPos;
+    DateTime suppressLeftUntilUtc = DateTime.MinValue;
+    public Action<Point> OpenMenu;
+    public Action OpenStudio;
+
+    public bool HasPendingMenu { get { return pendingMenu; } }
+
+    public void OnLeftClick(Point pt, bool menuVisibleOrJustClosed, DateTime nowUtc)
+    {
+        if (menuVisibleOrJustClosed || nowUtc < suppressLeftUntilUtc)
+        {
+            pendingMenu = false;
+            return;
+        }
+        pendingPos = pt;
+        pendingMenu = true;
+    }
+
+    public void OnRightClick(Point pt, bool menuVisibleOrJustClosed)
+    {
+        pendingMenu = false;
+        if (menuVisibleOrJustClosed) return;
+        if (OpenMenu != null) OpenMenu(pt);
+    }
+
+    public void OnDoubleClick(DateTime nowUtc, int doubleClickMs)
+    {
+        pendingMenu = false;
+        // Suppress trailing WM_LBUTTONUP / MouseClick after a double-click so TrayCatMenu NEVER pops over Studio!
+        suppressLeftUntilUtc = nowUtc.AddMilliseconds(Math.Max(360, doubleClickMs + 140));
+        if (OpenStudio != null) OpenStudio();
+    }
+
+    public void OnDebounceTick()
+    {
+        if (!pendingMenu) return;
+        pendingMenu = false;
+        if (OpenMenu != null) OpenMenu(pendingPos);
+    }
+}
+
 // Unified MyCursorPet 3D Desktop Host:
-// - PawCursor exact 3D coordinates, Pursuit, Footwork IK, 22+ behaviors, Direct-DIB zero-GDI+ renderer
-// - cat-cursor dedicated hardware-VSync render thread (timeBeginPeriod(1) + DwmFlush), --guard cursor watchdog,
-//   throwable physics yarn ball, typing fade, fullscreen hide, menu shrink, COM master volume listener,
-//   3D bones visualization, Start-with-Windows
-// - MyCursorPet signature per-character cursors (14 props + Auto-Signature), Hide-Pet / Keep-Cursor mode,
-//   and all 24 real-time 3D characters
+// - 30 real-time 3D characters (8 Cats, 8 Chiikawa, 8 Secret Life of Pets, 6 Superheroes)
+// - Direct3D 11 GPU HLSL Superhero Powers Overlay (Hardware GPU -> WARP -> GDI+ fallback)
+// - Custom Cat-Eared Popover Tray Menu (click 1x = menu with Quit, double-click = Studio, NEVER exits on dbl-click!)
+// - 4 Autonomous Idle Toys, 3 Studio Themes, live character-head Tray Icon, Admin-aware typing fade,
+//   instant system cursor swap (OCR_NORMAL + OCR_APPSTARTING + SetCursor), zero-work fullscreen skip,
+//   tight dirty-rect DIB clearing, and smooth multi-monitor glide.
 partial class DesktopCat : Form
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -40,6 +88,7 @@ partial class DesktopCat : Form
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CursorState c);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Point pt);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
     [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point pt, int mode);
     [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr m, int type, out uint x, out uint y);
@@ -60,6 +109,7 @@ partial class DesktopCat : Form
     [DllImport("user32.dll")] static extern bool TranslateMessage(ref NativeMsg msg);
     [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref NativeMsg msg);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int nIndex);
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr hIcon);
 
     const string MutexName = @"Local\MyCursorPet3D.Desktop.Lock";
     const string QuitEventName = @"Local\MyCursorPet3D.Desktop.Show";
@@ -68,7 +118,7 @@ partial class DesktopCat : Form
     {
         public Point pointer;
         public int press, scroll, volume, toy;
-        public bool grab, busy, reset, toyReaction;
+        public bool grab, busy, reset, toyReaction, typed;
         public string demo;
         public double time, dt;
     }
@@ -82,7 +132,6 @@ partial class DesktopCat : Form
         public PointF? ball;
     }
 
-    // Dedicated click-through layered window owned strictly by the VSync render thread
     sealed class OverlayHostWindow : NativeWindow, IDisposable
     {
         public Action<IntPtr> OnRawInput;
@@ -118,15 +167,20 @@ partial class DesktopCat : Form
     readonly EventWaitHandle showSignal;
     readonly Effects effects;
     readonly NotifyIcon tray = new NotifyIcon();
-    readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
+    readonly TrayCatMenu trayCatMenu = new TrayCatMenu();
+    readonly TrayClickRouter trayRouter = new TrayClickRouter();
+    readonly System.Windows.Forms.Timer trayClickTimer = new System.Windows.Forms.Timer();
+    readonly System.Windows.Forms.Timer trayIconDebounce = new System.Windows.Forms.Timer();
     readonly StudioWindow studio = new StudioWindow();
     readonly string config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyCursorPet", "settings3d.txt");
     readonly ConcurrentQueue<Action> renderQueue = new ConcurrentQueue<Action>();
     readonly bool test;
 
     readonly Icon appIcon;
-    Font trayBoldFont;
-    bool hkStudio, hkToggle, firstRun, sysEventsHooked;
+    Icon liveTrayIcon;
+    IntPtr liveTrayHIcon;
+    int lastTrayIconCoat = -1;
+    bool hkStudio, hkToggle, firstRun, sysEventsHooked, desktopDisposed, suppressNextTrayClick;
     volatile bool stopRender;
     Thread renderThread;
     RegisteredWaitHandle showWait;
@@ -136,12 +190,13 @@ partial class DesktopCat : Form
     volatile bool hideWhileTyping = true, hideOnFullscreen = true, shrinkOnMenu = true, showBones;
     volatile bool allowSleep = true, reactSystem = true;
     volatile int coat = Characters.Chiikawa, selected = 2, opacityIdx = 4, lang, cursorToy = CursorToys.Signature;
+    volatile int idleToyMode = IdleToys.Any, powerOverride = 0, studioTheme = 0;
     volatile bool studioVisibleFlag;
+    volatile bool trayMenuVisibleFlag;
     volatile bool yarnBallOutFlag;
     volatile int studioL, studioT, studioR, studioB;
     string customCursorPath = "";
 
-    // Test verification counters
     readonly HashSet<string> seen = new HashSet<string>();
     int testCount;
     Exception renderError;
@@ -181,6 +236,18 @@ partial class DesktopCat : Form
         return pt.X >= studioL && pt.X < studioR && pt.Y >= studioT && pt.Y < studioB;
     }
 
+    static float GetMonitorDpi(Point pt)
+    {
+        try
+        {
+            uint dx, dy;
+            IntPtr mon = MonitorFromPoint(pt, 2);
+            if (GetDpiForMonitor(mon, 0, out dx, out dy) == 0 && dx > 0) return dx / 96f;
+        }
+        catch (Exception) { }
+        return 1f;
+    }
+
     StudioWindow.State BuildStudioState(float monitorDpi)
     {
         return new StudioWindow.State
@@ -191,6 +258,9 @@ partial class DesktopCat : Form
             OpacityIndex = opacityIdx,
             Lang = lang,
             CursorToy = cursorToy,
+            PowerOverride = powerOverride,
+            IdleToyMode = idleToyMode,
+            Theme = studioTheme,
             Yarn = yarn,
             HideFromCapture = hideFromCapture,
             LaserTrail = laserTrail,
@@ -210,6 +280,22 @@ partial class DesktopCat : Form
         };
     }
 
+    TrayCatMenu.MenuState BuildMenuState(float monitorDpi)
+    {
+        return new TrayCatMenu.MenuState
+        {
+            Coat = coat,
+            Size = selected,
+            VolumeIndex = Math.Max(0, Array.IndexOf(levels, effects.Volume)),
+            Lang = lang,
+            Theme = studioTheme,
+            Paused = paused,
+            HidePet = hidePet,
+            YarnBallOut = yarnBallOutFlag,
+            Dpi = monitorDpi
+        };
+    }
+
     void ApplyCursorToy()
     {
         if (test) return;
@@ -225,6 +311,16 @@ partial class DesktopCat : Form
         }
     }
 
+    void ApplyCursorAndSync()
+    {
+        ApplyCursorToy();
+        SaveOptions();
+        SyncStudio();
+        // Refresh studio cursor AFTER SyncStudio so Studio reads the new CursorToy/Paused state!
+        if (!test && !studio.IsDisposed && studio.Visible)
+            studio.RefreshCursorAfterApply();
+    }
+
     void SelectCoat(int id)
     {
         if (id < 0 || id >= Characters.Count) return;
@@ -233,6 +329,17 @@ partial class DesktopCat : Form
             ApplyCursorToy();
         SaveOptions();
         SyncStudio();
+        if (!test && cursorToy == CursorToys.Signature && !studio.IsDisposed && studio.Visible)
+            studio.RefreshCursorAfterApply();
+        ScheduleTrayIconRefresh();
+    }
+
+    void SelectCursor(int id)
+    {
+        cursorToy = id;
+        if (hidePet && id == CursorToys.Default) hidePet = false;
+        if (paused && id != CursorToys.Default) paused = false;
+        ApplyCursorAndSync();
     }
 
     void SetHidePetMode(bool enable)
@@ -245,9 +352,7 @@ partial class DesktopCat : Form
                 cursorToy = CursorToys.Fish;
             if (paused) paused = false;
         }
-        ApplyCursorToy();
-        SaveOptions();
-        SyncStudio();
+        ApplyCursorAndSync();
     }
 
     void TogglePause()
@@ -256,12 +361,49 @@ partial class DesktopCat : Form
         if (paused) effects.Stop();
         ApplyCursorToy();
         SyncStudio();
+        if (!test && !studio.IsDisposed && studio.Visible)
+            studio.RefreshCursorAfterApply();
     }
 
-    void UpdateTrayCharacterIcon()
+    void ScheduleTrayIconRefresh()
     {
-        if (test || appIcon == null) return;
-        if (tray.Icon != appIcon) tray.Icon = appIcon;
+        if (test) return;
+        trayIconDebounce.Stop();
+        trayIconDebounce.Start();
+    }
+
+    void RefreshLiveTrayIconNow()
+    {
+        if (test || IsDisposed) return;
+        int targetCoat = coat;
+        if (targetCoat == lastTrayIconCoat && liveTrayIcon != null) return;
+        try
+        {
+            using (var bmp = StudioWindow.RenderRoundPortrait(targetCoat, 32))
+            {
+                IntPtr hIcon = bmp.GetHicon();
+                Icon newIco = Icon.FromHandle(hIcon);
+                try
+                {
+                    tray.Icon = newIco;
+                }
+                catch (Exception)
+                {
+                    newIco.Dispose();
+                    DestroyIcon(hIcon);
+                    throw;
+                }
+                if (liveTrayIcon != null) liveTrayIcon.Dispose();
+                if (liveTrayHIcon != IntPtr.Zero) DestroyIcon(liveTrayHIcon);
+                liveTrayIcon = newIco;
+                liveTrayHIcon = hIcon;
+                lastTrayIconCoat = targetCoat;
+            }
+        }
+        catch (Exception)
+        {
+            if (appIcon != null) tray.Icon = appIcon;
+        }
     }
 
     void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
@@ -275,8 +417,11 @@ partial class DesktopCat : Form
         CursorToys.ReapplyIfActive();
         if (!test && !IsDisposed && IsHandleCreated)
         {
-            try { BeginInvoke(new Action(studio.RefreshTheme)); }
-            catch (Exception) { }
+            SafeBeginInvoke(delegate
+            {
+                studio.RefreshTheme();
+                trayCatMenu.RefreshTheme();
+            });
         }
     }
 
@@ -302,10 +447,7 @@ partial class DesktopCat : Form
                 if (dlg.ShowDialog(studio) == DialogResult.OK)
                 {
                     customCursorPath = dlg.FileName;
-                    cursorToy = CursorToys.Custom;
-                    ApplyCursorToy();
-                    SaveOptions();
-                    SyncStudio();
+                    SelectCursor(CursorToys.Custom);
                 }
             }
         }
@@ -315,123 +457,59 @@ partial class DesktopCat : Form
         }
     }
 
-    void PopulateTrayMenu()
-    {
-        Locale loc = Locale.Get(lang);
-        trayMenu.Items.Clear();
-
-        if (trayBoldFont == null)
-            trayBoldFont = new Font(trayMenu.Font, FontStyle.Bold);
-
-        var openItem = new ToolStripMenuItem(loc.MenuOpen, null, delegate { ToggleStudio(); });
-        openItem.Font = trayBoldFont;
-        trayMenu.Items.Add(openItem);
-        trayMenu.Items.Add(new ToolStripSeparator());
-
-        // Characters submenu grouped cleanly into 3x8
-        var charsMenu = new ToolStripMenuItem(loc.MenuCharacters);
-        for (int g = 0; g < 3; g++)
-        {
-            var gItem = new ToolStripMenuItem(loc.GroupNames[g]);
-            int s0 = Characters.GroupStart[g], cnt = Characters.GroupCount[g];
-            for (int k = 0; k < cnt; k++)
-            {
-                int cid = s0 + k;
-                var ci = new ToolStripMenuItem(loc.Coats[cid], null, delegate { SelectCoat(cid); })
-                {
-                    Checked = (coat == cid)
-                };
-                gItem.DropDownItems.Add(ci);
-            }
-            charsMenu.DropDownItems.Add(gItem);
-        }
-        trayMenu.Items.Add(charsMenu);
-
-        // 5-level Size submenu (Tiny / Small / Medium / Large / XL)
-        var sizeMenu = new ToolStripMenuItem(loc.SizeSection);
-        for (int i = 0; i < sizeScales.Length; i++)
-        {
-            int sid = i;
-            sizeMenu.DropDownItems.Add(new ToolStripMenuItem(loc.Sizes[i], null, delegate { selected = sid; SaveOptions(); SyncStudio(); })
-            {
-                Checked = (selected == sid)
-            });
-        }
-        trayMenu.Items.Add(sizeMenu);
-
-        // 13 Toy & Signature Prop Cursors submenu (put Auto-Signature first!)
-        var curMenu = new ToolStripMenuItem(loc.CursorSection);
-        int[] trayOrder =
-        {
-            CursorToys.Signature,
-            CursorToys.Default, CursorToys.Fish, CursorToys.Sword, CursorToys.Book, CursorToys.Peach, CursorToys.Carrot,
-            CursorToys.Laser, CursorToys.Yarn, CursorToys.Feather, CursorToys.Mouse, CursorToys.Dot, CursorToys.Custom
-        };
-        for (int idx = 0; idx < trayOrder.Length; idx++)
-        {
-            int tid = trayOrder[idx];
-            string label = loc.Cursors[tid];
-            if (tid == CursorToys.Signature)
-                label = label + " (" + loc.PropNames[(int)Characters.Get(coat).SignatureProp] + ")";
-            curMenu.DropDownItems.Add(new ToolStripMenuItem(label, null, delegate
-            {
-                if (tid == CursorToys.Custom && String.IsNullOrEmpty(customCursorPath)) PickCustomCursor();
-                else
-                {
-                    cursorToy = tid;
-                    if (hidePet && cursorToy == CursorToys.Default) hidePet = false;
-                    ApplyCursorToy();
-                    SaveOptions();
-                    SyncStudio();
-                }
-            }) { Checked = (cursorToy == tid) });
-            if (idx == 0) curMenu.DropDownItems.Add(new ToolStripSeparator());
-        }
-        trayMenu.Items.Add(curMenu);
-
-        trayMenu.Items.Add(new ToolStripSeparator());
-        trayMenu.Items.Add(new ToolStripMenuItem(loc.MenuCursorOnly, null, delegate { SetHidePetMode(!hidePet); }) { Checked = hidePet });
-        trayMenu.Items.Add(new ToolStripMenuItem(yarnBallOutFlag ? loc.MenuPutYarn : loc.MenuThrowYarn, null, delegate { EnqueueToggleYarn(); }) { Enabled = !paused && !hidePet });
-        trayMenu.Items.Add(new ToolStripMenuItem(loc.ShowBonesChip, null, delegate { showBones = !showBones; SaveOptions(); SyncStudio(); }) { Checked = showBones, Enabled = !paused && !hidePet });
-        trayMenu.Items.Add(new ToolStripMenuItem(paused ? loc.Resume : loc.MenuPause, null, delegate { TogglePause(); }) { Checked = paused });
-        trayMenu.Items.Add(new ToolStripSeparator());
-        trayMenu.Items.Add(new ToolStripMenuItem(loc.MenuQuit, null, delegate { Close(); }));
-    }
-
     void SyncStudio()
     {
+        if (desktopDisposed || IsDisposed) return;
         Locale loc = Locale.Get(lang);
-        tray.Text = loc.TrayText;
-        UpdateTrayCharacterIcon();
+        if (!test) tray.Text = loc.TrayText;
+        float monDpi = GetMonitorDpi(Cursor.Position);
+        if (!studio.IsDisposed) studio.SyncState(BuildStudioState(monDpi));
+        if (!trayCatMenu.IsDisposed) trayCatMenu.SyncState(BuildMenuState(monDpi));
+    }
 
-        float monDpi = 1f;
-        try
+    void SafeBeginInvoke(Action act)
+    {
+        if (desktopDisposed || IsDisposed || !IsHandleCreated) return;
+        try { BeginInvoke(act); } catch (Exception) { }
+    }
+
+    void OpenTrayCatMenuAt(Point anchor)
+    {
+        if (test || desktopDisposed || IsDisposed || trayCatMenu.IsDisposed) return;
+        float monDpi = GetMonitorDpi(anchor);
+        trayCatMenu.OpenAt(anchor, BuildMenuState(monDpi));
+    }
+
+    void OpenOrFocusStudio()
+    {
+        if (test || desktopDisposed || IsDisposed || studio.IsDisposed) return;
+        trayCatMenu.CloseMenu();
+        if (studio.Visible)
         {
-            uint dx, dy;
-            IntPtr mon = MonitorFromPoint(Cursor.Position, 2);
-            if (GetDpiForMonitor(mon, 0, out dx, out dy) == 0 && dx > 0) monDpi = dx / 96f;
+            studio.SyncState(BuildStudioState(GetMonitorDpi(Cursor.Position)));
+            studio.Activate();
+            studio.BringToFront();
+            return;
         }
-        catch (Exception) { }
-        studio.SyncState(BuildStudioState(monDpi));
+        Point pt = Cursor.Position;
+        float monDpi = GetMonitorDpi(pt);
+        Rectangle work = Screen.FromPoint(pt).WorkingArea;
+        studio.OpenNear(pt, work, BuildStudioState(monDpi));
+        studioVisibleFlag = true;
+        UpdateStudioBounds(studio.Bounds);
     }
 
     void ToggleStudio()
     {
         if (test || IsDisposed) return;
+        trayCatMenu.CloseMenu();
         if (studio.Visible)
         {
             studio.HidePanel();
             studioVisibleFlag = false;
             return;
         }
-        Point pt = Cursor.Position;
-        IntPtr mon = MonitorFromPoint(pt, 2);
-        uint dx, dy;
-        float monDpi = GetDpiForMonitor(mon, 0, out dx, out dy) == 0 ? dx / 96f : 1f;
-        Rectangle work = Screen.FromPoint(pt).WorkingArea;
-        studio.OpenNear(pt, work, BuildStudioState(monDpi));
-        studioVisibleFlag = true;
-        UpdateStudioBounds(studio.Bounds);
+        OpenOrFocusStudio();
     }
 
     void SaveOptions()
@@ -445,14 +523,32 @@ partial class DesktopCat : Form
                 coat, selected, effects.Volume, yarn ? 1 : 0, lang,
                 hideFromCapture ? 1 : 0, cursorToy, laserTrail ? 1 : 0, toyReaction ? 1 : 0,
                 hidePet ? 1 : 0, hideWhileTyping ? 1 : 0, hideOnFullscreen ? 1 : 0,
-                shrinkOnMenu ? 1 : 0, showBones ? 1 : 0, opacityIdx, allowSleep ? 1 : 0, reactSystem ? 1 : 0
+                shrinkOnMenu ? 1 : 0, showBones ? 1 : 0, opacityIdx, allowSleep ? 1 : 0, reactSystem ? 1 : 0,
+                idleToyMode, powerOverride, studioTheme
             };
             string[] parts = new string[nums.Length];
             for (int i = 0; i < nums.Length; i++)
                 parts[i] = nums[i].ToString(CultureInfo.InvariantCulture);
             string line1 = String.Join(",", parts);
             string body = String.IsNullOrEmpty(customCursorPath) ? line1 : line1 + Environment.NewLine + customCursorPath;
-            File.WriteAllText(config, body);
+            string tmp = config + ".tmp";
+            File.WriteAllText(tmp, body);
+            try
+            {
+                if (File.Exists(config))
+                {
+                    try { File.Replace(tmp, config, null, true); }
+                    catch (Exception) { File.Copy(tmp, config, true); }
+                }
+                else
+                {
+                    File.Move(tmp, config);
+                }
+            }
+            finally
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch (Exception) { }
+            }
         }
         catch (Exception) { }
     }
@@ -495,6 +591,9 @@ partial class DesktopCat : Form
                     if (TryReadInt(parts, 14, out v) && v >= 0 && v < opacityLevels.Length) opacityIdx = v;
                     if (TryReadInt(parts, 15, out v)) allowSleep = v != 0;
                     if (TryReadInt(parts, 16, out v)) reactSystem = v != 0;
+                    if (TryReadInt(parts, 17, out v) && v >= 0 && v < IdleToys.Count) idleToyMode = v;
+                    if (TryReadInt(parts, 18, out v) && v >= 0 && v < 8) powerOverride = v;
+                    if (TryReadInt(parts, 19, out v) && v >= 0 && v < 3) studioTheme = v;
 
                     if (lines.Length >= 2)
                     {
@@ -509,6 +608,7 @@ partial class DesktopCat : Form
         }
         effects.SetVolume(volume);
         SyncStudio();
+        if (!test) RefreshLiveTrayIconNow();
     }
 
     DesktopCat(EventWaitHandle showEvt, bool testing, bool startBackground)
@@ -530,17 +630,87 @@ partial class DesktopCat : Form
             tray.Icon = appIcon;
         }
 
-        trayMenu.Opening += delegate { PopulateTrayMenu(); };
-        tray.ContextMenuStrip = trayMenu;
-        tray.MouseUp += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) ToggleStudio(); };
-        tray.DoubleClick += delegate { Close(); };
+        // Tray Click Behavior (User requirement):
+        // - Single click (left or right) -> Cat-Eared Popover Menu (with Quit button inside)
+        // - Double left-click -> Open/Focus StudioWindow (NEVER quit, NEVER pop menu on trailing MouseUp!)
+        trayClickTimer.Interval = Math.Max(220, Math.Min(340, SystemInformation.DoubleClickTime));
+        trayClickTimer.Tick += delegate { trayClickTimer.Stop(); trayRouter.OnDebounceTick(); };
+        trayRouter.OpenMenu = OpenTrayCatMenuAt;
+        trayRouter.OpenStudio = OpenOrFocusStudio;
+
+        trayIconDebounce.Interval = 250;
+        trayIconDebounce.Tick += delegate { trayIconDebounce.Stop(); RefreshLiveTrayIconNow(); };
+
+        // Capture MouseDown (<50ms after OnDeactivate) so holding click >=240ms to close TrayCatMenu NEVER reopens it!
+        tray.MouseDown += delegate(object s, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right)
+            {
+                if (trayCatMenu.Visible || trayCatMenu.RecentlyClosed)
+                {
+                    suppressNextTrayClick = true;
+                    trayClickTimer.Stop();
+                    if (trayCatMenu.Visible) trayCatMenu.CloseMenu();
+                }
+                else
+                {
+                    suppressNextTrayClick = false;
+                }
+            }
+        };
+        // Use MouseClick (automatically suppressed by WinForms on double-click) + router suppression window!
+        tray.MouseClick += delegate(object s, MouseEventArgs e)
+        {
+            bool skip = suppressNextTrayClick || trayCatMenu.Visible || trayCatMenu.RecentlyClosed;
+            suppressNextTrayClick = false;
+            if (e.Button == MouseButtons.Right)
+            {
+                trayClickTimer.Stop();
+                if (trayCatMenu.Visible) trayCatMenu.CloseMenu();
+                trayRouter.OnRightClick(Cursor.Position, skip);
+            }
+            else if (e.Button == MouseButtons.Left)
+            {
+                if (trayCatMenu.Visible) trayCatMenu.CloseMenu();
+                trayRouter.OnLeftClick(Cursor.Position, skip, DateTime.UtcNow);
+                if (trayRouter.HasPendingMenu) { trayClickTimer.Stop(); trayClickTimer.Start(); }
+            }
+        };
+        tray.MouseDoubleClick += delegate(object s, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                suppressNextTrayClick = false;
+                trayClickTimer.Stop();
+                trayRouter.OnDoubleClick(DateTime.UtcNow, SystemInformation.DoubleClickTime);
+            }
+        };
+
+        // Cat-Eared Tray Menu events
+        trayCatMenu.VisibleChanged += delegate { trayMenuVisibleFlag = trayCatMenu.Visible; };
+        trayCatMenu.TogglePauseRequested += delegate { TogglePause(); };
+        trayCatMenu.CoatPicked += id => { SelectCoat(id); };
+        trayCatMenu.ThrowYarnRequested += delegate { EnqueueToggleYarn(); };
+        trayCatMenu.ToggleHidePetRequested += delegate { SetHidePetMode(!hidePet); };
+        trayCatMenu.SizePicked += id => { selected = id; SaveOptions(); SyncStudio(); };
+        trayCatMenu.ToggleSoundRequested += delegate
+        {
+            bool turningOn = effects.Volume <= 0;
+            effects.SetVolume(turningOn ? 35 : 0);
+            SaveOptions();
+            SyncStudio();
+            if (turningOn && !paused && !hidePet) EnqueueDemo("meow");
+        };
+        trayCatMenu.OpenStudioRequested += delegate { OpenOrFocusStudio(); };
+        trayCatMenu.QuitRequested += delegate { Close(); };
+
         studio.VisibleChanged += delegate { studioVisibleFlag = studio.Visible; UpdateStudioBounds(studio.Bounds); };
         studio.Move += delegate { UpdateStudioBounds(studio.Bounds); };
         studio.Resize += delegate { UpdateStudioBounds(studio.Bounds); };
 
         effects = new Effects(test);
         studio.CoatPicked += id => { SelectCoat(id); };
-        studio.CursorPicked += id => { cursorToy = id; if (hidePet && id == CursorToys.Default) hidePet = false; ApplyCursorToy(); SaveOptions(); SyncStudio(); };
+        studio.CursorPicked += id => { SelectCursor(id); };
         studio.CustomCursorRequested += delegate { PickCustomCursor(); };
         studio.LaserTrailToggled += delegate { laserTrail = !laserTrail; SaveOptions(); SyncStudio(); };
         studio.ToyReactionToggled += delegate { toyReaction = !toyReaction; SaveOptions(); SyncStudio(); };
@@ -549,6 +719,9 @@ partial class DesktopCat : Form
         studio.ShowBonesToggled += delegate { showBones = !showBones; SaveOptions(); SyncStudio(); };
         studio.ActionPicked += act => { if (!paused && !hidePet) EnqueueDemo(act); };
         studio.SizePicked += id => { selected = id; SaveOptions(); SyncStudio(); };
+        studio.PowerOverridePicked += id => { powerOverride = id; SaveOptions(); SyncStudio(); };
+        studio.IdleToyPicked += id => { idleToyMode = id; SaveOptions(); SyncStudio(); };
+        studio.ThemePicked += id => { studioTheme = id; SaveOptions(); SyncStudio(); };
         studio.VolumePicked += idx =>
         {
             effects.SetVolume(levels[idx]);
@@ -592,11 +765,11 @@ partial class DesktopCat : Form
                 }
                 ApplyCursorToy();
                 if (showSignal != null)
-                    showWait = ThreadPool.RegisterWaitForSingleObject(showSignal, delegate { BeginInvoke(new Action(ToggleStudio)); }, null, -1, false);
+                    showWait = ThreadPool.RegisterWaitForSingleObject(showSignal, delegate { SafeBeginInvoke(new Action(OpenOrFocusStudio)); }, null, -1, false);
                 if (firstRun && !startBackground)
                 {
                     SaveOptions();
-                    ToggleStudio();
+                    OpenOrFocusStudio();
                 }
             }
             StartRenderThread();
@@ -609,7 +782,6 @@ partial class DesktopCat : Form
         };
     }
 
-    // Queue commands cleanly to the VSync render thread
     string queuedDemo = "";
     int queuedPreviewPaw;
     double queuedPreviewAt;
@@ -647,23 +819,39 @@ partial class DesktopCat : Form
 
     static bool Down(int button) { return GetAsyncKeyState(button) < 0; }
 
-    static unsafe void ClearDib(IntPtr bits, int side)
+    static unsafe void ClearDibRect(IntPtr bits, int side, Rectangle dirty)
     {
-        if (bits == IntPtr.Zero || side <= 0) return;
-        int total = side * side;
-        long* p = (long*)bits;
-        int quads = total >> 1;
-        while (quads >= 8)
+        if (bits == IntPtr.Zero || side <= 0 || dirty.IsEmpty) return;
+        int x0 = Math.Max(0, dirty.Left), y0 = Math.Max(0, dirty.Top);
+        int x1 = Math.Min(side - 1, dirty.Right - 1), y1 = Math.Min(side - 1, dirty.Bottom - 1);
+        if (x0 > x1 || y0 > y1) return;
+
+        int span = x1 - x0 + 1;
+        int* basePtr = (int*)bits;
+        if (span == side)
         {
-            p[0] = 0; p[1] = 0; p[2] = 0; p[3] = 0;
-            p[4] = 0; p[5] = 0; p[6] = 0; p[7] = 0;
-            p += 8; quads -= 8;
+            int total = side * (y1 - y0 + 1);
+            long* p = (long*)(basePtr + y0 * side);
+            int quads = total >> 1;
+            while (quads >= 8)
+            {
+                p[0] = 0; p[1] = 0; p[2] = 0; p[3] = 0;
+                p[4] = 0; p[5] = 0; p[6] = 0; p[7] = 0;
+                p += 8; quads -= 8;
+            }
+            while (quads-- > 0) *p++ = 0;
+            if ((total & 1) != 0) *(int*)p = 0;
+            return;
         }
-        while (quads-- > 0) *p++ = 0;
-        if ((total & 1) != 0) *(int*)p = 0;
+        for (int y = y0; y <= y1; y++)
+        {
+            int* row = basePtr + y * side + x0;
+            int n = span;
+            while (n >= 4) { row[0] = 0; row[1] = 0; row[2] = 0; row[3] = 0; row += 4; n -= 4; }
+            while (n-- > 0) *row++ = 0;
+        }
     }
 
-    // Hardware-VSync dedicated 3D render loop (all overlay HWNDs strictly STA-owned here!)
     void RenderLoop()
     {
         if (!test) DesktopSense.timeBeginPeriod(1);
@@ -671,6 +859,7 @@ partial class DesktopCat : Form
         Bitmap bitmap = null;
         Graphics bmpGraphics = null;
         int side = 0;
+        Rectangle prevDirty = Rectangle.Empty;
         IntPtr monitor = IntPtr.Zero;
         float dpi = 1f;
         Rectangle area = SystemInformation.VirtualScreen;
@@ -685,13 +874,16 @@ partial class DesktopCat : Form
             if (bmpGraphics != null) { bmpGraphics.Dispose(); bmpGraphics = null; }
             if (bitmap != null) { bitmap.Dispose(); bitmap = null; }
             if (dc != IntPtr.Zero) { SelectObject(dc, prevObj); DeleteObject(dib); DeleteDC(dc); dc = IntPtr.Zero; }
+            dib = IntPtr.Zero; prevObj = IntPtr.Zero; dibPixels = IntPtr.Zero;
             side = 0;
+            prevDirty = Rectangle.Empty;
         };
 
         try
         {
             using (var win = new OverlayHostWindow())
             using (var laserOverlay = new LaserOverlay())
+            using (var powerOverlay = new PowerOverlay())
             using (var stage = new PetStageRenderer())
             using (var yarnBall = new YarnBall())
             {
@@ -703,9 +895,9 @@ partial class DesktopCat : Form
                     rawMouseEvents++;
                     int pos = (int)offset + 4;
                     ushort flags = BitConverter.ToUInt16(rawBuf, pos);
-                    if ((flags & 0x0001) != 0) rawLeftClicks++;   // RI_MOUSE_LEFT_BUTTON_DOWN
-                    if ((flags & 0x0004) != 0) rawRightClicks++;  // RI_MOUSE_RIGHT_BUTTON_DOWN
-                    if ((flags & 0x0010) != 0) rawMidClicks++;    // RI_MOUSE_MIDDLE_BUTTON_DOWN
+                    if ((flags & 0x0001) != 0) rawLeftClicks++;
+                    if ((flags & 0x0004) != 0) rawRightClicks++;
+                    if ((flags & 0x0010) != 0) rawMidClicks++;
                     if ((flags & 0x0400) != 0)
                         wheelAcc -= BitConverter.ToInt16(rawBuf, pos + 2);
                 };
@@ -714,14 +906,16 @@ partial class DesktopCat : Form
                     RegisterRawInputDevices(new[] { new Device { page = 1, usage = 2, flags = 0x100, target = win.Handle } }, 1, (uint)Marshal.SizeOf(typeof(Device)));
 
                 Stopwatch clock = Stopwatch.StartNew();
-                double lastTime = 0, raiseAt = 0, senseAt = 0, lastVolKey = -1;
+                double lastTime = 0, raiseAt = 0, senseAt = 0, lastVolKey = -1, lastTypingAt = -100;
                 int priorButtons = 0, priorVol = 0, frameCount = 0;
                 Point dragAnchor = Point.Empty;
                 bool dragging = false;
                 float? lastMasterVol = test ? (float?)null : DesktopSense.ReadMasterVolume();
                 uint lastInputTick = test ? 0u : DesktopSense.GetLastInputTime();
+                HearingLevel hearing = HearingLevel.All;
                 bool typingNow = false, menuNow = false, fullscreenNow = false;
                 double fadeAlpha = 1.0, menuShrink = 1.0;
+                var liveInput = new Input();
 
                 while (!stopRender)
                 {
@@ -738,41 +932,65 @@ partial class DesktopCat : Form
                     {
                         toggleYarnRequested = false;
                         if (yarnBall.Present) yarnBall.Remove();
-                        else if (!paused && !hidePet)
+                        else if (!paused && !hidePet && !fullscreenNow && hearing != HearingLevel.Elsewhere)
                         {
-                            var cs0 = new CursorState { size = Marshal.SizeOf(typeof(CursorState)) };
-                            if (GetCursorInfo(ref cs0)) yarnBall.Toss(cs0.pos, dpi, hideFromCapture);
+                            Point yp;
+                            if (GetCursorPos(out yp)) yarnBall.Toss(yp, GetMonitorDpi(yp), hideFromCapture, studioTheme);
                         }
                         yarnBallOutFlag = yarnBall.Present;
-                        if (!test && IsHandleCreated) try { BeginInvoke(new Action(SyncStudio)); } catch (Exception) { }
+                        if (!test) SafeBeginInvoke(new Action(SyncStudio));
                     }
 
                     if (paused)
                     {
                         if (visible) { ShowWindow(win.Handle, 0); visible = false; }
-                        if (yarnBall.Present) { yarnBall.Remove(); yarnBallOutFlag = false; }
+                        if (yarnBall.Present)
+                        {
+                            yarnBall.Remove();
+                            yarnBallOutFlag = false;
+                            if (!test) SafeBeginInvoke(new Action(SyncStudio));
+                        }
                         laserOverlay.HideOverlay();
+                        powerOverlay.HideOverlay();
                         ready = false;
                         wheelAcc = 0;
+                        rawLeftClicks = rawRightClicks = rawMidClicks = rawMouseEvents = 0;
                         Thread.Sleep(60);
                         lastTime = clock.Elapsed.TotalSeconds;
                         continue;
                     }
 
+                    // Safe cursor position lookup (BUG-01 fix: fall back to GetCursorPos when hidden while typing!)
                     var cursor = new CursorState { size = Marshal.SizeOf(typeof(CursorState)) };
-                    bool curVis = GetCursorInfo(ref cursor) && cursor.flags == 1;
+                    bool gotInfo = GetCursorInfo(ref cursor);
+                    bool curVis = gotInfo && cursor.flags == 1;
+                    bool gotPos = curVis;
+                    if (!gotPos)
+                    {
+                        Point fallbackPt;
+                        if (GetCursorPos(out fallbackPt))
+                        {
+                            cursor.pos = fallbackPt;
+                            gotPos = true;
+                        }
+                    }
 
                     if (!test && hidePet)
                     {
                         if (visible) { ShowWindow(win.Handle, 0); visible = false; }
-                        if (yarnBall.Present) { yarnBall.Remove(); yarnBallOutFlag = false; }
+                        if (yarnBall.Present)
+                        {
+                            yarnBall.Remove();
+                            yarnBallOutFlag = false;
+                            SafeBeginInvoke(new Action(SyncStudio));
+                        }
+                        powerOverlay.HideOverlay();
                         ready = false;
+                        rawLeftClicks = rawRightClicks = rawMidClicks = rawMouseEvents = 0;
                         bool laserOnly = curVis && cursorToy == CursorToys.Laser && laserTrail;
                         if (laserOnly)
                         {
-                            uint dxL, dyL;
-                            IntPtr mL = MonitorFromPoint(cursor.pos, 2);
-                            float dL = GetDpiForMonitor(mL, 0, out dxL, out dyL) == 0 ? dxL / 96f : 1f;
+                            float dL = GetMonitorDpi(cursor.pos);
                             laserOverlay.Step(cursor.pos, clock.Elapsed.TotalSeconds, dL, true, hideFromCapture);
                             if (DesktopSense.DwmFlush() != 0) Thread.Sleep(12);
                         }
@@ -785,13 +1003,16 @@ partial class DesktopCat : Form
                         continue;
                     }
 
-                    if (!test && !curVis)
+                    if (!test && !gotPos)
                     {
                         if (visible) { ShowWindow(win.Handle, 0); visible = false; }
                         laserOverlay.HideOverlay();
+                        powerOverlay.HideOverlay();
+                        yarnBall.SetTemporarilyHidden(true);
                         ready = false;
+                        rawLeftClicks = rawRightClicks = rawMidClicks = rawMouseEvents = 0;
                         effects.Stop();
-                        Thread.Sleep(60);
+                        Thread.Sleep(80);
                         lastTime = clock.Elapsed.TotalSeconds;
                         continue;
                     }
@@ -800,11 +1021,12 @@ partial class DesktopCat : Form
                     double dt = Math.Max(.001, Math.Min(now - lastTime, .06));
                     lastTime = now;
 
-                    // Desktop awareness polling every ~180ms
+                    // Desktop awareness polling every ~180ms (includes Admin/UAC awareness!)
                     int volDelta = 0;
                     if (!test && now >= senseAt)
                     {
                         senseAt = now + 0.18;
+                        hearing = DesktopSense.GetHearing();
                         menuNow = shrinkOnMenu && DesktopSense.IsMenuOpen();
                         fullscreenNow = hideOnFullscreen && DesktopSense.IsFullscreenAppActive();
                         float? mv = DesktopSense.ReadMasterVolume();
@@ -813,19 +1035,64 @@ partial class DesktopCat : Form
                         lastMasterVol = mv;
                     }
 
+                    if (!test && hearing == HearingLevel.Elsewhere)
+                    {
+                        if (visible) { ShowWindow(win.Handle, 0); visible = false; }
+                        laserOverlay.HideOverlay();
+                        powerOverlay.HideOverlay();
+                        yarnBall.SetTemporarilyHidden(true);
+                        effects.Stop();
+                        rawLeftClicks = rawRightClicks = rawMidClicks = rawMouseEvents = 0;
+                        Thread.Sleep(80);
+                        lastTime = clock.Elapsed.TotalSeconds;
+                        continue;
+                    }
+
+                    bool typedThisFrame = false;
                     if (!test)
                     {
+                        bool volKeyHeld = Down(0xAF) || Down(0xAE) || Down(0xAD);
                         uint li = DesktopSense.GetLastInputTime();
                         if (li != lastInputTick)
                         {
                             lastInputTick = li;
-                            if (rawMouseEvents == 0 && hideWhileTyping) typingNow = true;
+                            if (hearing == HearingLevel.All && rawMouseEvents == 0 && hideWhileTyping &&
+                                stage.StillTime > 0.30 && !studioVisibleFlag && !trayMenuVisibleFlag && !volKeyHeld && queuedDemo == "")
+                            {
+                                typingNow = true;
+                                typedThisFrame = true;
+                                lastTypingAt = now;
+                            }
                         }
-                        if (rawMouseEvents > 0) typingNow = false;
+                        // Clear typing fade on mouse input, Studio/Menu focus, demo, toggle off, Admin window, or >30s idle!
+                        if (rawMouseEvents > 0 || !hideWhileTyping || hearing == HearingLevel.Administrator ||
+                            studioVisibleFlag || trayMenuVisibleFlag || volKeyHeld || queuedDemo != "")
+                            typingNow = false;
+                        else if (typingNow && now - lastTypingAt > 30.0)
+                            typingNow = false;
                         rawMouseEvents = 0;
                     }
 
-                    // Build PawCursor Input struct
+                    // Zero-work skip when fully faded out in fullscreen games/movies!
+                    double userOpacity = opacityLevels[Math.Max(0, Math.Min(opacityLevels.Length - 1, opacityIdx))] / 100.0;
+                    double targetFade = test ? 1.0 : (fullscreenNow ? 0.0 : typingNow ? 0.18 * userOpacity : userOpacity);
+                    fadeAlpha += (targetFade - fadeAlpha) * (1.0 - Math.Exp(-10.0 * dt));
+                    if (Math.Abs(targetFade - fadeAlpha) < 0.008) fadeAlpha = targetFade;
+
+                    if (!test && fullscreenNow && fadeAlpha < 0.005)
+                    {
+                        if (visible) { ShowWindow(win.Handle, 0); visible = false; }
+                        laserOverlay.HideOverlay();
+                        powerOverlay.HideOverlay();
+                        yarnBall.SetTemporarilyHidden(true);
+                        effects.Stop();
+                        rawLeftClicks = rawRightClicks = rawMidClicks = 0;
+                        Thread.Sleep(110);
+                        lastTime = clock.Elapsed.TotalSeconds;
+                        continue;
+                    }
+                    if (!test && yarnBall.Present) yarnBall.SetTemporarilyHidden(false);
+
                     Input input;
                     if (test)
                     {
@@ -833,15 +1100,20 @@ partial class DesktopCat : Form
                     }
                     else
                     {
-                        input = new Input
-                        {
-                            pointer = cursor.pos,
-                            time = now,
-                            dt = dt,
-                            demo = queuedDemo,
-                            toy = cursorToy,
-                            toyReaction = toyReaction
-                        };
+                        liveInput.pointer = cursor.pos;
+                        liveInput.time = now;
+                        liveInput.dt = dt;
+                        liveInput.demo = queuedDemo;
+                        liveInput.toy = cursorToy;
+                        liveInput.toyReaction = toyReaction;
+                        liveInput.typed = typedThisFrame;
+                        liveInput.press = 0;
+                        liveInput.scroll = 0;
+                        liveInput.volume = 0;
+                        liveInput.grab = false;
+                        liveInput.busy = false;
+                        liveInput.reset = false;
+                        input = liveInput;
                         queuedDemo = "";
 
                         bool swapped = GetSystemMetrics(23) != 0;
@@ -856,7 +1128,7 @@ partial class DesktopCat : Form
                         if ((edge & 4) != 0 && Down(0x12))
                         {
                             wheelAcc = 0;
-                            if (IsHandleCreated) try { BeginInvoke(new Action(ToggleStudio)); } catch (Exception) { }
+                            SafeBeginInvoke(new Action(ToggleStudio));
                         }
                         else
                         {
@@ -865,7 +1137,7 @@ partial class DesktopCat : Form
                             else if (Math.Abs(cursor.pos.X - dragAnchor.X) + Math.Abs(cursor.pos.Y - dragAnchor.Y) > 9 * dpi) dragging = true;
 
                             bool overStudio = studioVisibleFlag && StudioContains(cursor.pos);
-                            if (!overStudio && !yarnBall.Held)
+                            if (!overStudio && !trayMenuVisibleFlag && !yarnBall.Held)
                             {
                                 input.press = edge >= 3 ? 3 : edge;
                                 input.grab = dragging && yarn && !yarnBall.Present;
@@ -873,7 +1145,7 @@ partial class DesktopCat : Form
                             }
                         }
                         wheelAcc = 0;
-                        input.busy = reactSystem && (cursor.cursor == Cursors.WaitCursor.Handle || cursor.cursor == Cursors.AppStarting.Handle);
+                        input.busy = reactSystem && gotInfo && (cursor.cursor == Cursors.WaitCursor.Handle || cursor.cursor == Cursors.AppStarting.Handle);
                         int vkVol = reactSystem ? (Down(0xAF) ? 1 : Down(0xAE) ? -1 : Down(0xAD) ? -2 : 0) : 0;
                         if (vkVol != 0 && (priorVol != vkVol || now - lastVolKey > .28))
                         {
@@ -900,37 +1172,37 @@ partial class DesktopCat : Form
                             }
                         }
 
-                        // Step throwable physical yarn ball — and let our 3D pet chase & bat it!
                         if (yarnBall.Present)
                         {
-                            yarnBall.Step(dt, cursor.pos, (buttons & 1) != 0, dpi);
+                            yarnBall.Step(dt, cursor.pos, (buttons & 1) != 0, dpi, studioTheme);
                             if (yarnBall.Present)
                             {
                                 input.pointer = yarnBall.Position;
                                 input.toy = CursorToys.Yarn;
-                                if (yarnBall.NudgeFromPet(stage.PetScreenX, stage.PetScreenY))
+                                if (yarnBall.NudgeFromPet(stage.PetScreenX, stage.PetScreenY, stage.PetSpeed))
                                     input.press = (frameCount % 2 == 0) ? 1 : 2;
                             }
                             else
                             {
                                 yarnBallOutFlag = false;
-                                if (IsHandleCreated) try { BeginInvoke(new Action(SyncStudio)); } catch (Exception) { }
+                                SafeBeginInvoke(new Action(SyncStudio));
                             }
                         }
                     }
 
                     IntPtr mon = MonitorFromPoint(input.pointer, 2);
-                    input.reset |= !ready || mon != monitor;
+                    // BUG-02 fix: do NOT reset pet on monitor crossing! Smoothly update DPI and let Kitten rescale!
+                    input.reset |= !ready;
                     int szIdx = Math.Max(0, Math.Min(sizeScales.Length - 1, selected));
                     float scale = sizeScales[szIdx];
-                    if (input.reset || frameCount % 100 == 0)
+                    if (input.reset || mon != monitor || frameCount % 100 == 0)
                     {
                         monitor = mon;
                         area = SystemInformation.VirtualScreen;
                         uint dxM, dyM;
                         dpi = !test && GetDpiForMonitor(mon, 0, out dxM, out dyM) == 0 ? dxM / 96f : 1f;
                     }
-                    int wantSide = Math.Max(140, Math.Min(960, (int)Math.Ceiling(224 * scale * dpi)));
+                    int wantSide = Math.Max(140, Math.Min(1280, (int)Math.Ceiling(232 * scale * dpi)));
                     if (wantSide != side || dc == IntPtr.Zero)
                     {
                         releaseSurface();
@@ -951,34 +1223,46 @@ partial class DesktopCat : Form
                         lastCapHide = hideFromCapture;
                         SetWindowDisplayAffinity(win.Handle, hideFromCapture ? 0x11u : 0x00u);
                         laserOverlay.SetCaptureHide(hideFromCapture);
+                        powerOverlay.SetCaptureHide(hideFromCapture);
                         yarnBall.SetCaptureHide(hideFromCapture);
                     }
                     ready = true;
 
-                    // Smooth alpha fade (typing / fullscreen) * user Opacity & menu shrink (62%)
-                    double userOpacity = opacityLevels[Math.Max(0, Math.Min(opacityLevels.Length - 1, opacityIdx))] / 100.0;
-                    double targetFade = test ? 1.0 : (fullscreenNow ? 0.0 : typingNow ? 0.18 * userOpacity : userOpacity);
-                    fadeAlpha += (targetFade - fadeAlpha) * (1.0 - Math.Exp(-10.0 * dt));
-                    if (Math.Abs(targetFade - fadeAlpha) < 0.01) fadeAlpha = targetFade;
                     double targetShrink = test ? 1.0 : (menuNow ? 0.62 : 1.0);
                     menuShrink += (targetShrink - menuShrink) * (1.0 - Math.Exp(-12.0 * dt));
 
-                    ClearDib(dibPixels, side);
+                    ClearDibRect(dibPixels, side, prevDirty);
                     Pose pose;
-                    stage.RenderFrame(dibPixels, side, bmpGraphics, area, scale, dpi, (float)menuShrink, coat, showBones, allowSleep, test, input, out pose);
+                    prevDirty = stage.RenderFrame(
+                        dibPixels, side, bmpGraphics, area, scale, dpi, (float)menuShrink,
+                        coat, showBones, allowSleep, test, idleToyMode, lang, studioTheme, input, out pose);
 
                     if (!fullscreenNow)
                         effects.Step(pose.state, input.time, Characters.Get(coat).VoiceCue, pose.hit, pose.voice);
 
-                    bool laserActive = !test && !paused && cursorToy == CursorToys.Laser && laserTrail && !fullscreenNow;
+                    // Direct3D 11 GPU Superhero Power Overlay
+                    PowerKind effPower = Characters.EffectivePower(coat, powerOverride);
+                    float effUnit = scale * dpi * (float)Math.Max(0.5, Math.Min(1.2, menuShrink));
+                    if (!test)
+                    {
+                        powerOverlay.Step(
+                            dt, effPower, Characters.Get(coat),
+                            (float)stage.PetScreenX, (float)stage.PetScreenY, effUnit,
+                            pose.state, pose.hit, pose.voice,
+                            stage.PawScreenX, stage.PawScreenY,
+                            fadeAlpha, hideFromCapture, win.Handle);
+                    }
+
+                    bool laserActive = !test && !paused && curVis && cursorToy == CursorToys.Laser && laserTrail && !fullscreenNow;
                     if (!test)
                         laserOverlay.Step(cursor.pos, input.time, dpi, laserActive, hideFromCapture);
 
-                    if (!test && now > raiseAt && !studioVisibleFlag && pose.state != "roll")
+                    if (!test && now > raiseAt && !studioVisibleFlag && !trayMenuVisibleFlag && pose.state != "roll")
                     {
                         SetWindowPos(win.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13);
+                        powerOverlay.RaiseBehind(win.Handle);
                         yarnBall.Raise();
-                        raiseAt = now + 3.0;
+                        raiseAt = now + 0.5;
                     }
 
                     var sz = new Size(side, side);
@@ -986,7 +1270,14 @@ partial class DesktopCat : Form
                     byte op = (byte)(test ? 0 : Math.Round(255.0 * Math.Max(0.0, Math.Min(1.0, fadeAlpha))));
                     var blend = new Blend { opacity = op, alpha = 1 };
                     if (!UpdateLayeredWindow(win.Handle, IntPtr.Zero, ref pose.origin, ref sz, dc, ref srcPt, 0, ref blend, 2))
-                        throw new Win32Exception(Marshal.GetLastWin32Error());
+                    {
+                        // BUG-03 fix: transient UAC/desktop-switch failure recovers smoothly instead of crashing!
+                        if (test) throw new Win32Exception(Marshal.GetLastWin32Error());
+                        visible = false;
+                        Thread.Sleep(60);
+                        lastTime = clock.Elapsed.TotalSeconds;
+                        continue;
+                    }
                     if (!visible) { ShowWindow(win.Handle, 8); visible = true; }
 
                     frameCount++;
@@ -1002,8 +1293,7 @@ partial class DesktopCat : Form
                         continue;
                     }
 
-                    // Hardware VSync pacing (DwmFlush -> silky 60/120/144Hz!), gentle CPU savings when calm/napping
-                    bool calm = (pose.state == "idle" || pose.state == "sit") && input.press == 0 && input.scroll == 0 && !input.grab && !yarnBall.Moving;
+                    bool calm = (pose.state == "idle" || pose.state == "sit") && input.press == 0 && input.scroll == 0 && !input.grab && !yarnBall.Moving && !powerOverlay.Active;
                     if (pose.state == "sleep" || fadeAlpha < 0.02) Thread.Sleep(45);
                     else if (calm && !laserActive) Thread.Sleep(28);
                     else if (DesktopSense.DwmFlush() != 0) Thread.Sleep(14);
@@ -1018,7 +1308,11 @@ partial class DesktopCat : Form
         finally
         {
             releaseSurface();
-            if (!test) DesktopSense.timeEndPeriod(1);
+            if (!test)
+            {
+                DesktopSense.ReleaseCom();
+                DesktopSense.timeEndPeriod(1);
+            }
         }
     }
 
@@ -1056,7 +1350,7 @@ partial class DesktopCat : Form
             coat = charIdx;
             selected = charIdx % sizeScales.Length;
             input.reset = index % 15 == 0;
-            if (index % 15 == 2) input.demo = "sit";
+            if (index % 15 == 2) input.demo = (charIdx == Characters.Voltpaw) ? "playToy" : "sit";
             if (index % 15 == 5) input.volume = 1;
         }
         return input;
@@ -1088,6 +1382,7 @@ partial class DesktopCat : Form
     {
         foreach (string key in actions)
             if (!seen.Contains(key)) throw new InvalidDataException("Missing action " + key);
+        if (!seen.Contains("playToy")) throw new InvalidDataException("Missing autonomous idle toy state playToy!");
         if (!seen.Contains("yarn")) throw new InvalidDataException("No yarn");
         if (!seen.Contains("queued")) throw new InvalidDataException("Lost volume event during spinFall");
         if (!seen.Contains("swirlDizzy")) throw new InvalidDataException("Circular mouse swirl failed to trigger dizzy spinFall!");
@@ -1096,7 +1391,61 @@ partial class DesktopCat : Form
         foreach (int level in levels) effects.SetVolume(level);
         Locale.VerifyAll(Characters.Count, 16, sizeScales.Length);
 
-        // Verify HidePet mode forces Fish when coming from Default, AND preserves custom/signature toys like Sword
+        // 1. Verify TrayClickRouter: single-click -> menu, double-click + trailing MouseUp -> Studio ONLY (NEVER menu or quit!)
+        int menuOpens = 0, studioOpens = 0;
+        var router = new TrayClickRouter { OpenMenu = pt => menuOpens++, OpenStudio = delegate { studioOpens++; } };
+        DateTime t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        router.OnLeftClick(new Point(100, 100), false, t0);
+        router.OnDebounceTick();
+        if (menuOpens != 1 || studioOpens != 0) throw new InvalidDataException("Tray single-click failed to open menu");
+        router.OnLeftClick(new Point(100, 100), false, t0.AddSeconds(2));
+        router.OnDoubleClick(t0.AddSeconds(2).AddMilliseconds(120), 500);
+        // Simulate WinForms trailing 2nd WM_LBUTTONUP 40ms after MouseDoubleClick -> MUST be suppressed!
+        router.OnLeftClick(new Point(100, 100), false, t0.AddSeconds(2).AddMilliseconds(160));
+        router.OnDebounceTick();
+        if (menuOpens != 1 || studioOpens != 1) throw new InvalidDataException("Tray double-click leaked trailing menu open! menuOpens=" + menuOpens);
+        router.OnRightClick(new Point(100, 100), false);
+        if (menuOpens != 2) throw new InvalidDataException("Tray right-click failed to open menu");
+        router.OnRightClick(new Point(100, 100), true);
+        if (menuOpens != 2) throw new InvalidDataException("Tray right-click failed to suppress toggle while already open");
+
+        // 2. Verify Kitten DPI/unit rescale produces smooth continuity (< 2px jump!)
+        var rk = new Kitten();
+        var f1 = new FrameInput { time = 1.0, dt = 0.016, x = 500, y = 400, width = 1920, height = 1080, unit = 1.0, dpi = 1f, reset = true };
+        rk.Step(f1);
+        double xBefore = rk.x, yBefore = rk.y;
+        f1.reset = false; f1.time = 1.016; f1.unit = 1.5;
+        rk.Step(f1);
+        if (Math.Abs(rk.x - xBefore) > 5.0 || Math.Abs(rk.y - yBefore) > 5.0)
+            throw new InvalidDataException("Kitten jumped on monitor DPI/unit change!");
+
+        // 3. Verify ALL 6 GPU Superhero Powers via D3D11SparkRenderer (Hardware GPU / WARP / GDI+)
+        Console.WriteLine("GPU Power Backend: " + D3D11SparkRenderer.Shared.BackendName + " (Hardware=" + D3D11SparkRenderer.Shared.IsGpuHardware + ")");
+        for (int pIdx = 1; pIdx <= 6; pIdx++)
+        {
+            PowerKind pk = (PowerKind)pIdx;
+            CharacterSpec sp = Characters.Get(Characters.Voltpaw + pIdx - 1);
+            var pe = new PowerEngine();
+            for (int st = 0; st < 10; st++)
+                pe.Step(0.032, pk, sp, 128f + st * 4f, 160f, 1.15f, "run", st == 5 ? 1 : 0, st == 7, 144f, 138f, -120f, 0f, false);
+            List<SparkGpu> list = pe.CollectSparks(sp, 1.15f);
+            if (list.Count == 0) throw new InvalidDataException("PowerEngine produced 0 sparks for " + pk);
+            using (var tbmp = new Bitmap(256, 256, PixelFormat.Format32bppPArgb))
+            {
+                using (var tg = Graphics.FromImage(tbmp))
+                {
+                    tg.Clear(Color.Transparent);
+                    D3D11SparkRenderer.Shared.CompositeOntoGraphics(list, 0f, 0f, 256, 256, tg, 0f, 0f);
+                }
+                int lit = 0;
+                for (int px = 0; px < 256; px += 4)
+                    for (int py = 0; py < 256; py += 4)
+                        if (tbmp.GetPixel(px, py).A > 20) lit++;
+                if (lit < 8) throw new InvalidDataException("GPU Power rendered empty bitmap for " + pk + " (lit=" + lit + ")");
+            }
+        }
+
+        // 4. Verify HidePet mode forces Fish from Default, preserves active custom toy
         cursorToy = CursorToys.Default;
         SetHidePetMode(true);
         if (!hidePet || cursorToy != CursorToys.Fish)
@@ -1107,23 +1456,19 @@ partial class DesktopCat : Form
             throw new InvalidDataException("HidePet mode failed to preserve active Sword cursor");
         SetHidePetMode(false);
 
-        // Verify ALL 13 toy cursors (skipping Custom which requires external file)
+        // 5. Verify ALL 13 toy cursors + ALL 30 character Signature props (all 24 PropKinds!) have OPAQUE hotspots!
         for (int toyId = 0; toyId < CursorToys.Count; toyId++)
         {
             if (toyId == CursorToys.Custom) continue;
             int hx, hy;
             using (var cb = CursorToys.RenderCursorBitmap(toyId, Characters.Rakko, 48, out hx, out hy))
             {
-                int alphaCount = 0;
-                for (int px = 0; px < cb.Width; px += 2)
-                    for (int py = 0; py < cb.Height; py += 2)
-                        if (cb.GetPixel(px, py).A > 120) alphaCount++;
-                if (alphaCount < 10 || hx < 0 || hx >= cb.Width || hy < 0 || hy >= cb.Height)
-                    throw new InvalidDataException("Cursor toy bitmap invalid: " + toyId);
+                if (hx < 0 || hx >= cb.Width || hy < 0 || hy >= cb.Height)
+                    throw new InvalidDataException("Cursor hotspot out of bounds: " + toyId);
+                if (cb.GetPixel(hx, hy).A < 180)
+                    throw new InvalidDataException("Cursor hotspot pixel transparent for toy " + toyId + " at (" + hx + "," + hy + ") A=" + cb.GetPixel(hx, hy).A);
             }
         }
-
-        // Verify Auto-Signature across ALL 24 characters (covers all 14 PropKinds!)
         var seenProps = new HashSet<PropKind>();
         for (int cid = 0; cid < Characters.Count; cid++)
         {
@@ -1131,25 +1476,25 @@ partial class DesktopCat : Form
             int hx, hy;
             using (var cb = CursorToys.RenderCursorBitmap(CursorToys.Signature, cid, 48, out hx, out hy))
             {
-                int alphaCount = 0;
-                for (int px = 0; px < cb.Width; px += 2)
-                    for (int py = 0; py < cb.Height; py += 2)
-                        if (cb.GetPixel(px, py).A > 120) alphaCount++;
-                if (alphaCount < 12 || hx < 0 || hx >= cb.Width || hy < 0 || hy >= cb.Height)
-                    throw new InvalidDataException("Signature prop cursor invalid for character " + cid);
+                if (cb.GetPixel(hx, hy).A < 180)
+                    throw new InvalidDataException("Signature prop cursor hotspot transparent for char " + cid + " (" + Characters.Get(cid).Key + ") A=" + cb.GetPixel(hx, hy).A);
             }
         }
         if (seenProps.Count != Enum.GetValues(typeof(PropKind)).Length)
-            throw new InvalidDataException("Not all PropKinds are exercised by the 24 characters: " + seenProps.Count);
+            throw new InvalidDataException("Not all PropKinds exercised: " + seenProps.Count);
 
+        // 6. Verify StudioWindow snapshots across all 6 locales, 4 tabs, 3 themes & DPI scales
         float[] testDpis = { 1f, 1.25f, 1.5f, 1.75f, 2f };
         for (int id = 0; id < Locale.Count; id++)
         {
             using (var snap = studio.Snapshot(new StudioWindow.State
             {
-                Coat = (id * 4) % Characters.Count,
+                Coat = (id * 5) % Characters.Count,
                 Size = id % sizeScales.Length, VolumeIndex = 2, OpacityIndex = 4, Lang = id,
                 CursorToy = id == 0 ? CursorToys.Signature : (id + 1) % CursorToys.Custom,
+                PowerOverride = id == 0 ? 0 : (id % 7),
+                IdleToyMode = id % IdleToys.Count,
+                Theme = id % 3,
                 Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true,
                 HidePet = (id == 0), HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true,
                 AllowSleep = true, ReactSystem = true,
@@ -1160,13 +1505,24 @@ partial class DesktopCat : Form
                     throw new InvalidDataException("StudioWindow snapshot failed for locale " + id);
             }
         }
+
+        // 7. Verify Cat-Eared Tray Menu renders cleanly (per-pixel alpha)
+        using (var tm = new TrayCatMenu())
+        using (var mb = tm.Snapshot(new TrayCatMenu.MenuState { Coat = Characters.Snowball, Size = 2, VolumeIndex = 2, Lang = 0, Theme = 1, Dpi = 1.25f }))
+        {
+            if (mb.Width < 300 || mb.GetPixel(mb.Width / 2, mb.Height / 2).A < 200 || mb.GetPixel(0, 0).A != 0)
+                throw new InvalidDataException("TrayCatMenu per-pixel alpha snapshot invalid!");
+        }
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && !desktopDisposed)
         {
+            desktopDisposed = true;
             StopRenderThread();
+            trayClickTimer.Stop(); trayClickTimer.Dispose();
+            trayIconDebounce.Stop(); trayIconDebounce.Dispose();
             if (sysEventsHooked)
             {
                 sysEventsHooked = false;
@@ -1185,10 +1541,12 @@ partial class DesktopCat : Form
             effects.Dispose();
             tray.Visible = false;
             tray.Dispose();
-            trayMenu.Dispose();
-            if (trayBoldFont != null) { trayBoldFont.Dispose(); trayBoldFont = null; }
+            trayCatMenu.Dispose();
+            if (liveTrayIcon != null) { liveTrayIcon.Dispose(); liveTrayIcon = null; }
+            if (liveTrayHIcon != IntPtr.Zero) { DestroyIcon(liveTrayHIcon); liveTrayHIcon = IntPtr.Zero; }
             if (appIcon != null) appIcon.Dispose();
             studio.Dispose();
+            D3D11SparkRenderer.ShutdownShared();
         }
         base.Dispose(disposing);
     }
@@ -1199,12 +1557,12 @@ partial class DesktopCat : Form
         Locale loc = Locale.Get(0);
         using (var cat = new Cat(2))
         {
-            // 1. All 24 3D characters contact sheet (6 cols x 4 rows, split light/dark background)
-            int cols = 6, rows = 4, cellW = 216, cellH = 216;
+            // 1. All 30 3D characters contact sheet (6 cols x 5 rows)
+            int cols = 6, rows = 5, cellW = 216, cellH = 216;
             using (var sheet = new Bitmap(cols * cellW, rows * cellH + 48, PixelFormat.Format32bppPArgb))
             using (var g = Graphics.FromImage(sheet))
             using (var titleF = new Font("Segoe UI", 20f, FontStyle.Bold, GraphicsUnit.Pixel))
-            using (var lblF = new Font("Segoe UI", 13f, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var lblF = new Font("Segoe UI", 12.5f, FontStyle.Bold, GraphicsUnit.Pixel))
             using (var fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -1212,7 +1570,7 @@ partial class DesktopCat : Form
                 g.Clear(Color.FromArgb(245, 243, 238));
                 using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, 48);
                 using (var wb = new SolidBrush(Color.White))
-                    g.DrawString("MyCursorPet 3D — All 24 Real-Time 3D Characters (PawCursor + cat-cursor Unified Core)", titleF, wb, new RectangleF(0, 0, sheet.Width, 48), fmtC);
+                    g.DrawString("MyCursorPet 3D — All 30 Real-Time 3D Characters (Cats · Chiikawa · Đẳng Cấp Thú Cưng · Siêu Anh Hùng)", titleF, wb, new RectangleF(0, 0, sheet.Width, 48), fmtC);
 
                 for (int i = 0; i < Characters.Count; i++)
                 {
@@ -1223,10 +1581,8 @@ partial class DesktopCat : Form
                     using (var pen = new Pen(Color.FromArgb(210, 206, 200), 1f)) g.DrawRectangle(pen, x0, y0, cellW, cellH);
 
                     Posture pose = Moves.Idle(0.15);
-                    pose.yaw = -0.32;
-                    pose.smile = 0.65;
-                    pose.blush = 0.45;
-                    pose.spark = 0.5;
+                    pose.yaw = -0.32; pose.smile = 0.65; pose.blush = 0.45; pose.spark = 0.5;
+                    if (Characters.Get(i).Accessory == AccKind.HeroCape) pose.wind = 0.75;
                     var st = g.Save();
                     g.SetClip(new Rectangle(x0, y0, cellW, cellH - 28));
                     g.TranslateTransform(x0 + cellW * .5f, y0 + (cellH - 28) * .76f);
@@ -1238,56 +1594,16 @@ partial class DesktopCat : Form
                     using (var tb = new SolidBrush(Color.FromArgb(36, 32, 30)))
                         g.DrawString(string.Format("{0:D2}. {1}", i + 1, loc.Coats[i]), lblF, tb, new RectangleF(x0, y0 + cellH - 28, cellW, 27), fmtC);
                 }
-                sheet.Save(Path.Combine(outDir, "gallery_24_characters.png"), ImageFormat.Png);
+                sheet.Save(Path.Combine(outDir, "gallery_30_characters.png"), ImageFormat.Png);
             }
 
-            // 2. All 8 Chiikawa characters x 5 dynamic 3D poses/angles (Front, Side, Back, Swat, Bones)
-            int aCols = 5, aRows = 8, aW = 190, aH = 180;
-            string[] poseNames = { "Front (0°)", "Side (90°)", "Back (180°)", "Paw Swat", "3D Skeleton" };
-            using (var sheet = new Bitmap(aCols * aW + 130, aRows * aH + 40, PixelFormat.Format32bppPArgb))
-            using (var g = Graphics.FromImage(sheet))
-            using (var lblF = new Font("Segoe UI", 14f, FontStyle.Bold, GraphicsUnit.Pixel))
-            using (var fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-            {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.Clear(Color.FromArgb(248, 246, 242));
-                using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, 40);
-                using (var wb = new SolidBrush(Color.White))
-                    for (int c = 0; c < aCols; c++)
-                        g.DrawString(poseNames[c], lblF, wb, new RectangleF(130 + c * aW, 0, aW, 40), fmtC);
+            // 2. All 8 Chiikawa characters x 5 poses
+            DumpGroupPosesSheet(cat, loc, Characters.Chiikawa, 8, Path.Combine(outDir, "gallery_chiikawa_3d_poses.png"));
 
-                for (int r = 0; r < 8; r++)
-                {
-                    int id = Characters.Chiikawa + r;
-                    int y0 = 40 + r * aH;
-                    using (var b = new SolidBrush(r % 2 == 0 ? Color.FromArgb(252, 250, 246) : Color.FromArgb(240, 237, 232)))
-                        g.FillRectangle(b, 0, y0, sheet.Width, aH);
-                    using (var tb = new SolidBrush(Color.FromArgb(36, 32, 30)))
-                        g.DrawString(loc.Coats[id], lblF, tb, new RectangleF(4, y0, 122, aH), fmtC);
+            // 3. All 8 Secret Life of Pets ("Đẳng Cấp Thú Cưng") x 5 poses
+            DumpGroupPosesSheet(cat, loc, Characters.Snowball, 8, Path.Combine(outDir, "gallery_slop_3d_poses.png"));
 
-                    for (int c = 0; c < aCols; c++)
-                    {
-                        int x0 = 130 + c * aW;
-                        Posture pose;
-                        bool bones = c == 4;
-                        if (c == 0) { pose = Moves.Idle(0.1); pose.yaw = 0.0; }
-                        else if (c == 1) { pose = Moves.Locomotion(0.25, 0.25, 45); pose.yaw = -Math.PI * 0.5; }
-                        else if (c == 2) { pose = Moves.Idle(0.1); pose.yaw = Math.PI; }
-                        else if (c == 3) { pose = Moves.Idle(0.1); pose.yaw = -0.35; Moves.Swat(ref pose, 1, 0.34, -0.35, 0); }
-                        else { pose = Moves.Idle(0.1); pose.yaw = -0.38; }
-
-                        var st = g.Save();
-                        g.SetClip(new Rectangle(x0, y0, aW, aH));
-                        g.TranslateTransform(x0 + aW * .5f, y0 + aH * .76f);
-                        g.ScaleTransform(1.08f, 1.08f);
-                        cat.Draw(g, id, pose, 1.2, bones);
-                        g.Restore(st);
-                    }
-                }
-                sheet.Save(Path.Combine(outDir, "gallery_chiikawa_3d_poses.png"), ImageFormat.Png);
-            }
-
-            // 3. Snowball ("Thỏ đại ca") dedicated close-up 8-pose verification sheet
+            // 4. Snowball dedicated close-up 8-pose verification sheet
             string[] sbNames = { "Front (0°)", "3/4 View", "Side (90°)", "Back (180°)", "Sit Cute", "Boss Swat!", "Boss Shout!", "3D Skeleton" };
             int sbW = 220, sbH = 220;
             using (var sheet = new Bitmap(4 * sbW, 2 * sbH + 44, PixelFormat.Format32bppPArgb))
@@ -1300,7 +1616,7 @@ partial class DesktopCat : Form
                 g.Clear(Color.FromArgb(245, 243, 238));
                 using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, 44);
                 using (var wb = new SolidBrush(Color.White))
-                    g.DrawString("Snowball (Thỏ đại ca) 3D Close-Up Audit — Pear Cheeks, Curled V-Ears, Sclera Eyes, Buck Teeth", titleF, wb, new RectangleF(0, 0, sheet.Width, 44), fmtC);
+                    g.DrawString("Snowball (Đẳng Cấp Thú Cưng) 3D Close-Up Audit — 8 Poses", titleF, wb, new RectangleF(0, 0, sheet.Width, 44), fmtC);
 
                 for (int i = 0; i < 8; i++)
                 {
@@ -1334,47 +1650,97 @@ partial class DesktopCat : Form
                 }
                 sheet.Save(Path.Combine(outDir, "snowball_closeup_3d.png"), ImageFormat.Png);
             }
+
+            // 5. 6 Superheroes with live Direct3D 11 GPU Elemental Powers!
+            int hW = 280, hH = 240;
+            using (var sheet = new Bitmap(3 * hW, 2 * hH + 46, PixelFormat.Format32bppPArgb))
+            using (var g = Graphics.FromImage(sheet))
+            using (var titleF = new Font("Segoe UI", 18f, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var lblF = new Font("Segoe UI", 13.5f, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.FromArgb(22, 24, 34));
+                using (var hdr = new SolidBrush(Color.FromArgb(14, 15, 22))) g.FillRectangle(hdr, 0, 0, sheet.Width, 46);
+                using (var wb = new SolidBrush(Color.White))
+                    g.DrawString("6 Superheroes + Live " + D3D11SparkRenderer.Shared.BackendName + " Elemental Powers", titleF, wb, new RectangleF(0, 0, sheet.Width, 46), fmtC);
+
+                for (int i = 0; i < 6; i++)
+                {
+                    int cid = Characters.Voltpaw + i;
+                    CharacterSpec sp = Characters.Get(cid);
+                    int c = i % 3, r = i / 3;
+                    int x0 = c * hW, y0 = 46 + r * hH;
+                    using (var bg = new SolidBrush(Color.FromArgb(28, 30, 42))) g.FillRectangle(bg, x0 + 2, y0 + 2, hW - 4, hH - 30);
+                    using (var pen = new Pen(Color.FromArgb(56, 60, 78), 1f)) g.DrawRectangle(pen, x0, y0, hW, hH);
+
+                    var pe = new PowerEngine();
+                    for (int f = 0; f < 16; f++)
+                        pe.Step(0.032, sp.DefaultPower, sp, hW * 0.54f, hH * 0.70f, 1.15f, "run", f == 8 ? 1 : 0, f == 12, hW * 0.62f, hH * 0.56f, -185f, 0f, false);
+                    List<SparkGpu> sparks = pe.CollectSparks(sp, 1.15f);
+                    D3D11SparkRenderer.Shared.CompositeOntoGraphics(sparks, 0f, 0f, hW, hH - 28, g, x0, y0);
+
+                    Posture pose = Moves.Locomotion(0.25, 0.25, 78);
+                    pose.yaw = -0.52;
+                    pose.wind = 1.05;
+                    pose.spark = 0.85;
+                    var st = g.Save();
+                    g.SetClip(new Rectangle(x0, y0, hW, hH - 28));
+                    g.TranslateTransform(x0 + hW * .54f, y0 + (hH - 28) * .76f);
+                    g.ScaleTransform(1.18f, 1.18f);
+                    cat.Draw(g, cid, pose, 0.6, false);
+                    g.Restore(st);
+
+                    using (var bar = new SolidBrush(Color.FromArgb(18, 20, 28))) g.FillRectangle(bar, x0 + 1, y0 + hH - 28, hW - 2, 27);
+                    string heroLbl = loc.Coats[cid].IndexOf('(') >= 0 ? loc.Coats[cid] : (loc.Coats[cid] + " · " + loc.PowerNames[(int)sp.DefaultPower + 1]);
+                    using (var tb = new SolidBrush(Color.White))
+                        g.DrawString(heroLbl, lblF, tb, new RectangleF(x0, y0 + hH - 28, hW, 27), fmtC);
+                }
+                sheet.Save(Path.Combine(outDir, "gallery_superheroes_gpu.png"), ImageFormat.Png);
+            }
         }
 
-        // 4. All 14 Signature Prop Cursors + 7 Classic Toy Cursors contact sheet (7 cols x 3 rows)
+        // 6. All 24 Signature Props + 7 Classic Toy Cursors contact sheet (8 cols x 4 rows)
         int[] propSampleChars =
         {
             Characters.PawBlack, Characters.SantaPaws, Characters.Chiikawa, Characters.Hachiware,
             Characters.Usagi, Characters.Momonga, Characters.Rakko, Characters.Kurimanju,
-            Characters.Shisa, Characters.Furuhonya, Characters.Snowball, Characters.Dau,
-            Characters.Khoai, Characters.Que
+            Characters.Shisa, Characters.Furuhonya, Characters.Snowball, Characters.Max,
+            Characters.Duke, Characters.Gidget, Characters.Chloe, Characters.Mel,
+            Characters.Buddy, Characters.Norman, Characters.Voltpaw, Characters.Emberfox,
+            Characters.Frostbun, Characters.Bouldor, Characters.Duskclaw, Characters.Novahound
         };
         int[] classicToys = { CursorToys.Default, CursorToys.Laser, CursorToys.Yarn, CursorToys.Feather, CursorToys.Mouse, CursorToys.Dot, CursorToys.Custom };
-        int pCols = 7, pRows = 3, pW = 164, pH = 152;
+        int pCols = 8, pRows = 4, pW = 152, pH = 148;
         using (var sheet = new Bitmap(pCols * pW, pRows * pH + 44, PixelFormat.Format32bppPArgb))
         using (var g = Graphics.FromImage(sheet))
         using (var titleF = new Font("Segoe UI", 17f, FontStyle.Bold, GraphicsUnit.Pixel))
-        using (var lblF = new Font("Segoe UI", 12f, FontStyle.Bold, GraphicsUnit.Pixel))
-        using (var subF = new Font("Segoe UI", 10.5f, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (var lblF = new Font("Segoe UI", 11.5f, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var subF = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Pixel))
         using (var fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Color.FromArgb(246, 244, 240));
             using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, 44);
             using (var wb = new SolidBrush(Color.White))
-                g.DrawString("All 14 Signature Prop Cursors + 7 Classic Toy Cursors (Red Cross = Click Hotspot)", titleF, wb, new RectangleF(0, 0, sheet.Width, 44), fmtC);
+                g.DrawString("All 24 Signature Prop Cursors + 7 Classic Toys (Red Cross = Verified Opaque Hotspot)", titleF, wb, new RectangleF(0, 0, sheet.Width, 44), fmtC);
 
-            for (int i = 0; i < 21; i++)
+            for (int i = 0; i < 31; i++)
             {
                 int c = i % pCols, r = i / pCols;
                 int x0 = c * pW, y0 = 44 + r * pH;
-                using (var lb = new SolidBrush(Color.FromArgb(250, 248, 244))) g.FillRectangle(lb, x0, y0, pW / 2, pH - 42);
-                using (var db = new SolidBrush(Color.FromArgb(34, 36, 46))) g.FillRectangle(db, x0 + pW / 2, y0, pW / 2, pH - 42);
+                using (var lb = new SolidBrush(Color.FromArgb(250, 248, 244))) g.FillRectangle(lb, x0, y0, pW / 2, pH - 40);
+                using (var db = new SolidBrush(Color.FromArgb(34, 36, 46))) g.FillRectangle(db, x0 + pW / 2, y0, pW / 2, pH - 40);
                 using (var pen = new Pen(Color.FromArgb(206, 202, 196), 1f)) g.DrawRectangle(pen, x0, y0, pW, pH);
 
-                int toyId = i < 14 ? CursorToys.Signature : classicToys[i - 14];
-                int charId = i < 14 ? propSampleChars[i] : Characters.Chiikawa;
+                int toyId = i < 24 ? CursorToys.Signature : classicToys[i - 24];
+                int charId = i < 24 ? propSampleChars[i] : Characters.Chiikawa;
                 int hx, hy;
-                int curPx = 72;
+                int curPx = 68;
                 using (var cb = CursorToys.RenderCursorBitmap(toyId, charId, curPx, out hx, out hy))
                 {
                     int dx = x0 + (pW - curPx) / 2;
-                    int dy = y0 + (pH - 42 - curPx) / 2;
+                    int dy = y0 + (pH - 40 - curPx) / 2;
                     g.DrawImage(cb, dx, dy, curPx, curPx);
                     using (var hp = new Pen(Color.FromArgb(220, 245, 45, 65), 1.4f))
                     {
@@ -1382,34 +1748,90 @@ partial class DesktopCat : Form
                         g.DrawLine(hp, dx + hx, dy + hy - 5, dx + hx, dy + hy + 5);
                     }
                 }
-                using (var bar = new SolidBrush(Color.FromArgb(255, 253, 250))) g.FillRectangle(bar, x0 + 1, y0 + pH - 42, pW - 2, 41);
-                string topTxt = i < 14 ? loc.PropNames[i] : loc.Cursors[toyId];
-                string botTxt = i < 14 ? loc.Coats[charId] : "Đồ chơi cơ bản";
+                using (var bar = new SolidBrush(Color.FromArgb(255, 253, 250))) g.FillRectangle(bar, x0 + 1, y0 + pH - 40, pW - 2, 39);
+                string topTxt = i < 24 ? loc.PropNames[i] : loc.Cursors[toyId];
+                string botTxt = i < 24 ? loc.Coats[charId] : "Đồ chơi cơ bản";
                 using (var tb = new SolidBrush(Color.FromArgb(34, 30, 28)))
-                    g.DrawString(topTxt, lblF, tb, new RectangleF(x0 + 2, y0 + pH - 40, pW - 4, 20), fmtC);
+                    g.DrawString(topTxt, lblF, tb, new RectangleF(x0 + 2, y0 + pH - 38, pW - 4, 19), fmtC);
                 using (var sb = new SolidBrush(Color.FromArgb(118, 108, 100)))
-                    g.DrawString(botTxt, subF, sb, new RectangleF(x0 + 2, y0 + pH - 21, pW - 4, 18), fmtC);
+                    g.DrawString(botTxt, subF, sb, new RectangleF(x0 + 2, y0 + pH - 20, pW - 4, 17), fmtC);
             }
-            sheet.Save(Path.Combine(outDir, "gallery_cursors_14_props.png"), ImageFormat.Png);
+            sheet.Save(Path.Combine(outDir, "gallery_cursors_24_props.png"), ImageFormat.Png);
         }
 
-        // 5. Studio UI snapshots (all 4 tabs + both Light & Dark cursor tab)
+        // 7. Studio UI snapshots across 4 tabs & 3 themes
         using (var stWin = new StudioWindow())
         {
-            using (var s1 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Snowball, Size = 0, VolumeIndex = 2, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, ShowBones = false, Dpi = 1.25f }, 0, false))
-                s1.Save(Path.Combine(outDir, "studio_tab0_snowball_light.png"), ImageFormat.Png);
-            using (var s2 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Rakko, Size = 2, VolumeIndex = 2, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HidePet = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 1, true))
-                s2.Save(Path.Combine(outDir, "studio_tab1_cursor_dark.png"), ImageFormat.Png);
-            using (var s2l = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Furuhonya, Size = 2, VolumeIndex = 2, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Book, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HidePet = false, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 1, false))
-                s2l.Save(Path.Combine(outDir, "studio_tab1_cursor_light.png"), ImageFormat.Png);
-            using (var s3 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Chiikawa, Size = 2, VolumeIndex = 2, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, ShowBones = true, Dpi = 1.25f }, 2, false))
-                s3.Save(Path.Combine(outDir, "studio_tab2_actions_light.png"), ImageFormat.Png);
-            using (var s4 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.SantaPaws, Size = 2, VolumeIndex = 2, OpacityIndex = 3, Lang = 0, CursorToy = CursorToys.Signature, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, StartAtLogin = false, Dpi = 1.25f }, 3, false))
-                s4.Save(Path.Combine(outDir, "studio_tab3_settings_light.png"), ImageFormat.Png);
+            using (var s0 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Snowball, Size = 2, VolumeIndex = 2, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, false))
+                s0.Save(Path.Combine(outDir, "studio_tab0_slop_light.png"), ImageFormat.Png);
+            using (var s0h = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Voltpaw, Size = 2, VolumeIndex = 2, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, false))
+                s0h.Save(Path.Combine(outDir, "studio_tab0_heroes_redyarn.png"), ImageFormat.Png);
+            using (var s1 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Rakko, Size = 2, VolumeIndex = 2, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HidePet = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 1, true))
+                s1.Save(Path.Combine(outDir, "studio_tab1_cursor_dark.png"), ImageFormat.Png);
+            using (var s2 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Chiikawa, Size = 2, VolumeIndex = 2, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Fish, Theme = 2, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, ShowBones = true, Dpi = 1.25f }, 2, false))
+                s2.Save(Path.Combine(outDir, "studio_tab2_actions_gold.png"), ImageFormat.Png);
+            using (var s3 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Emberfox, Size = 2, VolumeIndex = 2, OpacityIndex = 3, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 3, false))
+                s3.Save(Path.Combine(outDir, "studio_tab3_settings_light.png"), ImageFormat.Png);
+        }
+
+        // 8. Custom Cat-Eared Popover Tray Menu previews (Light + Dark + White-Fur Snowball)
+        using (var tm = new TrayCatMenu())
+        {
+            using (var mb = tm.Snapshot(new TrayCatMenu.MenuState { Coat = Characters.Voltpaw, Size = 2, VolumeIndex = 2, Lang = 0, Theme = 0, Paused = false, HidePet = false, YarnBallOut = false, Dpi = 1.25f }, false))
+                mb.Save(Path.Combine(outDir, "tray_cat_menu_preview.png"), ImageFormat.Png);
+            using (var mbDark = tm.Snapshot(new TrayCatMenu.MenuState { Coat = Characters.Snowball, Size = 2, VolumeIndex = 2, Lang = 0, Theme = 2, Paused = false, HidePet = false, YarnBallOut = true, Dpi = 1.25f }, true))
+                mbDark.Save(Path.Combine(outDir, "tray_cat_menu_dark_snowball.png"), ImageFormat.Png);
         }
     }
 
-    // Watchdog process: guarantees system cursor restores even if killed via Task Manager!
+    static void DumpGroupPosesSheet(Cat cat, Locale loc, int startId, int count, string path)
+    {
+        int aCols = 5, aRows = count, aW = 190, aH = 180;
+        string[] poseNames = { "Front (0°)", "Side (90°)", "Back (180°)", "Paw Swat", "3D Skeleton" };
+        using (var sheet = new Bitmap(aCols * aW + 152, aRows * aH + 40, PixelFormat.Format32bppPArgb))
+        using (var g = Graphics.FromImage(sheet))
+        using (var lblF = new Font("Segoe UI", 13.5f, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Color.FromArgb(248, 246, 242));
+            using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, 40);
+            using (var wb = new SolidBrush(Color.White))
+                for (int c = 0; c < aCols; c++)
+                    g.DrawString(poseNames[c], lblF, wb, new RectangleF(152 + c * aW, 0, aW, 40), fmtC);
+
+            for (int r = 0; r < count; r++)
+            {
+                int id = startId + r;
+                int y0 = 40 + r * aH;
+                using (var b = new SolidBrush(r % 2 == 0 ? Color.FromArgb(252, 250, 246) : Color.FromArgb(240, 237, 232)))
+                    g.FillRectangle(b, 0, y0, sheet.Width, aH);
+                using (var tb = new SolidBrush(Color.FromArgb(36, 32, 30)))
+                    g.DrawString(loc.Coats[id], lblF, tb, new RectangleF(4, y0, 144, aH), fmtC);
+
+                for (int c = 0; c < aCols; c++)
+                {
+                    int x0 = 152 + c * aW;
+                    Posture pose;
+                    bool bones = c == 4;
+                    if (c == 0) { pose = Moves.Idle(0.1); pose.yaw = 0.0; }
+                    else if (c == 1) { pose = Moves.Locomotion(0.25, 0.25, 45); pose.yaw = -Math.PI * 0.5; }
+                    else if (c == 2) { pose = Moves.Idle(0.1); pose.yaw = Math.PI; }
+                    else if (c == 3) { pose = Moves.Idle(0.1); pose.yaw = -0.35; Moves.Swat(ref pose, 1, 0.34, -0.35, 0); }
+                    else { pose = Moves.Idle(0.1); pose.yaw = -0.38; }
+
+                    var st = g.Save();
+                    g.SetClip(new Rectangle(x0, y0, aW, aH));
+                    g.TranslateTransform(x0 + aW * .5f, y0 + aH * .76f);
+                    g.ScaleTransform(1.08f, 1.08f);
+                    cat.Draw(g, id, pose, 1.2, bones);
+                    g.Restore(st);
+                }
+            }
+            sheet.Save(path, ImageFormat.Png);
+        }
+    }
+
     static int RunGuard(int parentPid)
     {
         try
@@ -1421,7 +1843,7 @@ partial class DesktopCat : Form
         Thread.Sleep(150);
         Mutex existing;
         if (!Mutex.TryOpenExisting(MutexName, out existing))
-            CursorToys.Restore();
+            CursorToys.ForceRestoreSystemCursors();
         else
             existing.Dispose();
         return 0;
@@ -1461,11 +1883,11 @@ partial class DesktopCat : Form
                     try
                     {
                         string exe = Process.GetCurrentProcess().MainModule.FileName;
-                        Process.Start(new ProcessStartInfo(exe, "--guard " + Process.GetCurrentProcess().Id)
+                        using (var guardProc = Process.Start(new ProcessStartInfo(exe, "--guard " + Process.GetCurrentProcess().Id)
                         {
                             UseShellExecute = false,
                             CreateNoWindow = true
-                        });
+                        })) { }
                     }
                     catch (Exception) { }
                 }

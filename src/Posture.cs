@@ -76,7 +76,11 @@ internal struct Posture
     public double tailRise,tailSide,bend,hook,ripple,wave,ground;
     public double open,gazeX,gazeY,happy,dizzy,mouth;
     public double snooze,hearts,stars,slapL,slapR,call,spinner,phase;
-    public double smile,blush,spark,stretch,tiltTip,pupil;
+    public double smile,blush,spark,stretch,tiltTip,pupil,wind;
+    // Autonomous idle toy overlay parameters (from cat-cursor v1.4 Toys)
+    public int idleToyKind;
+    public double idleToyTime, idleToyShow;
+
     public V Foot(int i) { return i==0?fl:i==1?fr:i==2?bl:br; }
     public double Curl(int i) { return i==0?curlFL:i==1?curlFR:i==2?curlBL:curlBR; }
     public void Put(int i,V point)
@@ -93,7 +97,6 @@ internal struct Posture
             open=1,scale=1,ground=1,tailRise=.873,bend=.83};
         return p;
     }
-
 
     public static Posture Mix(Posture a,Posture b,double t,double tail=-1)
     {
@@ -154,6 +157,10 @@ internal struct Posture
         a.stretch=Ease.Mix(a.stretch,b.stretch,t);
         a.tiltTip=Ease.Mix(a.tiltTip,b.tiltTip,t);
         a.pupil=Ease.Mix(a.pupil,b.pupil,t);
+        a.wind=Ease.Mix(a.wind,b.wind,t);
+        a.idleToyKind = b.idleToyShow > a.idleToyShow ? b.idleToyKind : a.idleToyKind;
+        a.idleToyTime = b.idleToyShow > a.idleToyShow ? b.idleToyTime : a.idleToyTime;
+        a.idleToyShow = Ease.Mix(a.idleToyShow, b.idleToyShow, t);
         return a;
     }
 }
