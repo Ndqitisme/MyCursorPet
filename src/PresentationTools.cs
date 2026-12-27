@@ -53,6 +53,7 @@ sealed class LiveScreenDrawOverlay : Form
     float strokeW = 3.5f;
     AnnotationItem draft;
     double lastRedrawMs = -100;
+    bool hasShown;
 
     IntPtr dc, dib, bits, prevObj;
     Bitmap surface;
@@ -83,7 +84,7 @@ sealed class LiveScreenDrawOverlay : Form
         Text = "MyCursorPet Live Screen Draw";
 
         AllocateSurface(monBounds.Width, monBounds.Height);
-        Shown += delegate { Bounds = monBounds; Redraw(true); Activate(); };
+        Shown += delegate { hasShown = true; Bounds = monBounds; Redraw(true); Activate(); };
     }
 
     protected override CreateParams CreateParams
@@ -99,7 +100,14 @@ sealed class LiveScreenDrawOverlay : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        DesktopSense.HardenLayeredHwnd(Handle);
         if (surface != null) Redraw(true);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (DesktopSense.HandleLayeredWndProc(ref m, Handle, clickThrough: false, noActivate: false, onReset: delegate { Redraw(true); })) return;
+        base.WndProc(ref m);
     }
 
     void AllocateSurface(int w, int h)
@@ -217,13 +225,22 @@ sealed class LiveScreenDrawOverlay : Form
                 btns.Add(new Btn { Rect = r, Tag = acts[i, 0] });
                 x += 46;
             }
+            g.Flush(FlushIntention.Sync);
         }
 
+        DesktopSense.FlushGdi();
         var origin = monBounds.Location;
         var size = monBounds.Size;
         var src = Point.Empty;
         var blend = new Blend { opacity = 255, alpha = 1 };
-        UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2);
+        if (!UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
+        {
+            if (Visible && !IsDisposed)
+            {
+                if (hasShown) Close();
+                else Hide();
+            }
+        }
     }
 
     static void DrawLiveItem(Graphics g, AnnotationItem it)
@@ -384,7 +401,7 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
     Point lastCursor = new Point(int.MinValue, int.MinValue);
     int radius = 145;
     int darkAlpha = 165;
-    bool disposed;
+    bool visible, disposed;
     public bool Active { get; private set; }
 
     public SpotlightOverlay()
@@ -399,8 +416,10 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
         {
             timer.Stop();
             Active = false;
+            visible = false;
             ReleaseSurface();
         }
+        if (DesktopSense.HandleLayeredWndProc(ref m, Handle, true, delegate { lastCursor = new Point(int.MinValue, int.MinValue); })) return;
         base.WndProc(ref m);
     }
 
@@ -425,11 +444,11 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
                 Style = unchecked((int)0x80000000),
                 ExStyle = 0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000
             });
+            DesktopSense.HardenLayeredHwnd(Handle);
         }
         Active = true;
         lastCursor = new Point(int.MinValue, int.MinValue);
         Step();
-        if (Handle != IntPtr.Zero) ShowWindow(Handle, 8);
         timer.Start();
     }
 
@@ -437,7 +456,8 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
     {
         timer.Stop();
         Active = false;
-        if (Handle != IntPtr.Zero) ShowWindow(Handle, 0);
+        if (visible && Handle != IntPtr.Zero) ShowWindow(Handle, 0);
+        visible = false;
         ReleaseSurface();
     }
 
@@ -481,16 +501,20 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
         prevSpotRect = Rectangle.Empty;
     }
 
-    unsafe void Step()
+    unsafe bool Step()
     {
-        if (!Active || Handle == IntPtr.Zero) return;
+        if (!Active || Handle == IntPtr.Zero) return false;
         Point cp = Cursor.Position;
         Rectangle mb = Screen.FromPoint(cp).Bounds;
-        if (cp == lastCursor && mb == monBounds) return;
+        if (cp == lastCursor && mb == monBounds && visible) return true;
         lastCursor = cp;
         monBounds = mb;
 
-        if (!EnsureSurface(mb.Width, mb.Height)) return;
+        if (!EnsureSurface(mb.Width, mb.Height))
+        {
+            if (visible) { ShowWindow(Handle, 0); visible = false; }
+            return false;
+        }
 
         int w = bufW, h = bufH;
         int darkPx = (darkAlpha << 24);
@@ -540,11 +564,18 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
         }
         else prevSpotRect = Rectangle.Empty;
 
+        DesktopSense.FlushGdi();
         var origin = mb.Location;
         var size = mb.Size;
         var src = Point.Empty;
         var blend = new Blend { opacity = 255, alpha = 1 };
-        UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2);
+        if (UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
+        {
+            if (!visible) { ShowWindow(Handle, 8); visible = true; }
+            return true;
+        }
+        if (visible) { ShowWindow(Handle, 0); visible = false; }
+        return false;
     }
 
     public void Dispose()
@@ -588,7 +619,7 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
     Bitmap lensBmp, grabBmp;
     int zoom = 3;
     int errBackoff;
-    bool disposed;
+    bool visible, disposed;
     public bool Active { get; private set; }
 
     public LiveMagnifierOverlay()
@@ -604,8 +635,10 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
         {
             timer.Stop();
             Active = false;
+            visible = false;
             ReleaseSurface();
         }
+        if (DesktopSense.HandleLayeredWndProc(ref m, Handle, true, null)) return;
         base.WndProc(ref m);
     }
 
@@ -623,12 +656,12 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
                 Style = unchecked((int)0x80000000),
                 ExStyle = 0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000
             });
+            DesktopSense.HardenLayeredHwnd(Handle);
         }
         if (!EnsureSurface()) return;
         Active = true;
         errBackoff = 0;
         Step();
-        if (Handle != IntPtr.Zero) ShowWindow(Handle, 8);
         timer.Start();
     }
 
@@ -636,7 +669,8 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
     {
         timer.Stop();
         Active = false;
-        if (Handle != IntPtr.Zero) ShowWindow(Handle, 0);
+        if (visible && Handle != IntPtr.Zero) ShowWindow(Handle, 0);
+        visible = false;
         ReleaseSurface();
     }
 
@@ -684,10 +718,10 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
         }
     }
 
-    void Step()
+    bool Step()
     {
-        if (!Active || lensBmp == null || Handle == IntPtr.Zero) return;
-        if (errBackoff > 0) { errBackoff--; return; }
+        if (!Active || lensBmp == null || Handle == IntPtr.Zero) return false;
+        if (errBackoff > 0) { errBackoff--; return false; }
 
         Point cp = Cursor.Position;
         int srcSide = Math.Max(24, LensSize / zoom);
@@ -732,17 +766,27 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
                 var pill = new RectangleF(LensSize / 2f - 22f, LensSize - 28f, 44f, 18f);
                 g.FillRectangle(pillBg, pill);
                 g.DrawString(zoom + "×", pillFont, whiteBrush, pill, fmtC);
+                g.Flush(FlushIntention.Sync);
             }
 
+            DesktopSense.FlushGdi();
             var origin = new Point(ox, oy);
             var size = new Size(LensSize, LensSize);
             var src = Point.Empty;
             var blend = new Blend { opacity = 255, alpha = 1 };
-            UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2);
+            if (UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
+            {
+                if (!visible) { ShowWindow(Handle, 8); visible = true; }
+                return true;
+            }
+            if (visible) { ShowWindow(Handle, 0); visible = false; }
+            return false;
         }
         catch (Exception)
         {
+            if (visible && Handle != IntPtr.Zero) { ShowWindow(Handle, 0); visible = false; }
             errBackoff = 15; // Graceful backoff during UAC / Lock Screen (~360ms)
+            return false;
         }
     }
 
@@ -822,6 +866,7 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
             visible = false;
             ReleaseSurface();
         }
+        if (DesktopSense.HandleLayeredWndProc(ref m, Handle, true, null)) return;
         base.WndProc(ref m);
     }
 
@@ -838,6 +883,7 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
                 Style = unchecked((int)0x80000000),
                 ExStyle = 0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000
             });
+            DesktopSense.HardenLayeredHwnd(Handle);
         }
         // Snapshot currently held keys/buttons so opening click/hotkey never emits ghost ripple or combo!
         for (int i = 0; i < MouseVks.Length; i++) prevDown[MouseVks[i]] = IsDown(MouseVks[i]);
@@ -1045,14 +1091,23 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
                     g.DrawString(currentCombo, hudFont, wb, pr, fmtC);
                 }
             }
+            g.Flush(FlushIntention.Sync);
         }
 
+        DesktopSense.FlushGdi();
         var origin = mb.Location;
         var size = mb.Size;
         var src = Point.Empty;
         var blend = new Blend { opacity = 255, alpha = 1 };
-        UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2);
-        if (!visible) { ShowWindow(Handle, 8); visible = true; }
+        if (UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
+        {
+            if (!visible) { ShowWindow(Handle, 8); visible = true; }
+        }
+        else if (visible)
+        {
+            ShowWindow(Handle, 0);
+            visible = false;
+        }
     }
 
     static GraphicsPath MakePill(RectangleF r, float rad)

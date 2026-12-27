@@ -69,7 +69,7 @@ internal sealed class PowerEngine
     readonly List<PointF> pathPts = new List<PointF>(64);
     readonly List<double> pathAge = new List<double>(64);
     readonly float[][] strands = new float[4][];
-    double clock, strandAt, nextIdle = 1.2;
+    double clock, strandAt, nextIdle = 1.2, nextStateBurst;
     float owed;
     PowerKind kind = PowerKind.None;
 
@@ -96,6 +96,7 @@ internal sealed class PowerEngine
         arcs.Clear();
         trail.Clear();
         owed = 0;
+        nextStateBurst = 0;
     }
 
     float Rand(float a, float b) { return a + (float)rng.NextDouble() * (b - a); }
@@ -211,7 +212,7 @@ internal sealed class PowerEngine
         float dx = feetX - lastX, dy = feetY - lastY;
         float dist = (float)Math.Sqrt(dx * dx + dy * dy);
         float speed = dist / Math.Max(d, 0.001f) / Math.Max(0.25f, k);
-        bool fast = state == "run" || state == "pounce" || ((state == "walk" || state == "stretch") && speed > 145f) || Math.Abs(driftX) > 40f;
+        bool fast = state == "run" || state == "pounce" || state == "heroHover" || state == "victoryDance" || state == "drift" || ((state == "walk" || state == "stretch") && speed > 145f) || Math.Abs(driftX) > 40f;
         trail.Add(new TrailSample { x = feetX, y = feetY, t = clock, on = fast });
         if (trail.Count > 48) trail.RemoveAt(0);
 
@@ -267,10 +268,13 @@ internal sealed class PowerEngine
 
         if (hit > 0)
             Burst(pawX, pawY, k, mr, mg, mb, sr, sg, sb, hit == 3 ? 1.5f : 1.0f, feetY);
-        if (voice || state == "spinFall")
+        if (voice || state == "spinFall" || state == "heroHover" || state == "victoryDance" || state == "drift")
         {
-            if (voice || (clock - strandAt < 0.05 && bits.Count < 16))
+            if (voice || (clock >= nextStateBurst && bits.Count < 16 && arcs.Count < 8))
+            {
                 Burst(bodyX, bodyY, k, mr, mg, mb, sr, sg, sb, 1.25f, feetY);
+                if (!voice) nextStateBurst = clock + 0.16;
+            }
         }
 
         if ((state == "idle" || state == "sit") && clock > nextIdle)
@@ -622,6 +626,7 @@ internal sealed unsafe class D3D11SparkRenderer
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void CopyResFn(IntPtr ctx, IntPtr dst, IntPtr src);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void UpdateSubFn(IntPtr ctx, IntPtr dst, uint sub, IntPtr box, void* src, uint rowP, uint depP);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void ClearRtvFn(IntPtr ctx, IntPtr rtv, float* rgba);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void FlushFn(IntPtr ctx);
 
     [DllImport("d3d11.dll")] static extern int D3D11CreateDevice(IntPtr adapter, int type, IntPtr sw, uint flags, IntPtr levels, uint nLevels, uint sdk, out IntPtr dev, out int fl, out IntPtr ctx);
     [DllImport("d3dcompiler_47.dll")] static extern int D3DCompile(byte[] src, IntPtr len, string name, IntPtr defs, IntPtr inc, string entry, string target, uint f1, uint f2, out IntPtr code, out IntPtr err);
@@ -667,14 +672,15 @@ float4 ps(VOut inp) : SV_Target {
         float w = lerp(inp.shape.x, inp.shape.y, t);
         float d = length(p - a - ba * t);
         float edge = clamp(0.5 - (d - w * 1.25 - 0.5) / aa, 0.0, 1.0);
-        float glow = 0.34 * exp(-d * d / (w * w * 5.0 + 2.0)) * step(0.05, w);
-        float al = max(edge, glow) * A;
-        return float4(col * al, al);
+        float fadeEdge = 1.0 - smoothstep(w * 2.4 + 1.0, w * 4.0 + 2.0, d);
+        float glow = 0.34 * exp(-d * d / (w * w * 5.0 + 2.0)) * fadeEdge * step(0.05, w);
+        float al = saturate(max(edge, glow) * A);
+        return float4(saturate(col) * al, al);
     }
     if (kind == 7) {
         float2 ba = b - a;
         float t = clamp(dot(p - a, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0);
-        float al = clamp(0.5 - (length(p - a - ba * t) - lerp(inp.shape.x, inp.shape.y, t) * 0.55) / aa, 0.0, 1.0) * A;
+        float al = saturate(clamp(0.5 - (length(p - a - ba * t) - lerp(inp.shape.x, inp.shape.y, t) * 0.55) / aa, 0.0, 1.0) * A);
         return float4(al, al, al, al);
     }
     float2 q = float2(p.x - a.x, a.y - p.y) / max(r, 0.01);
@@ -683,9 +689,9 @@ float4 ps(VOut inp) : SV_Target {
     float2 g = float2(q.x * cs + q.y * sn, -q.x * sn + q.y * cs);
     if (kind == 1) {
         float d = length(float2(q.x * (1.0 + max(0.0, q.y) * 0.55), q.y * (q.y > 0.0 ? 0.78 : 1.0)));
-        float al = smoothstep(1.0, 0.72, d) * A;
-        float3 hot = lerp(col, float3(1.0, 0.96, 0.72), smoothstep(0.62, 0.1, length(q + float2(0.0, 0.22))));
-        return float4(hot * al, al);
+        float al = saturate((1.0 - smoothstep(0.72, 1.0, d)) * A);
+        float3 hot = lerp(col, float3(1.0, 0.96, 0.72), 1.0 - smoothstep(0.1, 0.62, length(q + float2(0.0, 0.22))));
+        return float4(saturate(hot) * al, al);
     }
     if (kind == 2) {
         float an = (dot(g, g) > 1e-6) ? atan2(g.y, g.x) : 0.0;
@@ -697,33 +703,33 @@ float4 ps(VOut inp) : SV_Target {
         d = min(d, max(abs(n.y - n.x) - 0.09, max(n.x - 0.26, -n.x)));
         float in1 = clamp(0.5 - d / e, 0.0, 1.0);
         float rim = clamp(0.5 - (d - 0.13) / e, 0.0, 1.0) * 0.85;
-        float al = max(in1, rim) * A;
-        return float4(lerp(col, float3(1.0, 1.0, 1.0), in1) * al, al);
+        float al = saturate(max(in1, rim) * A);
+        return float4(saturate(lerp(col, float3(1.0, 1.0, 1.0), in1)) * al, al);
     }
     if (kind == 3) {
         float2 h = abs(g);
         float d = (sqrt(h.x) + sqrt(h.y)) - 1.0;
         float al = clamp(0.5 - d / (e * 1.5 + 0.02), 0.0, 1.0);
         float glow = 0.25 * exp(-dot(g, g) * 5.0);
-        float k2 = max(al, glow) * A;
-        return float4(lerp(col, float3(1.0, 1.0, 1.0), smoothstep(-0.35, -0.75, d)) * k2, k2);
+        float k2 = saturate(max(al, glow) * A);
+        return float4(saturate(lerp(col, float3(1.0, 1.0, 1.0), 1.0 - smoothstep(-0.75, -0.35, d))) * k2, k2);
     }
     if (kind == 4) {
         float2 h = float2(q.x, q.y / 0.5);
         float d = abs(length(h) - 0.86) - 0.09;
-        float al = clamp(0.5 - d / (e * 1.6), 0.0, 1.0) * A * 0.9;
-        return float4(col * al, al);
+        float al = saturate(clamp(0.5 - d / (e * 1.6), 0.0, 1.0) * A * 0.9);
+        return float4(saturate(col) * al, al);
     }
     if (kind == 5) {
         float d = min(length(g - float2(0.25, 0.1)) / 0.72, min(length(g + float2(0.32, -0.08)) / 0.62, length(g + float2(0.0, 0.28)) / 0.66));
-        float al = smoothstep(1.0, 0.55, d) * A;
-        return float4(col * al, al);
+        float al = saturate((1.0 - smoothstep(0.55, 1.0, d)) * A);
+        return float4(saturate(col) * al, al);
     }
     float dr = max(max(abs(g.x), abs(g.y)), (abs(g.x) + abs(g.y)) * 0.72) - 0.8;
     float inn = clamp(0.5 - (dr + 0.16) / e, 0.0, 1.0);
-    float all = clamp(0.5 - dr / e, 0.0, 1.0) * A;
-    float3 rc = lerp(float3(0.98, 0.97, 0.95), col * (q.y > 0.0 ? 1.12 : 0.85), inn);
-    return float4(rc * all, all);
+    float all = saturate(clamp(0.5 - dr / e, 0.0, 1.0) * A);
+    float3 rc = saturate(lerp(float3(0.98, 0.97, 0.95), saturate(col * (q.y > 0.0 ? 1.12 : 0.85)), inn));
+    return float4(min(rc * all, all), all);
 }
 ";
 
@@ -759,6 +765,7 @@ float4 ps(VOut inp) : SV_Target {
     CopyResFn fnCopyResource;
     UpdateSubFn fnUpdateSubresource;
     ClearRtvFn fnClearRtv;
+    FlushFn fnFlush;
 
     static T Bind<T>(IntPtr comObj, int slot) where T : class
     {
@@ -828,6 +835,7 @@ float4 ps(VOut inp) : SV_Target {
             fnCopyResource = Bind<CopyResFn>(ctx, 47);
             fnUpdateSubresource = Bind<UpdateSubFn>(ctx, 48);
             fnClearRtv = Bind<ClearRtvFn>(ctx, 50);
+            fnFlush = Bind<FlushFn>(ctx, 111);
 
             IntPtr vsBlob = Compile("vs", "vs_4_0");
             IntPtr psBlob = Compile("ps", "ps_4_0");
@@ -906,9 +914,13 @@ float4 ps(VOut inp) : SV_Target {
 
     void FreeTarget(Target t)
     {
+        if (ctx != IntPtr.Zero && fnOMSetRtv != null)
+            fnOMSetRtv(ctx, 0u, null, IntPtr.Zero);
         Release(ref t.rtv);
         Release(ref t.tex);
         Release(ref t.staging);
+        if (ctx != IntPtr.Zero && fnFlush != null)
+            fnFlush(ctx);
     }
 
     void CleanupD3D11()
@@ -924,6 +936,8 @@ float4 ps(VOut inp) : SV_Target {
         Release(ref vs);
         Release(ref ctx);
         Release(ref dev);
+        fnOMSetRtv = null;
+        fnFlush = null;
         IsD3D11Active = false;
         IsGpuHardware = false;
     }
@@ -975,20 +989,29 @@ float4 ps(VOut inp) : SV_Target {
     }
 
     // Renders sparks into premultiplied BGRA DIBSection memory (width x height, top-down).
-    public void RenderToDib(List<SparkGpu> sparks, float viewX, float viewY, IntPtr dstBits, int w, int h, Func<Graphics> gdiFallbackProvider)
+    public bool RenderToDib(List<SparkGpu> sparks, float viewX, float viewY, IntPtr dstBits, int w, int h, Func<Graphics> gdiFallbackProvider)
     {
-        if (sparks == null || sparks.Count == 0 || w <= 0 || h <= 0) return;
+        if (sparks == null || sparks.Count == 0 || dstBits == IntPtr.Zero || w <= 0 || h <= 0) return false;
         lock (Gate)
         {
             if (RenderLockedWithRetry(sparks, viewX, viewY, dstBits, w * 4, w, h))
-                return;
+                return true;
         }
         Graphics gdiFallback = gdiFallbackProvider != null ? gdiFallbackProvider() : null;
         if (gdiFallback != null)
         {
             gdiFallback.Clear(Color.Transparent);
             RenderGdiFallback(sparks, viewX, viewY, gdiFallback);
+            gdiFallback.Flush(FlushIntention.Sync);
+            DesktopSense.FlushGdi();
+            return true;
         }
+        int total = w * h;
+        long* p = (long*)dstBits;
+        int quads = total >> 1;
+        while (quads-- > 0) *p++ = 0;
+        if ((total & 1) != 0) *(int*)p = 0;
+        return false;
     }
 
     bool TryRenderD3D11(List<SparkGpu> sparks, float viewX, float viewY, IntPtr dstBits, int dstStride, int w, int h)
@@ -1174,6 +1197,9 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
     Bitmap bmp;
     Graphics bmpG;
     int bufW, bufH, smallFrames;
+    Point lastOrigin;
+    Size lastSize;
+    byte lastOpacity = 255;
     bool visible, affinitySet, currentHide;
 
     public bool Active { get { return visible; } }
@@ -1181,17 +1207,26 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
     void EnsureWindow()
     {
         if (Handle != IntPtr.Zero) return;
+        affinitySet = false;
+        visible = false;
         CreateHandle(new CreateParams
         {
             Caption = "MyCursorPet Power Layer",
             Style = unchecked((int)0x80000000),
             ExStyle = 0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000
         });
+        DesktopSense.HardenLayeredHwnd(Handle);
     }
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == 0x84) { m.Result = new IntPtr(-1); return; }
+        if (m.Msg == 0x0082) // WM_NCDESTROY
+        {
+            visible = false;
+            affinitySet = false;
+            ReleaseSurface();
+        }
+        if (DesktopSense.HandleLayeredWndProc(ref m, Handle, true, null)) return;
         base.WndProc(ref m);
     }
 
@@ -1241,11 +1276,23 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
     public void SetCaptureHide(bool hide)
     {
         currentHide = hide;
-        if (Handle != IntPtr.Zero)
+        if (visible && Handle != IntPtr.Zero)
         {
-            SetWindowDisplayAffinity(Handle, hide ? 0x11u : 0x00u);
             affinitySet = true;
+            if (SetWindowDisplayAffinity(Handle, hide ? 0x11u : 0x00u) && dc != IntPtr.Zero && lastSize.Width > 0 && lastSize.Height > 0)
+            {
+                var origin = lastOrigin;
+                var size = lastSize;
+                var src = Point.Empty;
+                var blend = new Blend { opacity = lastOpacity, alpha = 1 };
+                if (!UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
+                {
+                    ShowWindow(Handle, 0);
+                    visible = false;
+                }
+            }
         }
+        else affinitySet = false;
     }
 
     public void HideOverlay()
@@ -1257,7 +1304,7 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
     public void RaiseBehind(IntPtr petHwnd)
     {
         if (visible && Handle != IntPtr.Zero && petHwnd != IntPtr.Zero)
-            SetWindowPos(Handle, petHwnd, 0, 0, 0, 0, 0x413);
+            SetWindowPos(Handle, petHwnd, 0, 0, 0, 0, 0x041B);
     }
 
     public void Step(
@@ -1292,10 +1339,11 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
         }
 
         // Quantize bbox to 64px buckets with shrink hysteresis so running flames/bolts never thrash DIBs!
+        int maxCap = unit >= 1.4f ? 1280 : 896;
         int rawW = Math.Max(64, (int)Math.Ceiling(maxX - minX));
         int rawH = Math.Max(64, (int)Math.Ceiling(maxY - minY));
-        int wantW = Math.Min(896, ((rawW + 63) / 64) * 64);
-        int wantH = Math.Min(896, ((rawH + 63) / 64) * 64);
+        int wantW = Math.Min(maxCap, ((rawW + 63) / 64) * 64);
+        int wantH = Math.Min(maxCap, ((rawH + 63) / 64) * 64);
         int w = wantW, h = wantH;
         if (bufW > 0 && bufH > 0 && wantW <= bufW && wantH <= bufH)
         {
@@ -1316,11 +1364,16 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
         int oy = (int)Math.Floor((minY + maxY) * 0.5f - h * 0.5f);
 
         EnsureWindow();
-        if (!affinitySet || currentHide != hideFromCapture) SetCaptureHide(hideFromCapture);
         EnsureSurface(w, h);
         if (dibPixels == IntPtr.Zero) return;
 
-        D3D11SparkRenderer.Shared.RenderToDib(sparks, ox, oy, dibPixels, w, h, EnsureGdiFallback);
+        DesktopSense.FlushGdi();
+        if (!D3D11SparkRenderer.Shared.RenderToDib(sparks, ox, oy, dibPixels, w, h, EnsureGdiFallback))
+        {
+            if (visible && Handle != IntPtr.Zero) { ShowWindow(Handle, 0); visible = false; }
+            return;
+        }
+        DesktopSense.FlushGdi();
 
         var origin = new Point(ox, oy);
         var size = new Size(w, h);
@@ -1329,12 +1382,27 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
         var blend = new Blend { opacity = op, alpha = 1 };
         if (UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
         {
+            lastOrigin = origin;
+            lastSize = size;
+            lastOpacity = op;
             if (!visible)
             {
                 ShowWindow(Handle, 8);
                 visible = true;
-                if (petHwnd != IntPtr.Zero) SetWindowPos(Handle, petHwnd, 0, 0, 0, 0, 0x413);
+                if (petHwnd != IntPtr.Zero) SetWindowPos(Handle, petHwnd, 0, 0, 0, 0, 0x041B);
             }
+            if (!affinitySet || currentHide != hideFromCapture)
+            {
+                currentHide = hideFromCapture;
+                affinitySet = true;
+                if (SetWindowDisplayAffinity(Handle, hideFromCapture ? 0x11u : 0x00u))
+                    UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2);
+            }
+        }
+        else if (visible)
+        {
+            ShowWindow(Handle, 0);
+            visible = false;
         }
     }
 

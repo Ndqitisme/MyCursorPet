@@ -36,9 +36,10 @@ sealed class TrayCatMenu : Form
 
     public sealed class MenuState
     {
-        public int Coat, Size, VolumeIndex, Lang, Theme;
+        public int Coat, Size, Volume, Lang, Theme;
         public bool Paused, HidePet, YarnBallOut;
         public float Dpi;
+        public PetLookOptions Look;
     }
 
     public event Action TogglePauseRequested;
@@ -63,9 +64,11 @@ sealed class TrayCatMenu : Form
 
     readonly List<HitZone> zones = new List<HitZone>();
     readonly Bitmap[] miniCache = new Bitmap[Characters.Count];
-    readonly Bitmap[] heroCache = new Bitmap[Characters.Count];
+    Bitmap heroBmp;
+    int heroBmpCoat = -1;
+    PetLookOptions heroBmpLook;
     Cat miniCat, heroCat;
-    MenuState state = new MenuState { Dpi = 1f, Size = 2, VolumeIndex = 2 };
+    MenuState state = new MenuState { Dpi = 1f, Size = 2, Volume = 35 };
     int activeGroup;
     float dpi = 1f;
     bool dark;
@@ -105,6 +108,18 @@ sealed class TrayCatMenu : Form
             cp.ExStyle |= 0x80000 | 0x80 | 0x8; // WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST
             return cp;
         }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        DesktopSense.HardenLayeredHwnd(Handle);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (DesktopSense.HandleLayeredWndProc(ref m, Handle, clickThrough: false, noActivate: false, onReset: Redraw)) return;
+        base.WndProc(ref m);
     }
 
     void EnsureFonts(string ff)
@@ -183,17 +198,51 @@ sealed class TrayCatMenu : Form
         surfW = surfH = 0;
     }
 
+    static bool SameLook(PetLookOptions a, PetLookOptions b)
+    {
+        return a.ShadingMode == b.ShadingMode && a.OutlineStyle == b.OutlineStyle &&
+               a.HasCustomFur == b.HasCustomFur && (!a.HasCustomFur || a.CustomFurRgb == b.CustomFurRgb) &&
+               a.HasCustomEye == b.HasCustomEye && (!a.HasCustomEye || a.CustomEyeRgb == b.CustomEyeRgb);
+    }
+
     Bitmap GetThumb(int charId, bool large)
     {
         if (charId < 0 || charId >= Characters.Count) charId = 0;
-        Bitmap[] arr = large ? heroCache : miniCache;
-        if (arr[charId] != null) return arr[charId];
-        int px = large ? 104 : 52;
-        var bmp = new Bitmap(px, px, PixelFormat.Format32bppPArgb);
-        Cat c;
-        if (large) { if (heroCat == null) heroCat = new Cat(2); c = heroCat; }
-        else { if (miniCat == null) miniCat = new Cat(1); c = miniCat; }
-        using (var g = Graphics.FromImage(bmp))
+        if (large)
+        {
+            if (heroBmp != null && heroBmpCoat == charId && SameLook(heroBmpLook, state.Look))
+                return heroBmp;
+            if (heroBmp != null) { heroBmp.Dispose(); heroBmp = null; }
+            int px = 104;
+            var bmp = new Bitmap(px, px, PixelFormat.Format32bppPArgb);
+            if (heroCat == null) heroCat = new Cat(2);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.Clear(Color.Transparent);
+                Posture p = Moves.Idle(0.12);
+                p.yaw = -0.24;
+                p.smile = 0.72;
+                p.blush = 0.45;
+                p.spark = 0.4;
+                float scMul, yFrac;
+                StudioWindow.GetPortraitFraming(charId, out scMul, out yFrac);
+                g.TranslateTransform(px * 0.5f, px * Math.Min(0.88f, yFrac - 0.08f));
+                float sc = 0.74f * scMul;
+                g.ScaleTransform(sc, sc);
+                heroCat.Draw(g, charId, p, 0.25, false, state.Lang, state.Theme, state.Look);
+            }
+            heroBmp = bmp;
+            heroBmpCoat = charId;
+            heroBmpLook = state.Look;
+            return heroBmp;
+        }
+        if (miniCache[charId] != null) return miniCache[charId];
+        int mpx = 52;
+        var mbmp = new Bitmap(mpx, mpx, PixelFormat.Format32bppPArgb);
+        if (miniCat == null) miniCat = new Cat(1);
+        using (var g = Graphics.FromImage(mbmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -205,13 +254,13 @@ sealed class TrayCatMenu : Form
             p.spark = 0.4;
             float scMul, yFrac;
             StudioWindow.GetPortraitFraming(charId, out scMul, out yFrac);
-            g.TranslateTransform(px * 0.5f, px * (large ? Math.Min(0.88f, yFrac - 0.08f) : 0.80f));
-            float sc = (large ? 0.74f : 0.40f) * scMul;
+            g.TranslateTransform(mpx * 0.5f, mpx * 0.80f);
+            float sc = 0.40f * scMul;
             g.ScaleTransform(sc, sc);
-            c.Draw(g, charId, p, 0.25, false);
+            miniCat.Draw(g, charId, p, 0.25, false);
         }
-        arr[charId] = bmp;
-        return bmp;
+        miniCache[charId] = mbmp;
+        return mbmp;
     }
 
     public void OpenAt(Point anchorScreen, MenuState s)
@@ -237,7 +286,7 @@ sealed class TrayCatMenu : Form
         hoverIdx = -1;
         // CRITICAL (R1-03): ensure HWND exists BEFORE UpdateLayeredWindow so first open is never 0% alpha!
         if (!IsHandleCreated) CreateHandle();
-        Redraw();
+        if (!RedrawCore()) return;
         if (!Visible) Show();
         SetForegroundWindow(Handle);
         Activate();
@@ -353,20 +402,34 @@ sealed class TrayCatMenu : Form
 
     public void Redraw()
     {
-        if (IsDisposed || !IsHandleCreated) return;
+        RedrawCore();
+    }
+
+    bool RedrawCore()
+    {
+        if (IsDisposed || !IsHandleCreated) return false;
         int w = Width, h = Height;
-        if (w <= 0 || h <= 0) return;
+        if (w <= 0 || h <= 0) return false;
         EnsureSurface(w, h);
-        if (surfaceBmp == null) return;
+        if (surfaceBmp == null) return false;
 
         using (var g = Graphics.FromImage(surfaceBmp))
+        {
             DrawMenuTo(g, true);
+            g.Flush(FlushIntention.Sync);
+        }
 
+        DesktopSense.FlushGdi();
         var at = Location;
         var sz = new Size(w, h);
         var src = Point.Empty;
         var blend = new Blend { opacity = 255, alpha = 1 };
-        UpdateLayeredWindow(Handle, IntPtr.Zero, ref at, ref sz, dc, ref src, 0, ref blend, 2);
+        if (!UpdateLayeredWindow(Handle, IntPtr.Zero, ref at, ref sz, dc, ref src, 0, ref blend, 2))
+        {
+            if (Visible) CloseMenu();
+            return false;
+        }
+        return true;
     }
 
     void DrawMenuTo(Graphics g, bool recordZones)
@@ -383,7 +446,7 @@ sealed class TrayCatMenu : Form
             EnsureFonts(loc.FontFamily ?? "Segoe UI");
             CharacterSpec spec = Characters.Get(state.Coat);
 
-            int furRgb = spec.Costume != CostumeKind.None ? spec.Mark : spec.Fur;
+            int furRgb = state.Look.HasCustomFur ? state.Look.CustomFurRgb : (spec.Costume != CostumeKind.None ? spec.Mark : spec.Fur);
             Color headerBg = Color.FromArgb(255, (furRgb >> 16) & 255, (furRgb >> 8) & 255, furRgb & 255);
             double luma = (0.299 * headerBg.R + 0.587 * headerBg.G + 0.114 * headerBg.B) / 255.0;
             // For pure-white characters (Chiikawa, Snowball, Gidget, White Cat), tint header warmly so ears & header pop!
@@ -474,10 +537,10 @@ sealed class TrayCatMenu : Form
                 float px = cardRect.Left + 14f, pw = cardRect.Width - 28f;
                 float cy = bodyTop + 10f;
 
-                // 1. 4-Group compact pills (proportional weights so "ĐC Thú Cưng" has ample breathing room!)
-                float[] gW = { 0.17f, 0.24f, 0.35f, 0.24f };
+                // 1. 5-Group compact pills (Cats | Chiikawa | SLOP | Heroes | Wild)
+                float[] gW = { 0.14f, 0.22f, 0.24f, 0.20f, 0.20f };
                 float gx = px;
-                float gAvail = pw - 12f;
+                float gAvail = pw - 4f * (Characters.GroupTotal - 1);
                 for (int gIdx = 0; gIdx < Characters.GroupTotal; gIdx++)
                 {
                     float gw = gAvail * gW[gIdx];
@@ -550,7 +613,7 @@ sealed class TrayCatMenu : Form
                 // 5. Sound quick toggle
                 cy += 40f;
                 var sndR = new RectangleF(px, cy, pw, 34f);
-                bool sndOn = state.VolumeIndex > 0;
+                bool sndOn = state.Volume > 0;
                 bool sndHov = IsHover("sound", 0);
                 FillRound(g, sndR, 11f, sndHov ? tileBg : softFill, border, 1f);
                 using (var tb = new SolidBrush(ink))
@@ -663,10 +726,10 @@ sealed class TrayCatMenu : Form
             DisposeFonts();
             if (miniCat != null) { miniCat.Dispose(); miniCat = null; }
             if (heroCat != null) { heroCat.Dispose(); heroCat = null; }
+            if (heroBmp != null) { heroBmp.Dispose(); heroBmp = null; }
             for (int i = 0; i < miniCache.Length; i++)
             {
                 if (miniCache[i] != null) { miniCache[i].Dispose(); miniCache[i] = null; }
-                if (heroCache[i] != null) { heroCache[i].Dispose(); heroCache[i] = null; }
             }
         }
         base.Dispose(disposing);

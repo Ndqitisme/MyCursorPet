@@ -42,6 +42,9 @@ static class DesktopSense
     }
 
     [DllImport("dwmapi.dll")] public static extern int DwmFlush();
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+    [DllImport("gdi32.dll")] static extern bool GdiFlush();
+    [DllImport("user32.dll")] static extern bool ValidateRect(IntPtr hwnd, IntPtr rect);
     [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
     [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
     [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
@@ -166,6 +169,55 @@ static class DesktopSense
             try { Marshal.ReleaseComObject(cachedMeter); } catch (Exception) { }
             cachedMeter = null;
         }
+    }
+
+    public static void FlushGdi()
+    {
+        try { GdiFlush(); } catch (Exception) { }
+    }
+
+    // Hardens WS_EX_LAYERED popup overlays against Win10/Win11 DWM border/corner/transition/Aero-Peek square artifacts!
+    public static void HardenLayeredHwnd(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            int v1 = 1;
+            DwmSetWindowAttribute(hwnd, 2, ref v1, 4);   // DWMWA_NCRENDERING_POLICY = DWMNCRP_DISABLED
+            DwmSetWindowAttribute(hwnd, 3, ref v1, 4);   // DWMWA_TRANSITIONS_FORCEDISABLED = TRUE
+            DwmSetWindowAttribute(hwnd, 12, ref v1, 4);  // DWMWA_EXCLUDED_FROM_PEEK = TRUE
+            DwmSetWindowAttribute(hwnd, 33, ref v1, 4);  // Win11: DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND
+            int none = unchecked((int)0xFFFFFFFE);
+            DwmSetWindowAttribute(hwnd, 34, ref none, 4); // Win11: DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE
+        }
+        catch (Exception) { }
+    }
+
+    public static bool HandleLayeredWndProc(ref Message m, IntPtr hwnd, bool clickThrough, Action onReset)
+    {
+        return HandleLayeredWndProc(ref m, hwnd, clickThrough, true, onReset);
+    }
+
+    public static bool HandleLayeredWndProc(ref Message m, IntPtr hwnd, bool clickThrough, bool noActivate, Action onReset)
+    {
+        const int WM_PAINT = 0x000F, WM_ERASEBKGND = 0x0014, WM_MOUSEACTIVATE = 0x0021;
+        const int WM_NCHITTEST = 0x0084, WM_NCPAINT = 0x0085, WM_DWMCOMPOSITIONCHANGED = 0x031E, WM_DISPLAYCHANGE = 0x007E;
+        if (clickThrough && m.Msg == WM_NCHITTEST) { m.Result = new IntPtr(-1); return true; }
+        if (m.Msg == WM_ERASEBKGND) { m.Result = new IntPtr(1); return true; }
+        if (m.Msg == WM_NCPAINT) { m.Result = IntPtr.Zero; return true; }
+        if (m.Msg == WM_PAINT)
+        {
+            if (hwnd != IntPtr.Zero) ValidateRect(hwnd, IntPtr.Zero);
+            m.Result = IntPtr.Zero;
+            return true;
+        }
+        if (noActivate && m.Msg == WM_MOUSEACTIVATE) { m.Result = new IntPtr(3); return true; } // MA_NOACTIVATE
+        if (m.Msg == WM_DWMCOMPOSITIONCHANGED || m.Msg == WM_DISPLAYCHANGE)
+        {
+            HardenLayeredHwnd(hwnd);
+            if (onReset != null) onReset();
+        }
+        return false;
     }
 
     public static void ReleaseCom()

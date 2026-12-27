@@ -16,8 +16,14 @@ sealed class Locale
     public string TrayQuickSnip, TrayQuickPin, TrayQuickOcr, TrayQuickNote;
     public string CoatSection, RandomCoat, SizeSection, VolumeSection, SoundToggleLabel, OpacitySection, LanguageSection;
     public string PowerSection, IdleToySection, ThemeSection;
+    public string ActionTabBasic, ActionTabAdvanced, ActionTabTriggers, BongoOnTypeLabel;
+    public string LookFurLabel, LookEyeLabel, LookResetBtn, ReactionsResetBtn, ShowcaseBtn;
+    public string SafeClearanceLabel, MarkerStyleLabel, ToggleHotkeyLabel, HotkeyRecordPrompt, HotkeyConflictMsg, DropPackOverlay;
     public string YarnLabel, CaptureHideLabel, HideTypingLabel, HideFullscreenLabel, ShrinkMenuLabel, AllowSleepLabel, ReactSystemLabel, StartLoginLabel;
-    public string CursorSection, CursorSafeNote, CursorImport, LaserTrailLabel, ToyReactionLabel, CursorDialogTitle;
+    public string CursorSection, CursorSafeNote, CursorImport, CursorImportShort, CursorAdvancedBtn, FullCursorPackLabel, LaserTrailLabel, ToyReactionLabel, CursorDialogTitle;
+    public string CursorEditorTitle, CursorEditorPickBtn, CursorEditorAutoFill, CursorEditorClearRole, CursorEditorResetAll, CursorEditorHotspotAuto, CursorEditorHotspotHint, CursorEditorApply, CursorEditorCancel;
+    public string CursorEditorAutoDesc, CursorEditorErrSize, CursorEditorErrDecode;
+    public string[] CursorRoleNames;
     public string SignatureAutoTitle, SignatureAutoBadge;
     public string CursorOnlyBtn, CursorOnlyShowBtn, CursorOnlyToggle, CursorOnlyNote;
     public string ThrowYarnBtn, PutYarnBtn, ShowBonesChip;
@@ -25,7 +31,7 @@ sealed class Locale
     public string MenuStateOn, MenuStateOff, MenuCustomizeBtn;
     public string Pause, Resume, Quit, Mute, Timeout, RunningNote, PausedNote;
     public string[] GroupNames, GroupShortNames, Coats, Cursors, PropNames, Sizes, StudioActions, QuickChips;
-    public string[] PowerNames, IdleToyNames, ThemeNames;
+    public string[] PowerNames, IdleToyNames, ThemeNames, ShadingNames, OutlineNames, ReactionNames;
 
     static readonly Locale[] All =
     {
@@ -37,7 +43,7 @@ sealed class Locale
             StudioTitle = "MyCursorPet 3D",
             StageTitle = "Sân khấu 3D",
             StageDragHint = "Kéo xoay · Đúp đặt lại",
-            HotkeyHint = "Alt+P bảng · Ctrl+Alt+Shift+C bật/tắt · Alt+Shift+phím công cụ · ←/→ đổi bé, 1–5 tab, Space vỗ, B xương.",
+            HotkeyHint = "Alt+P bảng · Alt+Shift+phím công cụ · ←/→ đổi bé · 1–5 tab · Space vỗ · B xương.",
             TabLook = "Nhân vật",
             TabCursor = "Con trỏ",
             TabActions = "Hành động",
@@ -74,20 +80,51 @@ sealed class Locale
             TrayQuickPin = "Ghim (T)",
             TrayQuickOcr = "OCR (O)",
             TrayQuickNote = "Ghi chú (N)",
-            CoatSection = "Chọn nhân vật 3D (30 bé)",
+            CoatSection = "Chọn nhân vật 3D (36 bé)",
             RandomCoat = "Ngẫu nhiên",
             SizeSection = "Kích thước thú cưng",
             PowerSection = "Năng lực GPU (Siêu anh hùng)",
             IdleToySection = "Đồ chơi tự chơi khi rảnh",
             ThemeSection = "Chủ đề bảng điều khiển",
+            ActionTabBasic = "Cơ bản (16)",
+            ActionTabAdvanced = "Nâng cao 3D (12)",
+            ActionTabTriggers = "Phản ứng (8)",
+            BongoOnTypeLabel = "Gõ phím Bongo (đập bàn thay vì ẩn mờ)",
+            LookFurLabel = "Màu lông",
+            LookEyeLabel = "Mắt",
+            LookResetBtn = "Gốc",
+            ReactionsResetBtn = "Bật tất cả",
+            ShowcaseBtn = "Trình diễn",
+            SafeClearanceLabel = "Tránh che điểm bấm",
+            MarkerStyleLabel = "Điểm chạm:",
+            ToggleHotkeyLabel = "Phím bật/tắt",
+            HotkeyRecordPrompt = "Nhấn phím… (Esc hủy)",
+            HotkeyConflictMsg = "Phím tắt bị trùng hoặc hệ thống đang dùng!",
+            DropPackOverlay = "Thả file .petpack để áp dụng",
             CursorSection = "Con trỏ vật phẩm & đồ chơi",
             CursorSafeNote = "Đổi ngay · Tự khôi phục khi thoát",
-            CursorImport = "Chọn ảnh con trỏ tùy chỉnh (.cur / .ico / .png)…",
+            CursorImport = "Chọn ảnh con trỏ tùy chỉnh (.ani / .gif / .cur / .ico / .png)…",
+            CursorImportShort = "Chọn file (.ani/.gif/.png)…",
+            CursorAdvancedBtn = "Tùy chỉnh nâng cao (Hotspot / .ani / .gif)…",
+            FullCursorPackLabel = "Bộ con trỏ đầy đủ (Loading / Link / Cuộn)",
             SignatureAutoTitle = "Vật phẩm theo thú cưng (tự đổi)",
             SignatureAutoBadge = "Tự động",
             LaserTrailLabel = "Vệt tia laser",
             ToyReactionLabel = "Phản ứng đồ chơi",
-            CursorDialogTitle = "Chọn ảnh con trỏ tùy chỉnh (.cur / .ico / .png)",
+            CursorDialogTitle = "Chọn tệp con trỏ tùy chỉnh (.ani / .gif / .cur / .ico / .png)",
+            CursorEditorTitle = "Tùy chỉnh Bộ Con Trỏ & Điểm Chạm (Hotspot)",
+            CursorEditorPickBtn = "Chọn file (.ani/.gif/.cur/.ico/.png)…",
+            CursorEditorAutoFill = "Tự sinh các vai trò khác từ ảnh chính",
+            CursorEditorClearRole = "Xóa mục này",
+            CursorEditorResetAll = "Đặt lại hết",
+            CursorEditorHotspotAuto = "Tự động",
+            CursorEditorHotspotHint = "Nhấp hoặc kéo trên khung phóng đại 6× để đặt điểm chạm (Hotspot) chính xác từng pixel.",
+            CursorEditorApply = "Áp dụng",
+            CursorEditorCancel = "Hủy",
+            CursorEditorAutoDesc = "Tự động tạo đồng bộ (chưa gắn file riêng)",
+            CursorEditorErrSize = "Tệp con trỏ vượt quá giới hạn 4 MB.",
+            CursorEditorErrDecode = "Không đọc được tệp con trỏ hoặc ảnh này.",
+            CursorRoleNames = new[] { "Chính", "Tải nền", "Đang bận", "Bấm link", "Văn bản", "Cuộn/Kéo" },
             CursorOnlyBtn = "Chỉ giữ con trỏ",
             CursorOnlyShowBtn = "Hiện thú cưng",
             CursorOnlyToggle = "Ẩn thú cưng, chỉ giữ con trỏ đang chọn",
@@ -125,19 +162,20 @@ sealed class Locale
             Timeout = "Khởi động quá thời gian",
             RunningNote = "Đang đồng hành 3D · GPU D3D11",
             PausedNote = "Đã tạm dừng",
-            GroupNames = new[] { "Mèo 3D (8)", "Chiikawa (8)", "Đẳng Cấp Thú Cưng (8)", "Siêu anh hùng (6)" },
-            GroupShortNames = new[] { "Mèo", "Chiikawa", "ĐC Thú Cưng", "Anh hùng" },
+            GroupNames = new[] { "Mèo (8)", "Chiikawa (8)", "ĐC Thú Cưng (8)", "Anh hùng (6)", "Hoang dã (6)" },
+            GroupShortNames = new[] { "Mèo", "Chiikawa", "Thú Cưng", "Anh hùng", "Hoang dã" },
             Coats = new[]
             {
                 "Mèo Đen", "Mèo Cam", "Mèo Trắng · Tim", "Mèo Tam Thể", "Mèo Vằn Bạc", "Mèo Mướp", "Mèo Xiêm", "Mèo Noel",
                 "Chiikawa", "Hachiware", "Usagi", "Momonga", "Rakko", "Kurimanju", "Shisa", "Furuhonya",
                 "Snowball (Thỏ)", "Max (Chó Sục)", "Duke (Chó Xù)", "Gidget (Phốc Sóc)", "Chloe (Mèo Mập)", "Mel (Chó Pug)", "Buddy (Lạp Xưởng)", "Norman (Chuột Lang)",
-                "Voltpaw (Sét)", "Emberfox (Lửa)", "Frostbun (Băng)", "Bouldor (Địa chấn)", "Duskclaw (Bóng tối)", "Novahound (Tinh tú)"
+                "Voltpaw (Sét)", "Emberfox (Lửa)", "Frostbun (Băng)", "Bouldor (Địa chấn)", "Duskclaw (Bóng tối)", "Novahound (Tinh tú)",
+                "Cáo Đỏ", "Gấu Trúc Đỏ", "Cua Đỏ", "Chó Golden", "Capybara (Yuzu)", "Chim Cánh Cụt"
             },
             Cursors = new[]
             {
                 "Mặc định", "Tia laser", "Con cá khô", "Cuộn len", "Lông vũ", "Chuột bông", "Chấm tròn", "Ảnh tùy chọn",
-                "Theo thú cưng", "Kiếm chiến binh", "Quyển sách cũ", "Quả đào hồng", "Củ cà rốt"
+                "Theo thú cưng", "Kiếm chiến binh", "Quyển sách cũ", "Quả đào hồng", "Củ cà rốt", "Dấu chân"
             },
             PropNames = new[]
             {
@@ -145,18 +183,25 @@ sealed class Locale
                 "Quả đào hồng", "Kiếm chiến binh", "Cốc đồ uống bọt", "Tô mì Ramen", "Quyển sách cũ",
                 "Củ cà rốt chìa khóa", "Bóng tennis Max", "Xương gặm lớn", "Gối tim hồng", "Đùi gà quay",
                 "Hạt dẻ sóc", "Que đánh trứng", "Hạt hướng dương",
-                "Tia sét Voltpaw", "Cầu lửa Emberfox", "Tinh thể băng", "Búa địa chấn", "Mặt nạ bóng đêm", "Đũa sao băng"
+                "Tia sét Voltpaw", "Cầu lửa Emberfox", "Tinh thể băng", "Búa địa chấn", "Mặt nạ bóng đêm", "Đũa sao băng",
+                "Quả rừng đỏ", "Chồi tre non", "Vỏ sò ngọc", "Đĩa bay xanh", "Quýt Yuzu vàng", "Cá tuyết bạc"
             },
             PowerNames = new[] { "Mặc định", "Tắt", "Sét", "Lửa", "Băng", "Địa chấn", "Bóng tối", "Tinh tú" },
             IdleToyNames = new[] { "Tắt", "Ngẫu nhiên", "Bóng len", "Chuột cót", "Lông vũ", "Cá bông" },
             ThemeNames = new[] { "Hổ phách", "Len đỏ", "Vàng mèo" },
+            ShadingNames = new[] { "3D Mềm", "Phẳng", "Nhung" },
+            OutlineNames = new[] { "Tự động", "Viền trắng", "Nét mảnh", "Tắt" },
+            ReactionNames = new[] { "Vỗ khi nhấp", "Cuộn khi lăn", "Chóng mặt lắc", "Kéo cuộn len", "Phím âm lượng", "Xoay khi bận", "Vồ & Drift", "Trò lúc rảnh" },
             Sizes = new[] { "Cực nhỏ", "Nhỏ", "Vừa", "Lớn", "Cực lớn" },
             StudioActions = new[]
             {
                 "Rửa mặt", "Nhào bột", "Nhảy vồ", "Kêu gọi",
                 "Vỗ tay trái", "Vỗ tay phải", "Vỗ hai tay", "Cuộn tròn lăn",
                 "Xoay vui 360°", "Chóng mặt ngã", "Ngủ trưa", "Vươn vai dậy",
-                "Gãi tai", "Bắt bướm", "Chơi đồ chơi", "Giật mình"
+                "Gãi tai", "Bắt bướm", "Chơi đồ chơi", "Giật mình",
+                "Lộn ngược 360°", "Phanh trượt Drift", "Rình vồ mồi", "Đuổi bắt đuôi",
+                "Đứng vẫy tay", "Hắt hơi mạnh", "Ngáp vươn rũ", "Lăn ngửa bụng",
+                "Nhảy ăn mừng", "Thò đầu ngó", "Đập bàn Bongo", "Tuyệt chiêu nhóm"
             },
             QuickChips = new[] { "Rửa mặt", "Đồ chơi", "3 cú vỗ", "Xương 3D" }
         },
@@ -168,7 +213,7 @@ sealed class Locale
             StudioTitle = "MyCursorPet 3D",
             StageTitle = "Live 3D Stage",
             StageDragHint = "Drag · Dbl-click reset",
-            HotkeyHint = "Alt+P studio · Ctrl+Alt+Shift+C toggle · Alt+Shift+key tools · ←/→ switch pet, 1–5 tabs, Space swat, B bones.",
+            HotkeyHint = "Alt+P studio · Alt+Shift+key tools · ←/→ switch pet · 1–5 tabs · Space swat · B bones.",
             TabLook = "Pets",
             TabCursor = "Cursor",
             TabActions = "Actions",
@@ -205,20 +250,51 @@ sealed class Locale
             TrayQuickPin = "Pin (T)",
             TrayQuickOcr = "OCR (O)",
             TrayQuickNote = "Note (N)",
-            CoatSection = "Choose 3D Character (30)",
+            CoatSection = "Choose 3D Character (36)",
             RandomCoat = "Random",
             SizeSection = "Pet Size",
             PowerSection = "GPU Superhero Powers",
             IdleToySection = "When Away, Plays With",
             ThemeSection = "Studio Design Theme",
+            ActionTabBasic = "Classic (16)",
+            ActionTabAdvanced = "Advanced 3D (12)",
+            ActionTabTriggers = "Triggers (8)",
+            BongoOnTypeLabel = "Bongo Paws on type (drum instead of fading)",
+            LookFurLabel = "Fur",
+            LookEyeLabel = "Eyes",
+            LookResetBtn = "Reset",
+            ReactionsResetBtn = "Enable All",
+            ShowcaseBtn = "Showcase",
+            SafeClearanceLabel = "Clear click spot",
+            MarkerStyleLabel = "Marker:",
+            ToggleHotkeyLabel = "Toggle hotkey",
+            HotkeyRecordPrompt = "Press keys… (Esc)",
+            HotkeyConflictMsg = "Hotkey conflicts with another shortcut!",
+            DropPackOverlay = "Drop .petpack to import",
             CursorSection = "Signature Props & Toys",
             CursorSafeNote = "Instant swap · Auto-restores",
-            CursorImport = "Import Custom Cursor (.cur / .ico / .png)…",
+            CursorImport = "Import Custom Cursor (.ani / .gif / .cur / .ico / .png)…",
+            CursorImportShort = "Import (.ani/.gif/.png)…",
+            CursorAdvancedBtn = "Advanced (Hotspot / .ani / .gif)…",
+            FullCursorPackLabel = "Full Windows Cursor Pack (Loading / Link / Scroll)",
             SignatureAutoTitle = "Follow Pet's Signature Prop",
             SignatureAutoBadge = "Auto",
             LaserTrailLabel = "Laser Trail",
             ToyReactionLabel = "Toy Reaction",
-            CursorDialogTitle = "Choose Custom Cursor (.cur / .ico / .png)",
+            CursorDialogTitle = "Choose Custom Cursor (.ani / .gif / .cur / .ico / .png)",
+            CursorEditorTitle = "Custom Cursor Suite & Hotspot Editor",
+            CursorEditorPickBtn = "Pick (.ani/.gif/.cur/.ico/.png)…",
+            CursorEditorAutoFill = "Auto-generate other roles from Main",
+            CursorEditorClearRole = "Clear Role",
+            CursorEditorResetAll = "Reset All",
+            CursorEditorHotspotAuto = "Auto",
+            CursorEditorHotspotHint = "Click or drag on the 6× zoomed grid to set the exact pixel click hotspot.",
+            CursorEditorApply = "Apply",
+            CursorEditorCancel = "Cancel",
+            CursorEditorAutoDesc = "Auto-generated (no custom file assigned)",
+            CursorEditorErrSize = "Cursor file exceeds the 4 MB limit.",
+            CursorEditorErrDecode = "Could not decode the selected cursor/image file.",
+            CursorRoleNames = new[] { "Normal", "Working", "Busy", "Link", "Text", "Scroll" },
             CursorOnlyBtn = "Cursor Only",
             CursorOnlyShowBtn = "Show Pet",
             CursorOnlyToggle = "Hide pet, keep active toy cursor",
@@ -256,19 +332,20 @@ sealed class Locale
             Timeout = "Startup timed out",
             RunningNote = "Live 3D VSync · D3D11 GPU",
             PausedNote = "Paused",
-            GroupNames = new[] { "Cats (8)", "Chiikawa (8)", "Secret Life of Pets (8)", "Superheroes (6)" },
-            GroupShortNames = new[] { "Cats", "Chiikawa", "SLOP", "Heroes" },
+            GroupNames = new[] { "Cats (8)", "Chiikawa (8)", "SLOP (8)", "Heroes (6)", "Wild (6)" },
+            GroupShortNames = new[] { "Cats", "Chiikawa", "SLOP", "Heroes", "Wild" },
             Coats = new[]
             {
                 "Black Cat", "Orange Tabby", "White · Heart", "Calico", "Silver Tabby", "Mackerel Tabby", "Siamese", "Santa Paws",
                 "Chiikawa", "Hachiware", "Usagi", "Momonga", "Rakko", "Kurimanju", "Shisa", "Furuhonya",
                 "Snowball", "Max", "Duke", "Gidget", "Chloe", "Mel", "Buddy", "Norman",
-                "Voltpaw", "Emberfox", "Frostbun", "Bouldor", "Duskclaw", "Novahound"
+                "Voltpaw", "Emberfox", "Frostbun", "Bouldor", "Duskclaw", "Novahound",
+                "Red Fox", "Red Panda", "Coral Crab", "Golden Retriever", "Zen Capybara", "Emperor Penguin"
             },
             Cursors = new[]
             {
                 "System Default", "Laser Dot", "Dried Fish", "Yarn Ball", "Feather Toy", "Toy Mouse", "Mini Dot", "Custom Image",
-                "Pet Signature", "Warrior Sword", "Story Book", "Pink Peach", "Fresh Carrot"
+                "Pet Signature", "Warrior Sword", "Story Book", "Pink Peach", "Fresh Carrot", "Paw Print"
             },
             PropNames = new[]
             {
@@ -276,18 +353,25 @@ sealed class Locale
                 "Pink Peach", "Warrior Sword", "Frothy Drink", "Ramen Bowl", "Story Book",
                 "Key Carrot", "Tennis Ball", "Big Bone", "Pink Heart Pillow", "Roast Chicken",
                 "Squirrel Acorn", "Mixer Whisk", "Sunflower Seed",
-                "Lightning Bolt", "Fire Orb", "Ice Crystal", "Quake Hammer", "Shadow Mask", "Star Wand"
+                "Lightning Bolt", "Fire Orb", "Ice Crystal", "Quake Hammer", "Shadow Mask", "Star Wand",
+                "Forest Berry", "Bamboo Shoot", "Pearl Shell", "Flying Disc", "Golden Yuzu", "Silver Sardine"
             },
             PowerNames = new[] { "Auto", "Off", "Bolt", "Fire", "Ice", "Quake", "Shadow", "Stars" },
             IdleToyNames = new[] { "None", "Surprise", "Yarn", "Mouse", "Feather", "Fish" },
             ThemeNames = new[] { "Warm Amber", "Red Yarn", "Golden Cat" },
+            ShadingNames = new[] { "Soft 3D", "Flat", "Velvet" },
+            OutlineNames = new[] { "Auto", "Sticker", "Thin", "Off" },
+            ReactionNames = new[] { "Click Swat", "Scroll Roll", "Shake Dizzy", "Drag Yarn", "Volume Keys", "Busy Spin", "Pounce & Drift", "Idle Quirks" },
             Sizes = new[] { "Tiny", "Small", "Medium", "Large", "XL" },
             StudioActions = new[]
             {
                 "Wash Face", "Knead", "Pounce Leap", "Voice Call",
                 "Left Swat", "Right Swat", "Both Swat", "Roll Over",
                 "Happy Spin", "Dizzy Fall", "Take a Nap", "Stretch Wake",
-                "Ear Scratch", "Chase Bug", "Play Toy", "Startle Hop"
+                "Ear Scratch", "Chase Bug", "Play Toy", "Startle Hop",
+                "Backflip", "Power Drift", "Stealth Stalk", "Chase Tail",
+                "Wave Hello", "Big Sneeze", "Big Yawn", "Belly Flop",
+                "Victory Dance", "Edge Peek", "Bongo Paws", "Signature Move"
             },
             QuickChips = new[] { "Wash", "Play Toy", "3 Swats", "Bones" }
         },
@@ -299,7 +383,7 @@ sealed class Locale
             StudioTitle = "MyCursorPet 3D",
             StageTitle = "实时 3D 舞台",
             StageDragHint = "拖动旋转 · 双击回正",
-            HotkeyHint = "Alt+P 面板 · Ctrl+Alt+Shift+C 开关 · Alt+Shift+键 工具 · ←/→ 切角色、1–5 切页、Space 拍爪、B 骨骼。",
+            HotkeyHint = "Alt+P 面板 · Alt+Shift+键 工具 · ←/→ 切角色 · 1–5 切页 · Space 拍爪 · B 骨骼。",
             TabLook = "角色",
             TabCursor = "指针",
             TabActions = "动作",
@@ -336,20 +420,51 @@ sealed class Locale
             TrayQuickPin = "贴图 (T)",
             TrayQuickOcr = "OCR (O)",
             TrayQuickNote = "便签 (N)",
-            CoatSection = "选择 3D 角色 (30)",
+            CoatSection = "选择 3D 角色 (36)",
             RandomCoat = "随机",
             SizeSection = "宠物体型",
             PowerSection = "GPU 超能力特效",
             IdleToySection = "空闲自动玩具",
             ThemeSection = "面板主题配色",
+            ActionTabBasic = "基础动作 (16)",
+            ActionTabAdvanced = "进阶 3D (12)",
+            ActionTabTriggers = "触发开关 (8)",
+            BongoOnTypeLabel = "打字邦戈模式（敲桌代替淡出）",
+            LookFurLabel = "毛色",
+            LookEyeLabel = "眼色",
+            LookResetBtn = "还原",
+            ReactionsResetBtn = "全部开启",
+            ShowcaseBtn = "循环演示",
+            SafeClearanceLabel = "避让点击处",
+            MarkerStyleLabel = "标记样式:",
+            ToggleHotkeyLabel = "开关快捷键",
+            HotkeyRecordPrompt = "请按组合键…",
+            HotkeyConflictMsg = "快捷键冲突或已被占用！",
+            DropPackOverlay = "松开导入 .petpack",
             CursorSection = "专属道具与逗宠指针",
             CursorSafeNote = "即时切换 · 退出自动恢复",
-            CursorImport = "导入自定义指针 (.cur / .ico / .png)…",
+            CursorImport = "导入自定义指针 (.ani / .gif / .cur / .ico / .png)…",
+            CursorImportShort = "导入 (.ani/.gif/.png)…",
+            CursorAdvancedBtn = "高级自定义 (热点 / .ani / .gif)…",
+            FullCursorPackLabel = "完整系统指针包（加载 / 链接 / 滚动）",
             SignatureAutoTitle = "跟随角色专属道具（自动切换）",
             SignatureAutoBadge = "自动",
             LaserTrailLabel = "激光尾迹",
             ToyReactionLabel = "玩具联动",
-            CursorDialogTitle = "选择自定义鼠标指针 (.cur / .ico / .png)",
+            CursorDialogTitle = "选择自定义指针 (.ani / .gif / .cur / .ico / .png)",
+            CursorEditorTitle = "自定义指针套件与热点编辑器",
+            CursorEditorPickBtn = "选择文件 (.ani/.gif/.cur/.ico/.png)…",
+            CursorEditorAutoFill = "从主指针自动生成其余状态",
+            CursorEditorClearRole = "清除此项",
+            CursorEditorResetAll = "全部重置",
+            CursorEditorHotspotAuto = "自动",
+            CursorEditorHotspotHint = "在左侧 6× 放大网格上点击或拖动即可设置精确像素热点。",
+            CursorEditorApply = "应用",
+            CursorEditorCancel = "取消",
+            CursorEditorAutoDesc = "自动同步生成（未指定单独文件）",
+            CursorEditorErrSize = "指针文件超出 4 MB 大小限制。",
+            CursorEditorErrDecode = "无法解析所选指针或图片文件。",
+            CursorRoleNames = new[] { "常规", "后台加载", "忙碌", "链接", "文本", "滚动" },
             CursorOnlyBtn = "仅留指针",
             CursorOnlyShowBtn = "显示宠物",
             CursorOnlyToggle = "隐藏宠物，仅保留当前指针",
@@ -387,19 +502,20 @@ sealed class Locale
             Timeout = "启动超时",
             RunningNote = "3D 垂直同步 · D3D11 GPU",
             PausedNote = "已暂停",
-            GroupNames = new[] { "猫咪 (8)", "吉伊卡哇 (8)", "爱宠大机密 (8)", "超级英雄 (6)" },
-            GroupShortNames = new[] { "猫咪", "吉伊", "爱宠", "英雄" },
+            GroupNames = new[] { "猫咪 (8)", "吉伊卡哇 (8)", "爱宠大机密 (8)", "超级英雄 (6)", "野生动物 (6)" },
+            GroupShortNames = new[] { "猫咪", "吉伊", "爱宠", "英雄", "野生" },
             Coats = new[]
             {
                 "黑猫", "橘猫", "白猫 · 爱心", "三花猫", "银虎斑", "狸花猫", "暹罗猫", "圣诞黑猫",
                 "吉伊卡哇", "小八", "乌萨奇", "飞鼠莫莫", "海獭师傅", "栗子馒头", "风狮狮萨", "古本屋",
                 "小白兔", "麦克", "杜老大", "啾啾", "冰冰", "小莫", "巴迪", "诺曼",
-                "闪电爪", "烈焰狐", "冰霜兔", "震地熊", "暗影猫", "星辰犬"
+                "闪电爪", "烈焰狐", "冰霜兔", "震地熊", "暗影猫", "星辰犬",
+                "红狐狸", "小熊猫", "珊瑚蟹", "金毛犬", "卡皮巴拉", "帝企鹅"
             },
             Cursors = new[]
             {
                 "系统默认", "激光红点", "小鱼干", "毛线球", "逗猫羽毛", "小老鼠", "极简圆点", "自定义图",
-                "角色专属", "讨伐宝剑", "古本旧书", "粉嫩桃子", "胡萝卜"
+                "角色专属", "讨伐宝剑", "古本旧书", "粉嫩桃子", "胡萝卜", "小爪印"
             },
             PropNames = new[]
             {
@@ -407,18 +523,25 @@ sealed class Locale
                 "粉嫩桃子", "讨伐宝剑", "泡沫饮品杯", "郎拉面碗", "古本旧书",
                 "钥匙胡萝卜", "网球", "大骨头", "粉色爱心枕", "香烤鸡腿",
                 "松鼠橡果", "打蛋器", "瓜子",
-                "闪电之矢", "烈焰火球", "冰晶雪花", "震地战锤", "暗影面具", "星辰魔杖"
+                "闪电之矢", "烈焰火球", "冰晶雪花", "震地战锤", "暗影面具", "星辰魔杖",
+                "森林浆果", "嫩竹笋", "珍珠贝壳", "飞盘", "金柚子", "银雪鱼"
             },
             PowerNames = new[] { "默认", "关闭", "闪电", "火焰", "寒冰", "地震", "暗影", "星辰" },
             IdleToyNames = new[] { "关闭", "随机", "毛线球", "发条鼠", "逗猫羽", "鱼玩偶" },
             ThemeNames = new[] { "暖琥珀", "红毛线", "金猫爪" },
+            ShadingNames = new[] { "柔和光影", "扁平", "绒感" },
+            OutlineNames = new[] { "自动", "白边", "细线", "无" },
+            ReactionNames = new[] { "点击拍打", "滚轮翻滚", "摇晃晕倒", "拖拽毛线", "音量键呼唤", "忙碌旋转", "飞扑与漂移", "闲置小动作" },
             Sizes = new[] { "极小", "小号", "中号", "大号", "特大" },
             StudioActions = new[]
             {
                 "洗脸", "踩奶", "飞扑跳跃", "叫一声",
                 "左爪拍击", "右爪拍击", "双爪拍击", "团身翻滚",
                 "开心转圈", "转晕跌倒", "睡觉打盹", "伸懒腰醒来",
-                "后脚挠耳", "追拍蝴蝶", "玩耍玩具", "受惊跳起"
+                "后脚挠耳", "追拍蝴蝶", "玩耍玩具", "受惊跳起",
+                "后空翻", "漂移急刹", "潜行摇臀扑", "追尾巴转圈",
+                "站立挥手", "打大喷嚏", "大哈欠抖毛", "翻肚皮撒娇",
+                "胜利欢呼舞", "探头张望", "邦戈猫敲桌", "专属招牌技"
             },
             QuickChips = new[] { "洗脸", "玩玩具", "三连拍", "骨骼" }
         },
@@ -430,7 +553,7 @@ sealed class Locale
             StudioTitle = "MyCursorPet 3D",
             StageTitle = "即時 3D 舞台",
             StageDragHint = "拖曳旋轉 · 雙擊回正",
-            HotkeyHint = "Alt+P 面板 · Ctrl+Alt+Shift+C 開關 · Alt+Shift+鍵 工具 · ←/→ 切角色、1–5 切頁、Space 拍爪、B 骨骼。",
+            HotkeyHint = "Alt+P 面板 · Alt+Shift+鍵 工具 · ←/→ 切角色 · 1–5 切頁 · Space 拍爪 · B 骨骼。",
             TabLook = "角色",
             TabCursor = "指標",
             TabActions = "動作",
@@ -467,20 +590,51 @@ sealed class Locale
             TrayQuickPin = "釘選 (T)",
             TrayQuickOcr = "OCR (O)",
             TrayQuickNote = "便籤 (N)",
-            CoatSection = "選擇 3D 角色 (30)",
+            CoatSection = "選擇 3D 角色 (36)",
             RandomCoat = "隨機",
             SizeSection = "寵物體型",
             PowerSection = "GPU 超能力特效",
             IdleToySection = "閒置自動玩具",
             ThemeSection = "面板主題配色",
+            ActionTabBasic = "基礎動作 (16)",
+            ActionTabAdvanced = "進階 3D (12)",
+            ActionTabTriggers = "觸發開關 (8)",
+            BongoOnTypeLabel = "打字邦戈模式（敲桌代替淡出）",
+            LookFurLabel = "毛色",
+            LookEyeLabel = "眼色",
+            LookResetBtn = "還原",
+            ReactionsResetBtn = "全部開啟",
+            ShowcaseBtn = "循環演示",
+            SafeClearanceLabel = "避讓點擊處",
+            MarkerStyleLabel = "標記樣式:",
+            ToggleHotkeyLabel = "開關快捷鍵",
+            HotkeyRecordPrompt = "請按組合鍵…",
+            HotkeyConflictMsg = "快捷鍵衝突或已被佔用！",
+            DropPackOverlay = "放開匯入 .petpack",
             CursorSection = "專屬道具與逗寵指標",
             CursorSafeNote = "即時切換 · 退出自動還原",
-            CursorImport = "匯入自訂指標 (.cur / .ico / .png)…",
+            CursorImport = "匯入自訂指標 (.ani / .gif / .cur / .ico / .png)…",
+            CursorImportShort = "匯入 (.ani/.gif/.png)…",
+            CursorAdvancedBtn = "進階自訂 (熱點 / .ani / .gif)…",
+            FullCursorPackLabel = "完整系統指標包（載入 / 連結 / 捲動）",
             SignatureAutoTitle = "跟隨角色專屬道具（自動切換）",
             SignatureAutoBadge = "自動",
             LaserTrailLabel = "雷射尾跡",
             ToyReactionLabel = "玩具聯動",
-            CursorDialogTitle = "選擇自訂滑鼠指標 (.cur / .ico / .png)",
+            CursorDialogTitle = "選擇自訂指標 (.ani / .gif / .cur / .ico / .png)",
+            CursorEditorTitle = "自訂指標套件與熱點編輯器",
+            CursorEditorPickBtn = "選擇檔案 (.ani/.gif/.cur/.ico/.png)…",
+            CursorEditorAutoFill = "從主指標自動產生其餘狀態",
+            CursorEditorClearRole = "清除此項",
+            CursorEditorResetAll = "全部重設",
+            CursorEditorHotspotAuto = "自動",
+            CursorEditorHotspotHint = "在左側 6× 放大格線上點擊或拖曳即可設定精確像素熱點。",
+            CursorEditorApply = "套用",
+            CursorEditorCancel = "取消",
+            CursorEditorAutoDesc = "自動同步產生（未指定個別檔案）",
+            CursorEditorErrSize = "指標檔案超過 4 MB 大小限制。",
+            CursorEditorErrDecode = "無法解析所選指標或圖片檔案。",
+            CursorRoleNames = new[] { "一般", "背景載入", "忙碌", "連結", "文字", "捲動" },
             CursorOnlyBtn = "僅留指標",
             CursorOnlyShowBtn = "顯示寵物",
             CursorOnlyToggle = "隱藏寵物，僅保留目前指標",
@@ -518,19 +672,20 @@ sealed class Locale
             Timeout = "啟動逾時",
             RunningNote = "3D 垂直同步 · D3D11 GPU",
             PausedNote = "已暫停",
-            GroupNames = new[] { "貓咪 (8)", "吉伊卡哇 (8)", "寵物當家 (8)", "超級英雄 (6)" },
-            GroupShortNames = new[] { "貓咪", "吉伊", "寵物", "英雄" },
+            GroupNames = new[] { "貓咪 (8)", "吉伊卡哇 (8)", "寵物當家 (8)", "超級英雄 (6)", "野生動物 (6)" },
+            GroupShortNames = new[] { "貓咪", "吉伊", "寵物", "英雄", "野生" },
             Coats = new[]
             {
                 "黑貓", "橘貓", "白貓 · 愛心", "三花貓", "銀虎斑", "狸花貓", "暹羅貓", "聖誕黑貓",
                 "吉伊卡哇", "小八", "烏薩奇", "飛鼠莫莫", "海獺師傅", "栗子饅頭", "風獅獅薩", "古本屋",
                 "雪球兔", "麥斯", "公爵", "小潔", "克蘿伊", "小莫", "巴弟", "諾曼",
-                "閃電爪", "烈焰狐", "冰霜兔", "震地熊", "暗影貓", "星辰犬"
+                "閃電爪", "烈焰狐", "冰霜兔", "震地熊", "暗影貓", "星辰犬",
+                "紅狐狸", "小熊貓", "珊瑚蟹", "黃金獵犬", "水豚君", "國王企鵝"
             },
             Cursors = new[]
             {
                 "系統預設", "雷射紅點", "小魚乾", "毛線球", "逗貓羽毛", "小老鼠", "極簡圓點", "自訂圖片",
-                "角色專屬", "討伐寶劍", "古本舊書", "粉嫩桃子", "胡蘿蔔"
+                "角色專屬", "討伐寶劍", "古本舊書", "粉嫩桃子", "胡蘿蔔", "小爪印"
             },
             PropNames = new[]
             {
@@ -538,18 +693,25 @@ sealed class Locale
                 "粉嫩桃子", "討伐寶劍", "泡沫飲品杯", "郎拉麵碗", "古本舊書",
                 "鑰匙胡蘿蔔", "網球", "大骨頭", "粉色愛心枕", "香烤雞腿",
                 "松鼠橡果", "打蛋器", "葵花籽",
-                "閃電之矢", "烈焰火球", "冰晶雪花", "震地戰錘", "暗影面具", "星辰魔杖"
+                "閃電之矢", "烈焰火球", "冰晶雪花", "震地戰錘", "暗影面具", "星辰魔杖",
+                "森林漿果", "嫩竹筍", "珍珠貝殼", "飛盤", "黃金柚子", "銀雪魚"
             },
             PowerNames = new[] { "預設", "關閉", "閃電", "火焰", "寒冰", "地震", "暗影", "星辰" },
             IdleToyNames = new[] { "關閉", "隨機", "毛線球", "發條鼠", "逗貓羽", "魚玩偶" },
             ThemeNames = new[] { "暖琥珀", "紅毛線", "金貓爪" },
+            ShadingNames = new[] { "柔和光影", "扁平", "絨感" },
+            OutlineNames = new[] { "自動", "白邊", "細線", "無" },
+            ReactionNames = new[] { "點擊拍打", "滾輪翻滾", "搖晃暈倒", "拖曳毛線", "音量鍵呼喚", "忙碌旋轉", "飛撲與甩尾", "閒置小動作" },
             Sizes = new[] { "極小", "小號", "中號", "大號", "特大" },
             StudioActions = new[]
             {
                 "洗臉", "踩奶", "飛撲跳躍", "叫一聲",
                 "左爪拍擊", "右爪拍擊", "雙爪拍擊", "團身翻滾",
                 "開心轉圈", "轉暈跌倒", "睡覺打盹", "伸懶腰醒來",
-                "後腳搔耳", "追拍蝴蝶", "玩耍玩具", "受驚跳起"
+                "後腳搔耳", "追拍蝴蝶", "玩耍玩具", "受驚跳起",
+                "後空翻", "甩尾急煞", "潛行搖臀撲", "追尾巴轉圈",
+                "站立揮手", "打大噴嚏", "大哈欠抖毛", "翻肚皮撒嬌",
+                "勝利歡呼舞", "探頭張望", "邦戈貓敲桌", "專屬招牌技"
             },
             QuickChips = new[] { "洗臉", "玩玩具", "三連拍", "骨骼" }
         },
@@ -561,9 +723,9 @@ sealed class Locale
             StudioTitle = "MyCursorPet 3D",
             StageTitle = "ライブ 3D",
             StageDragHint = "ドラッグ回転 · Wクリック戻す",
-            HotkeyHint = "Alt+P 設定 · Ctrl+Alt+Shift+C 切替 · Alt+Shift+キー 機能 · ←/→キャラ、1–5タブ、Spaceパンチ、B骨格。",
+            HotkeyHint = "Alt+P 設定 · Alt+Shift+キー 機能 · ←/→キャラ · 1–5タブ · Spaceパンチ · B骨格。",
             TabLook = "キャラ",
-            TabCursor = "ポインタ",
+            TabCursor = "カーソル",
             TabActions = "アクション",
             TabSettings = "設定",
             TabTools = "ツール",
@@ -598,31 +760,62 @@ sealed class Locale
             TrayQuickPin = "ピン (T)",
             TrayQuickOcr = "OCR (O)",
             TrayQuickNote = "付箋 (N)",
-            CoatSection = "3D キャラを選ぶ (30)",
+            CoatSection = "3D キャラを選ぶ (36)",
             RandomCoat = "ランダム",
             SizeSection = "サイズ",
             PowerSection = "GPU スーパーパワー",
             IdleToySection = "放置中のおもちゃ",
             ThemeSection = "パネルテーマ",
-            CursorSection = "専用アイテム・ポインタ",
+            ActionTabBasic = "基本 (16)",
+            ActionTabAdvanced = "上級 3D (12)",
+            ActionTabTriggers = "反応設定 (8)",
+            BongoOnTypeLabel = "入力時ボンゴ連打（薄くせず叩く）",
+            LookFurLabel = "毛色",
+            LookEyeLabel = "瞳",
+            LookResetBtn = "戻す",
+            ReactionsResetBtn = "すべてON",
+            ShowcaseBtn = "自動デモ",
+            SafeClearanceLabel = "クリック避け",
+            MarkerStyleLabel = "マーカー:",
+            ToggleHotkeyLabel = "切替キー",
+            HotkeyRecordPrompt = "キー入力… (Esc)",
+            HotkeyConflictMsg = "ショートカットが競合しています！",
+            DropPackOverlay = ".petpack をドロップして適用",
+            CursorSection = "専用アイテム・カーソル",
             CursorSafeNote = "即時切替 · 終了時自動復元",
-            CursorImport = "カスタム画像を選択 (.cur / .ico / .png)…",
+            CursorImport = "カスタムカーソルを選択 (.ani / .gif / .cur / .ico / .png)…",
+            CursorImportShort = "読込 (.ani/.gif/.png)…",
+            CursorAdvancedBtn = "詳細設定 (ホットスポット / .ani / .gif)…",
+            FullCursorPackLabel = "フルカーソルパック（読込・リンク・スクロール）",
             SignatureAutoTitle = "キャラの持ち物に連動（自動切替）",
             SignatureAutoBadge = "自動",
             LaserTrailLabel = "レーザー軌跡",
             ToyReactionLabel = "おもちゃ連動",
-            CursorDialogTitle = "カスタムポインタを選択 (.cur / .ico / .png)",
-            CursorOnlyBtn = "ポインタのみ",
+            CursorDialogTitle = "カスタムカーソルを選択 (.ani / .gif / .cur / .ico / .png)",
+            CursorEditorTitle = "カスタムカーソル＆ホットスポット設定",
+            CursorEditorPickBtn = "ファイル選択 (.ani/.gif/.cur/.ico/.png)…",
+            CursorEditorAutoFill = "メインから他状態を自動生成",
+            CursorEditorClearRole = "クリア",
+            CursorEditorResetAll = "全て戻す",
+            CursorEditorHotspotAuto = "自動",
+            CursorEditorHotspotHint = "左の6倍プレビューをクリック／ドラッグして基準点（ホットスポット）を設定できます。",
+            CursorEditorApply = "適用",
+            CursorEditorCancel = "キャンセル",
+            CursorEditorAutoDesc = "自動生成（個別ファイル未指定）",
+            CursorEditorErrSize = "カーソルファイルが 4 MB の上限を超えています。",
+            CursorEditorErrDecode = "選択したカーソルまたは画像ファイルを読み込めませんでした。",
+            CursorRoleNames = new[] { "通常", "バック読込", "待機中", "リンク", "文字", "スクロール" },
+            CursorOnlyBtn = "カーソルのみ",
             CursorOnlyShowBtn = "ペット表示",
-            CursorOnlyToggle = "ペット非表示・選択ポインタを維持",
-            CursorOnlyNote = "ペット非表示・ポインタ有効",
+            CursorOnlyToggle = "ペット非表示・選択カーソルを維持",
+            CursorOnlyNote = "ペット非表示・カーソル有効",
             ThrowYarnBtn = "毛糸玉を投げる",
             PutYarnBtn = "毛糸玉を片付け",
             ShowBonesChip = "骨格3D",
             MenuOpen = "スタジオを開く (Alt+P)",
             MenuCharacters = "3D キャラクター",
-            MenuFishCursor = "煮干しポインタ",
-            MenuCursorOnly = "ペット非表示（ポインタ維持）",
+            MenuFishCursor = "煮干しカーソル",
+            MenuCursorOnly = "ペット非表示（カーソル維持）",
             MenuThrowYarn = "毛糸玉を投げる",
             MenuPutYarn = "毛糸玉を片付ける",
             MenuPause = "すべて一時停止",
@@ -649,19 +842,20 @@ sealed class Locale
             Timeout = "起動タイムアウト",
             RunningNote = "3D VSync · D3D11 GPU",
             PausedNote = "一時停止中",
-            GroupNames = new[] { "ねこ (8)", "ちいかわ (8)", "ペット (8)", "ヒーロー (6)" },
-            GroupShortNames = new[] { "ねこ", "ちいかわ", "ペット", "ヒーロー" },
+            GroupNames = new[] { "ねこ (8)", "ちいかわ (8)", "ペット (8)", "ヒーロー (6)", "野生 (6)" },
+            GroupShortNames = new[] { "ねこ", "ちいかわ", "ペット", "ヒーロー", "野生" },
             Coats = new[]
             {
                 "黒猫", "茶トラ", "白猫・ハート", "三毛猫", "シルバータビー", "キジトラ", "シャム猫", "サンタ黒猫",
                 "ちいかわ", "ハチワレ", "うさぎ", "モモンガ", "ラッコ", "くりまんじゅう", "シーサー", "古本屋",
                 "スノーボール", "マックス", "デューク", "ギジェット", "クロエ", "メル", "バディ", "ノーマン",
-                "ボルトポー", "エンバーフォックス", "フロストバン", "ボルダー", "ダスククロウ", "ノヴァハウンド"
+                "ボルトポー", "エンバーフォックス", "フロストバン", "ボルダー", "ダスククロウ", "ノヴァハウンド",
+                "アカギツネ", "レッサーパンダ", "サンゴガニ", "ゴールデン", "カピバラ", "ペンギン"
             },
             Cursors = new[]
             {
                 "システム標準", "レーザー赤点", "煮干し", "毛糸玉", "猫じゃらし", "ネズミ玩具", "ミニドット", "カスタム画像",
-                "キャラ連動", "討伐の剣", "古本ブック", "ピンクの桃", "にんじん"
+                "キャラ連動", "討伐の剣", "古本ブック", "ピンクの桃", "にんじん", "にくきゅう"
             },
             PropNames = new[]
             {
@@ -669,18 +863,25 @@ sealed class Locale
                 "ピンクの桃", "ラッコの剣", "泡ドリンク", "郎ラーメン", "古本ブック",
                 "鍵にんじん", "テニスボール", "大きな骨", "ピンクハート枕", "ローストチキン",
                 "どんぐり", "泡立て器", "ひまわりの種",
-                "稲妻ボルト", "炎オーブ", "氷結晶", "地震ハンマー", "影マスク", "星ワンド"
+                "稲妻ボルト", "炎オーブ", "氷結晶", "地震ハンマー", "影マスク", "星ワンド",
+                "森のベリー", "たけのこ", "真珠の貝殻", "フリスビー", "ゆず", "氷の小魚"
             },
             PowerNames = new[] { "自動", "なし", "雷撃", "炎", "氷", "地震", "影", "星" },
             IdleToyNames = new[] { "なし", "おまかせ", "毛糸玉", "ネズミ", "羽", "魚ぬいぐるみ" },
             ThemeNames = new[] { "アンバー", "赤い毛糸", "ゴールド" },
+            ShadingNames = new[] { "立体陰影", "フラット", "ベルベット" },
+            OutlineNames = new[] { "自動", "白フチ", "細線", "なし" },
+            ReactionNames = new[] { "クリック反応", "スクロール", "揺らし回転", "ドラッグ毛糸", "音量キー", "待機スピン", "飛びつき", "待機あそび" },
             Sizes = new[] { "極小", "小", "中", "大", "特大" },
             StudioActions = new[]
             {
                 "顔洗い", "ふみふみ", "飛びつき", "鳴き声",
                 "左パンチ", "右パンチ", "両手パンチ", "ごろりん",
                 "ハッピー回転", "めまい転び", "おやすみ", "のび〜起床",
-                "耳かき", "ちょうちょ追い", "おもちゃ遊び", "びっくり跳び"
+                "耳かき", "ちょうちょ追い", "おもちゃ遊び", "びっくり跳び",
+                "バク宙", "ドリフト停止", "しのび足アタック", "しっぽ追い",
+                "立ってバイバイ", "くしゃみ", "大あくびブルブル", "へそ天ゴロゴロ",
+                "勝利ダンス", "ひょっこり覗き", "ボンゴ連打", "決めポーズ"
             },
             QuickChips = new[] { "顔洗い", "おもちゃ", "3連打", "骨格" }
         },
@@ -692,7 +893,7 @@ sealed class Locale
             StudioTitle = "MyCursorPet 3D",
             StageTitle = "실시간 3D 무대",
             StageDragHint = "드래그 · 더블클릭 초기화",
-            HotkeyHint = "Alt+P 패널 · Ctrl+Alt+Shift+C 토글 · Alt+Shift+키 도구 · ←/→ 캐릭터, 1–5 탭, Space 펀치, B 뼈대.",
+            HotkeyHint = "Alt+P 패널 · Alt+Shift+키 도구 · ←/→ 캐릭터 · 1–5 탭 · Space 펀치 · B 뼈대.",
             TabLook = "캐릭터",
             TabCursor = "커서",
             TabActions = "동작",
@@ -729,20 +930,51 @@ sealed class Locale
             TrayQuickPin = "핀 (T)",
             TrayQuickOcr = "OCR (O)",
             TrayQuickNote = "메모 (N)",
-            CoatSection = "3D 캐릭터 선택 (30)",
+            CoatSection = "3D 캐릭터 선택 (36)",
             RandomCoat = "랜덤",
             SizeSection = "펫 크기",
             PowerSection = "GPU 슈퍼히어로 파워",
             IdleToySection = "자리 비울 때 장난감",
             ThemeSection = "스튜디오 테마",
+            ActionTabBasic = "기본 (16)",
+            ActionTabAdvanced = "고급 3D (12)",
+            ActionTabTriggers = "반응 설정 (8)",
+            BongoOnTypeLabel = "타이핑 봉고 모드 (흐림 대신 펀치)",
+            LookFurLabel = "털색",
+            LookEyeLabel = "눈색",
+            LookResetBtn = "초기화",
+            ReactionsResetBtn = "모두 켜기",
+            ShowcaseBtn = "쇼케이스",
+            SafeClearanceLabel = "클릭 지점 회피",
+            MarkerStyleLabel = "마커:",
+            ToggleHotkeyLabel = "전환 단축키",
+            HotkeyRecordPrompt = "키 입력… (Esc)",
+            HotkeyConflictMsg = "단축키가 충돌하거나 사용 중입니다!",
+            DropPackOverlay = ".petpack 파일을 놓아 가져오기",
             CursorSection = "전용 소품 & 장난감 커서",
             CursorSafeNote = "즉시 전환 · 종료 시 자동 복원",
-            CursorImport = "사용자 커서 불러오기 (.cur / .ico / .png)…",
+            CursorImport = "사용자 커서 불러오기 (.ani / .gif / .cur / .ico / .png)…",
+            CursorImportShort = "불러오기 (.ani/.gif/.png)…",
+            CursorAdvancedBtn = "고급 편집 (핫스팟 / .ani / .gif)…",
+            FullCursorPackLabel = "전체 Windows 커서 팩 (로딩 / 링크 / 스크롤)",
             SignatureAutoTitle = "캐릭터 전용 소품 (자동 전환)",
             SignatureAutoBadge = "자동",
             LaserTrailLabel = "레이저 잔상",
             ToyReactionLabel = "장난감 반응",
-            CursorDialogTitle = "사용자 지정 커서 선택 (.cur / .ico / .png)",
+            CursorDialogTitle = "사용자 지정 커서 선택 (.ani / .gif / .cur / .ico / .png)",
+            CursorEditorTitle = "사용자 지정 커서 팩 & 핫스팟 편집기",
+            CursorEditorPickBtn = "파일 선택 (.ani/.gif/.cur/.ico/.png)…",
+            CursorEditorAutoFill = "기본 커서에서 나머지 자동 생성",
+            CursorEditorClearRole = "이 항목 비우기",
+            CursorEditorResetAll = "전체 초기화",
+            CursorEditorHotspotAuto = "자동",
+            CursorEditorHotspotHint = "왼쪽 6배 확대 화면을 클릭/드래그해 정확한 픽셀 클릭 지점을 설정하세요.",
+            CursorEditorApply = "적용",
+            CursorEditorCancel = "취소",
+            CursorEditorAutoDesc = "자동 생성됨 (별도 파일 미지정)",
+            CursorEditorErrSize = "커서 파일이 4 MB 제한을 초과했습니다.",
+            CursorEditorErrDecode = "선택한 커서 또는 이미지 파일을 읽을 수 없습니다.",
+            CursorRoleNames = new[] { "기본", "배경 작업", "사용 중", "링크", "텍스트", "스크롤" },
             CursorOnlyBtn = "커서만 유지",
             CursorOnlyShowBtn = "펫 표시",
             CursorOnlyToggle = "펫 숨기고 선택한 커서 유지",
@@ -780,19 +1012,20 @@ sealed class Locale
             Timeout = "시작 시간 초과",
             RunningNote = "3D VSync · D3D11 GPU",
             PausedNote = "일시정지됨",
-            GroupNames = new[] { "고양이 (8)", "치이카와 (8)", "마이펫 (8)", "히어로 (6)" },
-            GroupShortNames = new[] { "고양이", "치이카와", "마이펫", "히어로" },
+            GroupNames = new[] { "고양이 (8)", "치이카와 (8)", "마이펫 (8)", "히어로 (6)", "야생 (6)" },
+            GroupShortNames = new[] { "고양이", "치이카와", "마이펫", "히어로", "야생" },
             Coats = new[]
             {
                 "검은 고양이", "치즈 태비", "하얀 하트냥", "삼색 고양이", "실버 태비", "고등어 태비", "샴 고양이", "산타 고양이",
                 "치이카와", "하치와레", "우사기", "모몽가", "랏코", "쿠리만주", "시사", "후루혼야",
                 "스노우볼", "맥스", "듀크", "기젯", "클로이", "멜", "버디", "노먼",
-                "볼트포", "엠버폭스", "프로스트번", "볼더", "더스크클로", "노바하운드"
+                "볼트포", "엠버폭스", "프로스트번", "볼더", "더스크클로", "노바하운드",
+                "붉은 여우", "레서판다", "산호 게", "골든 리트리버", "카피바라", "황제펭귄"
             },
             Cursors = new[]
             {
                 "시스템 기본", "레이저 포인트", "말린 생선", "털실 공", "깃털 낚시대", "장난감 쥐", "미니 도트", "사용자 그림",
-                "캐릭터 전용", "전사의 검", "헌책방 책", "분홍 복숭아", "당근"
+                "캐릭터 전용", "전사의 검", "헌책방 책", "분홍 복숭아", "당근", "발바닥"
             },
             PropNames = new[]
             {
@@ -800,18 +1033,25 @@ sealed class Locale
                 "분홍 복숭아", "전사의 검", "거품 음료잔", "라멘 그릇", "헌책방 책",
                 "열쇠 당근", "테니스 공", "큰 뼈다귀", "분홍 하트 베개", "로스트 치킨",
                 "다람쥐 도토리", "거품기", "해바라기씨",
-                "번개 볼트", "화염 오브", "얼음 결정", "지진 망치", "그림자 가면", "별 지팡이"
+                "번개 볼트", "화염 오브", "얼음 결정", "지진 망치", "그림자 가면", "별 지팡이",
+                "숲속 베리", "대나무 순", "진주 조개", "프리스비", "황금 유자", "은빛 생선"
             },
             PowerNames = new[] { "자동", "끄기", "번개", "화염", "얼음", "지진", "그림자", "별빛" },
             IdleToyNames = new[] { "끄기", "랜덤", "털실 공", "태엽 쥐", "깃털", "물고기" },
             ThemeNames = new[] { "앰버", "레드 얀", "골든 캣" },
+            ShadingNames = new[] { "입체 음영", "플랫", "벨벳" },
+            OutlineNames = new[] { "자동", "스티커", "얇은선", "없음" },
+            ReactionNames = new[] { "클릭 펀치", "스크롤 굴림", "흔들기 어지럼", "드래그 실타래", "볼륨 키", "대기 회전", "덮치기/드리프트", "대기 행동" },
             Sizes = new[] { "아주 작게", "작게", "보통", "크게", "아주 크게" },
             StudioActions = new[]
             {
                 "세수하기", "꾹꾹이", "점프 덮치기", "소리내기",
                 "왼발 펀치", "오른발 펀치", "양발 펀치", "구르기",
                 "신난 회전", "어질 꽈당", "낮잠 자기", "기지개 기상",
-                "귀 긁기", "나비 쫓기", "장난감 놀이", "깜짝 점프"
+                "귀 긁기", "나비 쫓기", "장난감 놀이", "깜짝 점프",
+                "백플립", "드리프트", "살금살금 덮치기", "꼬리 잡기",
+                "서서 손흔들기", "재채기", "큰 하품 털기", "배 뒤집기",
+                "승리 댄스", "빼꼼 엿보기", "봉고 펀치", "시그니처 포즈"
             },
             QuickChips = new[] { "세수", "장난감", "3연타", "뼈대" }
         }
@@ -855,6 +1095,11 @@ sealed class Locale
                 case "BOOM!": return "轰隆！";
                 case "POOF!": return "噗！";
                 case "TA-DA!": return "铛铛！";
+                case "YIP!": return "嗷呜!";
+                case "YUFF!": return "嘤~!";
+                case "SNIP!": return "咔嚓!";
+                case "ZEN~": return "佛系~";
+                case "NOOT!": return "噗噗!";
             }
         }
         else if (langId == 3) // Traditional Chinese (strictly Traditional!)
@@ -885,6 +1130,11 @@ sealed class Locale
                 case "BOOM!": return "轟隆！";
                 case "POOF!": return "噗！";
                 case "TA-DA!": return "噹噹！";
+                case "YIP!": return "嗷嗚!";
+                case "YUFF!": return "嚶~!";
+                case "SNIP!": return "咔嚓!";
+                case "ZEN~": return "佛系~";
+                case "NOOT!": return "噗噗!";
             }
         }
         else if (langId == 4) // Japanese
@@ -915,6 +1165,11 @@ sealed class Locale
                 case "BOOM!": return "ドーン！";
                 case "POOF!": return "ドロン！";
                 case "TA-DA!": return "ジャーン！";
+                case "YIP!": return "コン!";
+                case "YUFF!": return "キュッ!";
+                case "SNIP!": return "チョキ!";
+                case "ZEN~": return "まったり〜";
+                case "NOOT!": return "クワッ!";
             }
         }
         else if (langId == 5) // Korean
@@ -945,6 +1200,11 @@ sealed class Locale
                 case "BOOM!": return "콰광!";
                 case "POOF!": return "펑!";
                 case "TA-DA!": return "짜잔!";
+                case "YIP!": return "콩!";
+                case "YUFF!": return "뀨~!";
+                case "SNIP!": return "싹둑!";
+                case "ZEN~": return "평온~";
+                case "NOOT!": return "뿟!";
             }
         }
         else if (langId == 0) // Vietnamese
@@ -975,6 +1235,11 @@ sealed class Locale
                 case "BOOM!": return "BÙM!";
                 case "POOF!": return "VỤT!";
                 case "TA-DA!": return "TÈN TEN!";
+                case "YIP!": return "ÁU!";
+                case "YUFF!": return "KHÈ~!";
+                case "SNIP!": return "CẠP!";
+                case "ZEN~": return "CHILL~";
+                case "NOOT!": return "NÚT!";
             }
         }
         return raw;
@@ -1009,15 +1274,15 @@ sealed class Locale
             Locale loc = All[i];
             if (String.IsNullOrEmpty(loc.TrayText) || loc.TrayText.Length > 63)
                 throw new InvalidOperationException("Invalid tray text for locale " + i + " (len=" + (loc.TrayText == null ? 0 : loc.TrayText.Length) + ")");
-            if (loc.GroupNames == null || loc.GroupNames.Length != Characters.GroupTotal)
+            if (loc.GroupNames == null || loc.GroupNames.Length != 5 || loc.GroupNames.Length != Characters.GroupTotal)
                 throw new InvalidOperationException("Group label mismatch for locale " + i);
-            if (loc.GroupShortNames == null || loc.GroupShortNames.Length != Characters.GroupTotal)
+            if (loc.GroupShortNames == null || loc.GroupShortNames.Length != 5 || loc.GroupShortNames.Length != Characters.GroupTotal)
                 throw new InvalidOperationException("GroupShortNames mismatch for locale " + i);
-            if (loc.Coats == null || loc.Coats.Length != coatCount)
+            if (loc.Coats == null || loc.Coats.Length != coatCount || loc.Coats.Length != 36)
                 throw new InvalidOperationException("Coat label mismatch for locale " + i);
-            if (loc.Cursors == null || loc.Cursors.Length != CursorToys.Count)
+            if (loc.Cursors == null || loc.Cursors.Length != CursorToys.Count || loc.Cursors.Length != 14)
                 throw new InvalidOperationException("Cursor label mismatch for locale " + i);
-            if (loc.PropNames == null || loc.PropNames.Length != propCount)
+            if (loc.PropNames == null || loc.PropNames.Length != propCount || loc.PropNames.Length != 30)
                 throw new InvalidOperationException("PropNames mismatch for locale " + i);
             if (loc.PowerNames == null || loc.PowerNames.Length != 8)
                 throw new InvalidOperationException("PowerNames mismatch for locale " + i);
@@ -1025,6 +1290,12 @@ sealed class Locale
                 throw new InvalidOperationException("IdleToyNames mismatch for locale " + i);
             if (loc.ThemeNames == null || loc.ThemeNames.Length != 3)
                 throw new InvalidOperationException("ThemeNames mismatch for locale " + i);
+            if (loc.ShadingNames == null || loc.ShadingNames.Length != 3)
+                throw new InvalidOperationException("ShadingNames mismatch for locale " + i);
+            if (loc.OutlineNames == null || loc.OutlineNames.Length != 4)
+                throw new InvalidOperationException("OutlineNames mismatch for locale " + i);
+            if (loc.ReactionNames == null || loc.ReactionNames.Length != 8)
+                throw new InvalidOperationException("ReactionNames mismatch for locale " + i);
             if (loc.StudioActions == null || loc.StudioActions.Length != actionCount)
                 throw new InvalidOperationException("Studio action mismatch for locale " + i);
             if (loc.QuickChips == null || loc.QuickChips.Length != 4)
@@ -1035,6 +1306,15 @@ sealed class Locale
                 throw new InvalidOperationException("Missing SoundToggleLabel for locale " + i);
             if (String.IsNullOrEmpty(loc.HotkeyHint) || loc.HotkeyHint.Contains("1–4"))
                 throw new InvalidOperationException("Outdated HotkeyHint (1-4) for locale " + i);
+            string[][] nonEmptyArrays =
+            {
+                loc.GroupNames, loc.GroupShortNames, loc.Coats, loc.Cursors, loc.PropNames,
+                loc.ShadingNames, loc.OutlineNames, loc.ReactionNames
+            };
+            for (int ai = 0; ai < nonEmptyArrays.Length; ai++)
+                for (int aj = 0; aj < nonEmptyArrays[ai].Length; aj++)
+                    if (String.IsNullOrEmpty(nonEmptyArrays[ai][aj]))
+                        throw new InvalidOperationException("Empty string in locale array #" + ai + "[" + aj + "] for locale " + i);
             string[] stageFields =
             {
                 loc.TabTools, loc.ToolsCapSection, loc.ToolsProdSection, loc.ToolsCompSection, loc.ToolsHotkeyHint,
@@ -1042,11 +1322,48 @@ sealed class Locale
                 loc.ToolOcr, loc.ToolColor, loc.ToolRuler, loc.ToolClip, loc.ToolLiveDraw, loc.ToolSpotlight, loc.ToolMagnifier, loc.ToolPresHud,
                 loc.ToolStickyNote, loc.ToolPomodoro, loc.ToolSquadLabel, loc.ToolMusicDance, loc.ToolEyeRest, loc.ToolHydration, loc.ToolContextAware,
                 loc.ToolExportPack, loc.ToolImportPack,
-                loc.TrayQuickSnip, loc.TrayQuickPin, loc.TrayQuickOcr, loc.TrayQuickNote
+                loc.TrayQuickSnip, loc.TrayQuickPin, loc.TrayQuickOcr, loc.TrayQuickNote,
+                loc.CursorImportShort, loc.CursorAdvancedBtn, loc.FullCursorPackLabel,
+                loc.CursorEditorTitle, loc.CursorEditorPickBtn, loc.CursorEditorAutoFill,
+                loc.CursorEditorClearRole, loc.CursorEditorResetAll, loc.CursorEditorHotspotAuto,
+                loc.CursorEditorHotspotHint, loc.CursorEditorApply, loc.CursorEditorCancel,
+                loc.CursorEditorAutoDesc, loc.CursorEditorErrSize, loc.CursorEditorErrDecode,
+                loc.ActionTabBasic, loc.ActionTabAdvanced, loc.ActionTabTriggers, loc.BongoOnTypeLabel,
+                loc.LookFurLabel, loc.LookEyeLabel, loc.LookResetBtn, loc.ReactionsResetBtn, loc.ShowcaseBtn,
+                loc.SafeClearanceLabel, loc.MarkerStyleLabel, loc.ToggleHotkeyLabel, loc.HotkeyRecordPrompt,
+                loc.HotkeyConflictMsg, loc.DropPackOverlay
             };
             for (int sf = 0; sf < stageFields.Length; sf++)
                 if (String.IsNullOrEmpty(stageFields[sf]))
-                    throw new InvalidOperationException("Missing Stage 1-3 Tools localization field #" + sf + " for locale " + i);
+                    throw new InvalidOperationException("Missing localization field #" + sf + " for locale " + i);
+            if (loc.CursorRoleNames == null || loc.CursorRoleNames.Length != CustomCursorSuite.RoleCount)
+                throw new InvalidOperationException("CursorRoleNames mismatch for locale " + i);
+            string[] wildBubbles = { "YIP!", "YUFF!", "SNIP!", "ZEN~", "NOOT!" };
+            for (int wb = 0; wb < wildBubbles.Length; wb++)
+                if (String.IsNullOrEmpty(LocalizeCallWord(i, wildBubbles[wb])))
+                    throw new InvalidOperationException("Missing Wild call bubble for locale " + i);
         }
+        // Strict Traditional Chinese check on zh-TW (locale 3): zero Simplified-only chars in Mảng D additions
+        Locale tw = All[3];
+        string simplifiedForbidden = "红猫盘壳银绒动边细线无还触发开关击滚轮摇键转飞与闲启环让处标记样冲汇浆笋贝鹅呜嘤请组鱼";
+        string[] twCheck =
+        {
+            tw.GroupNames[4], tw.GroupShortNames[4],
+            tw.Coats[30], tw.Coats[31], tw.Coats[32], tw.Coats[33], tw.Coats[34], tw.Coats[35],
+            tw.PropNames[24], tw.PropNames[25], tw.PropNames[26], tw.PropNames[27], tw.PropNames[28], tw.PropNames[29],
+            tw.Cursors[13], tw.ActionTabTriggers, tw.LookFurLabel, tw.LookEyeLabel, tw.LookResetBtn,
+            tw.ReactionsResetBtn, tw.ShowcaseBtn, tw.SafeClearanceLabel, tw.MarkerStyleLabel,
+            tw.ToggleHotkeyLabel, tw.HotkeyRecordPrompt, tw.HotkeyConflictMsg, tw.DropPackOverlay,
+            tw.ShadingNames[0], tw.ShadingNames[1], tw.ShadingNames[2],
+            tw.OutlineNames[0], tw.OutlineNames[1], tw.OutlineNames[2], tw.OutlineNames[3],
+            tw.ReactionNames[0], tw.ReactionNames[1], tw.ReactionNames[2], tw.ReactionNames[3],
+            tw.ReactionNames[4], tw.ReactionNames[5], tw.ReactionNames[6], tw.ReactionNames[7],
+            LocalizeCallWord(3, "YIP!"), LocalizeCallWord(3, "YUFF!"), LocalizeCallWord(3, "SNIP!"),
+            LocalizeCallWord(3, "ZEN~"), LocalizeCallWord(3, "NOOT!")
+        };
+        for (int ti = 0; ti < twCheck.Length; ti++)
+            for (int ci = 0; ci < twCheck[ti].Length; ci++)
+                if (simplifiedForbidden.IndexOf(twCheck[ti][ci]) >= 0)
+                    throw new InvalidOperationException("Simplified char '" + twCheck[ti][ci] + "' leaked into zh-TW string: " + twCheck[ti]);
     }
 }

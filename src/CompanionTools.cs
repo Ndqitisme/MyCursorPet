@@ -113,7 +113,7 @@ sealed class PomodoroManager
                     int brk = Math.Max(1, BreakMinutes);
                     RemainingSec = brk * 60.0;
                     if (OnPetReminder != null)
-                        OnPetReminder("stretch", MsgFocusDone(langId, brk));
+                        OnPetReminder("victoryDance", MsgFocusDone(langId, brk));
                 }
                 else
                 {
@@ -189,7 +189,7 @@ sealed class PomodoroManager
         pm.OnPetReminder = delegate(string act, string msg) { lastAct = act; lastMsg = msg; };
         pm.StartFocus();
         for (int i = 0; i < 65; i++) pm.Tick(1.0, 0);
-        if (pm.Phase != PomodoroPhase.Break || lastAct != "stretch" || !lastMsg.Contains("2p"))
+        if (pm.Phase != PomodoroPhase.Break || lastAct != "victoryDance" || !lastMsg.Contains("2p"))
             throw new InvalidDataException("Pomodoro focus->break transition failed: phase=" + pm.Phase + " act=" + lastAct + " msg=" + lastMsg);
         for (int i = 0; i < 125; i++) pm.Tick(1.0, 0);
         if (pm.Phase != PomodoroPhase.Focus || lastAct != "pounce")

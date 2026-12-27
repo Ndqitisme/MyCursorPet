@@ -282,7 +282,8 @@ internal sealed partial class Cat
     void DrawHearts(Graphics g, double alpha)
     {
         if (alpha <= .02) return;
-        float cx = (float)head.x, cy = (float)head.y - 22;
+        float liftY = (spec != null && (spec.Accessory == AccKind.CapyYuzu || spec.Ears == EarKind.CrabEyeStalk)) ? 32f : 22f;
+        float cx = (float)head.x, cy = (float)head.y - liftY;
         Color gold = Color.FromArgb(245, 232, 191, 72);
         Color pink = Color.FromArgb(245, 255, 142, 162);
         for (int k = 0; k < 3; k++)
@@ -338,7 +339,8 @@ internal sealed partial class Cat
         if (alpha <= .02) return;
         float cx = (float)(head.x * .65 + chest.x * .35);
         float topY = (float)Math.Min(Math.Min(head.y, chest.y), Math.Min(paws[0].y, paws[1].y));
-        float cy = Math.Min((float)Math.Min(head.y, chest.y) - 22f, topY - 12f);
+        float crownClear = (spec != null && (spec.Accessory == AccKind.CapyYuzu || spec.Ears == EarKind.CrabEyeStalk)) ? 32f : 22f;
+        float cy = Math.Min((float)Math.Min(head.y, chest.y) - crownClear, topY - 12f);
         for (int k = 0; k < 4; k++)
         {
             double ang = p.phase * 2.4 + k * Math.PI * .5;
@@ -355,8 +357,9 @@ internal sealed partial class Cat
     void DrawSpinner(Graphics g, double alpha)
     {
         if (alpha <= .02) return;
+        double sz = (spec != null && spec.Body == BodyArchetype.Crab) ? 20.5 : 17.2;
         V spot = face.nose.z > .15
-            ? head + face.Project(0, 6.8, 17.2) * headSize
+            ? head + face.Project(0, 6.8, sz) * headSize
             : head + Axes.Camera.up * 26;
         float cx = (float)spot.x, cy = (float)spot.y;
         double phase = Ease.Fraction(beat * 1.25);

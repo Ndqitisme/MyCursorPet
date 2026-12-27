@@ -44,7 +44,7 @@ try {
         if (!$check.WaitForExit(120000)) { $check.Kill(); throw 'Test timed out' }
         $sw.Stop()
         if ($check.ExitCode -ne 0) { throw "Animation, GPU power, or audio test failed ($($check.ExitCode))" }
-        Write-Output ("PASS ({0} ms): 30 3D chars / 6 GPU D3D11 powers / 24 props / 6 locales / 11 Suite checks (QR, GIF89a, Vector+Blur, Scroll, Offline OCR, Ruler, Clipboard, Pomodoro, Notes, PetPack, MultiPet)" -f $sw.ElapsedMilliseconds)
+        Write-Output ("PASS ({0} ms): 36 3D chars / 6 GPU D3D11 powers / 30 props / 14 cursor roles / 28 gestures / 6 locales / 11 Suite checks (QR, GIF89a, Vector+Blur, Scroll, Offline OCR, Ruler, Clipboard, Pomodoro, Notes, PetPack v2, MultiPet)" -f $sw.ElapsedMilliseconds)
     }
     if (![string]::IsNullOrWhiteSpace($GalleryDir)) {
         New-Item -ItemType Directory -Path $GalleryDir -Force | Out-Null

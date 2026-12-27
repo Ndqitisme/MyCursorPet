@@ -3,7 +3,8 @@ using System;
 internal enum BodyArchetype
 {
     Cat, Chibi, Snowball, Bunny, Dog, Bear, Fox,
-    Terrier, ShaggyGiant, PomFluff, FatCat, PugCompact, DachshundLong, GuineaPig
+    Terrier, ShaggyGiant, PomFluff, FatCat, PugCompact, DachshundLong, GuineaPig,
+    RedPanda, Crab, Capybara, Penguin
 }
 
 internal enum EarKind
@@ -11,26 +12,30 @@ internal enum EarKind
     CatPointed, HachiwareCat, ChiikawaRound, UsagiBunny, SnowballEars,
     BunnyTall, RoundSmall, SquirrelCupped, OtterRound, KurimanjuNub,
     LionCurled, CrabHeadbandClaw, DogFloppy, FoxTall,
-    TerrierFold, ShaggyDrop, SpitzPoint, PugButton, HoundLong, GuineaPetal
+    TerrierFold, ShaggyDrop, SpitzPoint, PugButton, HoundLong, GuineaPetal,
+    None, RedPandaRound, CrabEyeStalk
 }
 
 internal enum TailKind
 {
     None, CatLong, FatCatStriped, HachiwareTail, ChibiPom, PomPom,
-    SquirrelCloud, OtterTail, ShisaCoil, ShortWag, FoxFluffy, ShaggyBush, PomCurl, PugCurl
+    SquirrelCloud, OtterTail, ShisaCoil, ShortWag, FoxFluffy, ShaggyBush, PomCurl, PugCurl,
+    RingedPlume
 }
 
 internal enum FaceKind
 {
     Feline, Chiikawa, Snowball,
-    MaxTerrier, DukeShaggy, GidgetPom, ChloeFatCat, MelPug, BuddyDachshund, NormanGuinea
+    MaxTerrier, DukeShaggy, GidgetPom, ChloeFatCat, MelPug, BuddyDachshund, NormanGuinea,
+    RedPanda, Crab, Capybara, Penguin
 }
 
 internal enum AccKind
 {
     None, SantaHat, HeroCape,
     MomongaCheeks, RakkoCapeSword, ShisaMane, FuruhonyaBand,
-    SnowballFluff, MaxCollar, DukeShaggyCollar, GidgetBowRuff, MelCollar, BuddyCollar
+    SnowballFluff, MaxCollar, DukeShaggyCollar, GidgetBowRuff, MelCollar, BuddyCollar,
+    CapyYuzu
 }
 
 internal enum CostumeKind
@@ -77,13 +82,54 @@ internal enum PropKind
     IceCrystal,
     EarthHammer,
     ShadowMask,
-    StarWand
+    StarWand,
+    Berry,
+    Bamboo,
+    Seashell,
+    Frisbee,
+    Yuzu,
+    IceFish
+}
+
+internal struct PetLookOptions
+{
+    public int ShadingMode;  // 0 = Soft 3D, 1 = Flat Cartoon, 2 = Plush Velvet
+    public int OutlineStyle; // 0 = Auto, 1 = Sticker White, 2 = Thin Ink, 3 = None
+    public bool HasCustomFur;
+    public int CustomFurRgb; // 0x00RRGGBB
+    public bool HasCustomEye;
+    public int CustomEyeRgb; // 0x00RRGGBB
+
+    public static readonly PetLookOptions Default = new PetLookOptions();
+
+    public bool IsDefault
+    {
+        get { return ShadingMode == 0 && OutlineStyle == 0 && !HasCustomFur && !HasCustomEye; }
+    }
+
+    public static PetLookOptions Create(int shading, int outline, int furRgb, int eyeRgb)
+    {
+        PetLookOptions opt = new PetLookOptions();
+        opt.ShadingMode = shading >= 0 && shading <= 2 ? shading : 0;
+        opt.OutlineStyle = outline >= 0 && outline <= 3 ? outline : 0;
+        if (furRgb >= 0)
+        {
+            opt.HasCustomFur = true;
+            opt.CustomFurRgb = furRgb & 0x00FFFFFF;
+        }
+        if (eyeRgb >= 0)
+        {
+            opt.HasCustomEye = true;
+            opt.CustomEyeRgb = eyeRgb & 0x00FFFFFF;
+        }
+        return opt;
+    }
 }
 
 internal sealed class CharacterSpec
 {
     public readonly int Id;
-    public readonly int Group; // 0 = Cats (8), 1 = Chiikawa (8), 2 = Secret Life of Pets (8), 3 = Superheroes (6)
+    public readonly int Group; // 0 = Cats (8), 1 = Chiikawa (8), 2 = Secret Life of Pets (8), 3 = Superheroes (6), 4 = Wild (6)
     public readonly string Key;
     public readonly BodyArchetype Body;
     public readonly EarKind Ears;
@@ -155,11 +201,19 @@ internal static class Characters
     public const int Duskclaw   = 28;
     public const int Novahound  = 29;
 
-    public const int Count = 30;
-    public const int GroupTotal = 4;
+    // Group 4: 6 Wild 3D Animals (30..35)
+    public const int RedFox     = 30;
+    public const int RedPanda   = 31;
+    public const int CoralCrab  = 32;
+    public const int GoldenDog  = 33;
+    public const int Capybara   = 34;
+    public const int Penguin    = 35;
 
-    public static readonly int[] GroupStart = { 0, 8, 16, 24 };
-    public static readonly int[] GroupCount = { 8, 8, 8, 6 };
+    public const int Count = 36;
+    public const int GroupTotal = 5;
+
+    public static readonly int[] GroupStart = { 0, 8, 16, 24, 30 };
+    public static readonly int[] GroupCount = { 8, 8, 8, 6, 6 };
 
     public static readonly CharacterSpec[] All =
     {
@@ -235,7 +289,21 @@ internal static class Characters
             CostumeKind.HeroHood, PowerKind.Shadow, 0x7a4fe0),
         new CharacterSpec(Novahound,  3, "novahound",   BodyArchetype.Dog,   EarKind.DogFloppy,  TailKind.ShortWag,  FaceKind.Feline, AccKind.HeroCape, PropKind.StarWand,
             0xfff4e2, 0x0f8b8d, 0xffffff, 0x0b6366, 0x4b6b70, 0x1b110b, 0x0b6366, 0xfffaf0, 0xf0569a, 0xffc933, "voice-dog", "TA-DA!",
-            CostumeKind.HeroSuitMask, PowerKind.Stars, 0xffc933)
+            CostumeKind.HeroSuitMask, PowerKind.Stars, 0xffc933),
+
+        // --- Group 4: 6 Wild 3D Animals (30..35) ---
+        new CharacterSpec(RedFox,     4, "red-fox",     BodyArchetype.Fox,      EarKind.FoxTall,       TailKind.FoxFluffy,   FaceKind.Feline,   AccKind.None,     PropKind.Berry,
+            0xe36426, 0x281c1a, 0xf5b836, 0x6b2c12, 0xf6f6f3, 0x1b1210, 0xa63c12, 0xff9a5c, 0xfff7ec, 0x281c1a, "voice-fox", "YIP!"),
+        new CharacterSpec(RedPanda,   4, "red-panda",   BodyArchetype.RedPanda, EarKind.RedPandaRound, TailKind.RingedPlume, FaceKind.RedPanda, AccKind.None,     PropKind.Bamboo,
+            0xc44921, 0x2e1a14, 0x6b3a1e, 0x5e2310, 0xf6f6f3, 0x1a0e0a, 0x8c2e11, 0xef7b4a, 0xfff8ee, 0x9c3214, "chirp", "YUFF!"),
+        new CharacterSpec(CoralCrab,  4, "coral-crab",  BodyArchetype.Crab,     EarKind.CrabEyeStalk,  TailKind.None,        FaceKind.Crab,     AccKind.None,     PropKind.Seashell,
+            0xe84b3c, 0xfff0d4, 0x1c2536, 0x8f2219, 0xf6f6f3, 0x141820, 0xb0281d, 0xff8a75, 0xf55d47, 0xffc49c, "tap", "SNIP!"),
+        new CharacterSpec(GoldenDog,  4, "golden-dog",  BodyArchetype.Dog,      EarKind.DogFloppy,     TailKind.ShaggyBush,  FaceKind.Feline,   AccKind.None,     PropKind.Frisbee,
+            0xe8b258, 0xd49134, 0x59341a, 0x7c4f1d, 0x8c6334, 0x1b1008, 0xb57b28, 0xffe2a8, 0xfce8be, 0xd99b3c, "voice-dog", "WOOF!"),
+        new CharacterSpec(Capybara,   4, "capybara",    BodyArchetype.Capybara, EarKind.RoundSmall,    TailKind.None,        FaceKind.Capybara, AccKind.CapyYuzu, PropKind.Yuzu,
+            0x9c6b43, 0x634024, 0x362216, 0x4d311c, 0xf6f6f3, 0x1c110a, 0x6e4728, 0xc9976b, 0xf7b924, 0x43a847, "voice-bear", "ZEN~"),
+        new CharacterSpec(Penguin,    4, "penguin",     BodyArchetype.Penguin,  EarKind.None,          TailKind.ShortWag,    FaceKind.Penguin,  AccKind.None,     PropKind.IceFish,
+            0x222a3a, 0xfdfeff, 0x3a6ea5, 0x111620, 0xf6f6f3, 0x0c0f16, 0x111621, 0x4d5c78, 0xf58b29, 0xf7b731, "chirp", "NOOT!")
     };
 
     public static CharacterSpec Get(int id)

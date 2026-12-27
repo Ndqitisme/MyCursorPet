@@ -20,6 +20,16 @@ sealed class PetPackManifest
     public int Theme = 0;
     public int CursorToy = CursorToys.Signature;
     public bool WearGlasses = false;
+    public bool FullCursorPack = true;
+    public int ShadingMode = 0;
+    public int OutlineStyle = 0;
+    public int CustomFurRgb = -1;
+    public int CustomEyeRgb = -1;
+    public int ReactionMask = ReactionFlags.All;
+    public int MarkerRgb = -1;
+    public int MarkerSizeStep = 1;
+    public bool SafeClickClearance = false;
+    public CustomCursorSuite CursorSuite;
 }
 
 static class PetPackManager
@@ -27,6 +37,7 @@ static class PetPackManager
     const long MaxZipBytes = 10L * 1024 * 1024;
     const long MaxManifestBytes = 64L * 1024;
     const long MaxCursorBytes = 4L * 1024 * 1024;
+    const long MaxTotalCursorBytes = 8L * 1024 * 1024;
     const int MaxManifestLines = 200;
 
     static readonly HashSet<string> ReservedWinNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -122,7 +133,16 @@ static class PetPackManager
             return data[0] == 0x00 && data[1] == 0x00 && data[2] == 0x01 && data[3] == 0x00;
         if (ext == ".cur")
             return data[0] == 0x00 && data[1] == 0x00 && data[2] == 0x02 && data[3] == 0x00;
+        if (ext == ".ani")
+            return AniCursorEncoder.IsAniFileBytes(data);
+        if (ext == ".gif")
+            return AniCursorEncoder.IsGifFileBytes(data);
         return false;
+    }
+
+    static bool IsAllowedCursorExt(string ext)
+    {
+        return ext == ".png" || ext == ".ico" || ext == ".cur" || ext == ".ani" || ext == ".gif";
     }
 
     public static void ExportPack(string outZipPath, PetPackManifest m, string customCursorPath)
@@ -138,7 +158,7 @@ static class PetPackManager
                 var me = zip.CreateEntry("manifest.txt", CompressionLevel.Optimal);
                 using (var sw = new StreamWriter(me.Open(), Encoding.UTF8))
                 {
-                    sw.WriteLine("format=mycursorpet-pack-v1");
+                    sw.WriteLine("format=mycursorpet-pack-v2");
                     sw.WriteLine("name=" + SanitizeLine(m.Name));
                     sw.WriteLine("author=" + SanitizeLine(m.Author));
                     sw.WriteLine("coat=" + m.Coat.ToString(CultureInfo.InvariantCulture));
@@ -148,21 +168,38 @@ static class PetPackManager
                     sw.WriteLine("theme=" + m.Theme.ToString(CultureInfo.InvariantCulture));
                     sw.WriteLine("cursorToy=" + m.CursorToy.ToString(CultureInfo.InvariantCulture));
                     sw.WriteLine("glasses=" + (m.WearGlasses ? "1" : "0"));
+                    sw.WriteLine("fullCursorPack=" + (m.FullCursorPack ? "1" : "0"));
+                    sw.WriteLine("shading=" + m.ShadingMode.ToString(CultureInfo.InvariantCulture));
+                    sw.WriteLine("outline=" + m.OutlineStyle.ToString(CultureInfo.InvariantCulture));
+                    sw.WriteLine("furRgb=" + m.CustomFurRgb.ToString(CultureInfo.InvariantCulture));
+                    sw.WriteLine("eyeRgb=" + m.CustomEyeRgb.ToString(CultureInfo.InvariantCulture));
+                    sw.WriteLine("reactionMask=" + (m.ReactionMask & ReactionFlags.All).ToString(CultureInfo.InvariantCulture));
+                    sw.WriteLine("markerRgb=" + m.MarkerRgb.ToString(CultureInfo.InvariantCulture));
+                    sw.WriteLine("markerSize=" + m.MarkerSizeStep.ToString(CultureInfo.InvariantCulture));
+                    sw.WriteLine("safeClearance=" + (m.SafeClickClearance ? "1" : "0"));
+                    if (m.CursorSuite != null)
+                    {
+                        for (int ri = 0; ri < CustomCursorSuite.RoleCount; ri++)
+                        {
+                            CustomCursorSlot sl = m.CursorSuite.Slots[ri];
+                            if (sl.HasCustomHotspot)
+                                sw.WriteLine("cursorHot." + CustomCursorSuite.RoleKeys[ri] + "=" +
+                                    sl.HotXPermille.ToString(CultureInfo.InvariantCulture) + "," +
+                                    sl.HotYPermille.ToString(CultureInfo.InvariantCulture));
+                        }
+                    }
                 }
 
-                if (!string.IsNullOrEmpty(customCursorPath) && File.Exists(customCursorPath))
+                string mainPath = (m.CursorSuite != null && m.CursorSuite.Normal.HasFile) ? m.CursorSuite.Normal.Path : customCursorPath;
+                long totalPacked = 0;
+                totalPacked += TryAddCursorEntry(zip, "cursor", mainPath, totalPacked);
+                if (m.CursorSuite != null)
                 {
-                    var fi = new FileInfo(customCursorPath);
-                    if (fi.Length > 0 && fi.Length <= MaxCursorBytes)
+                    for (int ri = 1; ri < CustomCursorSuite.RoleCount; ri++)
                     {
-                        string ext = Path.GetExtension(customCursorPath).ToLowerInvariant();
-                        if (ext == ".png" || ext == ".ico" || ext == ".cur")
-                        {
-                            var ce = zip.CreateEntry("cursor" + ext, CompressionLevel.Optimal);
-                            using (var src = File.OpenRead(customCursorPath))
-                            using (var dst = ce.Open())
-                                CopyBounded(src, dst, MaxCursorBytes);
-                        }
+                        CustomCursorSlot sl = m.CursorSuite.Slots[ri];
+                        if (sl.HasFile)
+                            totalPacked += TryAddCursorEntry(zip, "cursor_" + CustomCursorSuite.RoleKeys[ri], sl.Path, totalPacked);
                     }
                 }
             }
@@ -177,6 +214,19 @@ static class PetPackManager
         {
             try { if (File.Exists(tmp)) File.Delete(tmp); } catch (Exception) { }
         }
+    }
+
+    static long TryAddCursorEntry(ZipArchive zip, string prefix, string srcPath, long totalSoFar)
+    {
+        if (string.IsNullOrEmpty(srcPath) || !File.Exists(srcPath)) return 0;
+        var fi = new FileInfo(srcPath);
+        if (fi.Length <= 0 || fi.Length > MaxCursorBytes || totalSoFar + fi.Length > MaxTotalCursorBytes) return 0;
+        string ext = Path.GetExtension(srcPath).ToLowerInvariant();
+        if (!IsAllowedCursorExt(ext)) return 0;
+        var ce = zip.CreateEntry(prefix + ext, CompressionLevel.Optimal);
+        using (var src = File.OpenRead(srcPath))
+        using (var dst = ce.Open())
+            return CopyBounded(src, dst, MaxCursorBytes);
     }
 
     public static bool ImportPack(string zipPath, int langId, out PetPackManifest manifest, out string extractedCursorPath, out string errorMsg)
@@ -217,7 +267,7 @@ static class PetPackManager
                     manifestBytes = ms.ToArray();
                 }
 
-                var m = new PetPackManifest();
+                var m = new PetPackManifest { CursorSuite = new CustomCursorSuite() };
                 bool formatOk = false;
                 int lineCount = 0;
                 using (var sr = new StreamReader(new MemoryStream(manifestBytes), Encoding.UTF8))
@@ -231,7 +281,9 @@ static class PetPackManager
                         string k = line.Substring(0, eq).Trim();
                         string v = line.Substring(eq + 1).Trim();
                         int iv;
-                        if (k == "format") formatOk = string.Equals(v, "mycursorpet-pack-v1", StringComparison.Ordinal);
+                        if (k == "format")
+                            formatOk = string.Equals(v, "mycursorpet-pack-v1", StringComparison.Ordinal) ||
+                                       string.Equals(v, "mycursorpet-pack-v2", StringComparison.Ordinal);
                         else if (k == "name" && v.Length > 0) m.Name = v.Length > 64 ? v.Substring(0, 64) : v;
                         else if (k == "author" && v.Length > 0) m.Author = v.Length > 64 ? v.Substring(0, 64) : v;
                         else if (k == "coat" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv < Characters.Count) m.Coat = iv;
@@ -241,46 +293,78 @@ static class PetPackManager
                         else if (k == "theme" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv < 3) m.Theme = iv;
                         else if (k == "cursorToy" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv < CursorToys.Count) m.CursorToy = iv;
                         else if (k == "glasses") m.WearGlasses = v == "1";
+                        else if (k == "fullCursorPack") m.FullCursorPack = v != "0";
+                        else if (k == "shading" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv <= 2) m.ShadingMode = iv;
+                        else if (k == "outline" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv <= 3) m.OutlineStyle = iv;
+                        else if (k == "furRgb" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && (iv == -1 || (iv >= 0 && iv <= 0xFFFFFF))) m.CustomFurRgb = iv;
+                        else if (k == "eyeRgb" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && (iv == -1 || (iv >= 0 && iv <= 0xFFFFFF))) m.CustomEyeRgb = iv;
+                        else if (k == "reactionMask" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv <= ReactionFlags.All) m.ReactionMask = iv;
+                        else if (k == "markerRgb" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && (iv == -1 || (iv >= 0 && iv <= 0xFFFFFF))) m.MarkerRgb = iv;
+                        else if (k == "markerSize" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv <= 2) m.MarkerSizeStep = iv;
+                        else if (k == "safeClearance") m.SafeClickClearance = v == "1";
+                        else if (k.StartsWith("cursorHot.", StringComparison.Ordinal))
+                        {
+                            int ri = Array.IndexOf(CustomCursorSuite.RoleKeys, k.Substring(10));
+                            string[] hp = v.Split(',');
+                            int hx, hy;
+                            if (ri >= 0 && hp.Length >= 2 &&
+                                int.TryParse(hp[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out hx) &&
+                                int.TryParse(hp[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out hy) &&
+                                hx >= 0 && hx <= 1000 && hy >= 0 && hy <= 1000)
+                            {
+                                m.CursorSuite.Slots[ri].HotXPermille = hx;
+                                m.CursorSuite.Slots[ri].HotYPermille = hy;
+                            }
+                        }
                     }
                 }
                 if (!formatOk) { errorMsg = PackErr(langId, 4); return false; }
 
-                // Extract bundled custom cursor safely (strict allowlist + bounded stream + magic header validation + atomic swap!)
-                string[] allowedCursors = { "cursor.png", "cursor.ico", "cursor.cur" };
-                for (int i = 0; i < allowedCursors.Length; i++)
+                // Extract allowlisted cursor roles safely (bounded stream + magic validation + total 8 MB budget + atomic swap)
+                string[] exts = { ".ani", ".gif", ".cur", ".ico", ".png" };
+                long totalExtracted = 0;
+                for (int ri = 0; ri < CustomCursorSuite.RoleCount; ri++)
                 {
-                    ZipArchiveEntry ce = zip.GetEntry(allowedCursors[i]);
-                    if (ce == null) continue;
-                    byte[] curData;
-                    using (var ms = new MemoryStream())
-                    using (var src = ce.Open())
+                    string prefix = ri == 0 ? "cursor" : ("cursor_" + CustomCursorSuite.RoleKeys[ri]);
+                    for (int ei = 0; ei < exts.Length; ei++)
                     {
-                        CopyBounded(src, ms, MaxCursorBytes);
-                        curData = ms.ToArray();
-                    }
-                    string ext = Path.GetExtension(allowedCursors[i]).ToLowerInvariant();
-                    if (!HasValidCursorMagic(curData, ext)) continue;
-
-                    string safeDir = Path.Combine(packsRootDir, SanitizeDirName(m.Name));
-                    Directory.CreateDirectory(safeDir);
-                    string outFile = Path.Combine(safeDir, allowedCursors[i]);
-                    string tmpFile = outFile + ".tmp";
-                    try
-                    {
-                        File.WriteAllBytes(tmpFile, curData);
-                        if (File.Exists(outFile))
+                        string entryName = prefix + exts[ei];
+                        ZipArchiveEntry ce = zip.GetEntry(entryName);
+                        if (ce == null) continue;
+                        long budget = Math.Min(MaxCursorBytes, MaxTotalCursorBytes - totalExtracted);
+                        if (budget <= 0)
+                            throw new InvalidDataException("Total cursor payload exceeds 8 MB safety budget");
+                        byte[] curData;
+                        using (var ms = new MemoryStream())
+                        using (var src = ce.Open())
                         {
-                            try { File.Replace(tmpFile, outFile, null, true); }
-                            catch (Exception) { File.Copy(tmpFile, outFile, true); }
+                            totalExtracted += CopyBounded(src, ms, budget);
+                            curData = ms.ToArray();
                         }
-                        else File.Move(tmpFile, outFile);
-                        extractedCursorPath = outFile;
+                        if (!HasValidCursorMagic(curData, exts[ei])) continue;
+
+                        string safeDir = Path.Combine(packsRootDir, SanitizeDirName(m.Name));
+                        Directory.CreateDirectory(safeDir);
+                        string outFile = Path.Combine(safeDir, entryName);
+                        string tmpFile = outFile + ".tmp";
+                        try
+                        {
+                            File.WriteAllBytes(tmpFile, curData);
+                            if (File.Exists(outFile))
+                            {
+                                try { File.Replace(tmpFile, outFile, null, true); }
+                                catch (Exception) { File.Copy(tmpFile, outFile, true); }
+                            }
+                            else File.Move(tmpFile, outFile);
+                            m.CursorSuite.Slots[ri].Path = outFile;
+                            if (ri == 0) extractedCursorPath = outFile;
+                        }
+                        finally
+                        {
+                            try { if (File.Exists(tmpFile)) File.Delete(tmpFile); } catch (Exception) { }
+                        }
+                        break;
                     }
-                    finally
-                    {
-                        try { if (File.Exists(tmpFile)) File.Delete(tmpFile); } catch (Exception) { }
-                    }
-                    break;
                 }
 
                 manifest = m;
@@ -340,15 +424,49 @@ static class PetPackManager
             if (SanitizeDirName("CON") == "CON" || SanitizeDirName("NUL") == "NUL")
                 throw new InvalidDataException("DOS reserved name was not sanitized");
 
-            var m = new PetPackManifest { Name = "SnowballTest", Coat = Characters.Snowball, Size = 3, PowerOverride = 2, Theme = 1, CursorToy = CursorToys.Custom, WearGlasses = true };
+            var m = new PetPackManifest
+            {
+                Name = "SnowballTest", Coat = Characters.RedPanda, Size = 3, PowerOverride = 2,
+                Theme = 1, CursorToy = CursorToys.PawPrint, WearGlasses = true,
+                ShadingMode = 1, OutlineStyle = 2, CustomFurRgb = 0x1188CC, CustomEyeRgb = 0x00E5FF,
+                ReactionMask = 0xAF, MarkerRgb = 0xE84B3C, MarkerSizeStep = 2, SafeClickClearance = true
+            };
             ExportPack(packFile, m, curPng);
 
             PetPackManifest loaded;
             string extracted, err;
             if (!ImportPackInternal(packFile, isolatedPacks, 1, out loaded, out extracted, out err))
-                throw new InvalidDataException("PetPack import failed: " + err);
-            if (loaded.Coat != Characters.Snowball || loaded.Size != 3 || !loaded.WearGlasses || string.IsNullOrEmpty(extracted) || !File.Exists(extracted))
-                throw new InvalidDataException("PetPack round-trip mismatch");
+                throw new InvalidDataException("PetPack v2 import failed: " + err);
+            if (loaded.Coat != Characters.RedPanda || loaded.Size != 3 || !loaded.WearGlasses ||
+                loaded.CursorToy != CursorToys.PawPrint ||
+                loaded.ShadingMode != 1 || loaded.OutlineStyle != 2 ||
+                loaded.CustomFurRgb != 0x1188CC || loaded.CustomEyeRgb != 0x00E5FF ||
+                loaded.ReactionMask != 0xAF || loaded.MarkerRgb != 0xE84B3C ||
+                loaded.MarkerSizeStep != 2 || !loaded.SafeClickClearance ||
+                string.IsNullOrEmpty(extracted) || !File.Exists(extracted))
+                throw new InvalidDataException("PetPack v2 round-trip mismatch");
+
+            // Verify v1 backward compatibility with defaults
+            string v1Pack = Path.Combine(dir, "legacy_v1.petpack");
+            using (var fs = new FileStream(v1Pack, FileMode.Create))
+            using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+            {
+                var me = zip.CreateEntry("manifest.txt");
+                using (var sw = new StreamWriter(me.Open(), Encoding.UTF8))
+                {
+                    sw.WriteLine("format=mycursorpet-pack-v1");
+                    sw.WriteLine("name=LegacyV1");
+                    sw.WriteLine("coat=8");
+                    sw.WriteLine("size=2");
+                }
+            }
+            if (!ImportPackInternal(v1Pack, isolatedPacks, 1, out loaded, out extracted, out err))
+                throw new InvalidDataException("PetPack v1 backward-compat import failed: " + err);
+            if (loaded.Coat != 8 || loaded.ShadingMode != 0 || loaded.OutlineStyle != 0 ||
+                loaded.CustomFurRgb != -1 || loaded.CustomEyeRgb != -1 ||
+                loaded.ReactionMask != ReactionFlags.All || loaded.MarkerRgb != -1 ||
+                loaded.MarkerSizeStep != 1 || loaded.SafeClickClearance)
+                throw new InvalidDataException("PetPack v1 defaults mismatch");
 
             // Verify missing format=mycursorpet-pack-v1 is rejected
             string badPack = Path.Combine(dir, "bad.petpack");
@@ -360,6 +478,69 @@ static class PetPackManager
             }
             if (ImportPackInternal(badPack, isolatedPacks, 1, out loaded, out extracted, out err))
                 throw new InvalidDataException("Invalid manifest format was accepted");
+
+            // Verify multi-role .ani + cursorHot.* + fullCursorPack=0 round-trip
+            string aniNormal = Path.Combine(dir, "normal.ani");
+            string aniWait = Path.Combine(dir, "wait.ani");
+            string handPng = Path.Combine(dir, "hand.png");
+            int ahx, ahy;
+            Bitmap[] wFrames = CursorRoleRenderer.RenderAnimatedWait(32, Color.FromArgb(234, 126, 54), Color.FromArgb(255, 210, 145), out ahx, out ahy);
+            try
+            {
+                byte[] aniBytes = AniCursorEncoder.EncodeAni(wFrames, ahx, ahy, 4, null);
+                File.WriteAllBytes(aniNormal, aniBytes);
+                File.WriteAllBytes(aniWait, aniBytes);
+            }
+            finally { for (int i = 0; i < wFrames.Length; i++) wFrames[i].Dispose(); }
+            File.Copy(curPng, handPng, true);
+
+            var suite = new CustomCursorSuite();
+            suite.Normal.Path = aniNormal; suite.Normal.HotXPermille = 125; suite.Normal.HotYPermille = 250;
+            suite.Get(CursorRole.Wait).Path = aniWait; suite.Get(CursorRole.Wait).HotXPermille = 500; suite.Get(CursorRole.Wait).HotYPermille = 500;
+            suite.Get(CursorRole.Hand).Path = handPng; suite.Get(CursorRole.Hand).HotXPermille = 333; suite.Get(CursorRole.Hand).HotYPermille = 111;
+            var mMulti = new PetPackManifest
+            {
+                Name = "MultiAniPack", Coat = Characters.Voltpaw, Size = 2, PowerOverride = 1,
+                Theme = 2, CursorToy = CursorToys.Custom, FullCursorPack = false, CursorSuite = suite
+            };
+            string multiPack = Path.Combine(dir, "multi_ani.petpack");
+            ExportPack(multiPack, mMulti, aniNormal);
+            if (!ImportPackInternal(multiPack, isolatedPacks, 1, out loaded, out extracted, out err))
+                throw new InvalidDataException("Multi-role .ani PetPack import failed: " + err);
+            if (loaded.FullCursorPack)
+                throw new InvalidDataException("fullCursorPack=0 was not preserved on round-trip");
+            if (loaded.CursorSuite == null ||
+                !loaded.CursorSuite.Normal.HasFile || !loaded.CursorSuite.Normal.Path.EndsWith(".ani", StringComparison.OrdinalIgnoreCase) ||
+                loaded.CursorSuite.Normal.HotXPermille != 125 || loaded.CursorSuite.Normal.HotYPermille != 250 ||
+                !loaded.CursorSuite.Get(CursorRole.Wait).HasFile || !loaded.CursorSuite.Get(CursorRole.Wait).Path.EndsWith(".ani", StringComparison.OrdinalIgnoreCase) ||
+                loaded.CursorSuite.Get(CursorRole.Wait).HotXPermille != 500 || loaded.CursorSuite.Get(CursorRole.Wait).HotYPermille != 500 ||
+                !loaded.CursorSuite.Get(CursorRole.Hand).HasFile ||
+                loaded.CursorSuite.Get(CursorRole.Hand).HotXPermille != 333 || loaded.CursorSuite.Get(CursorRole.Hand).HotYPermille != 111)
+                throw new InvalidDataException("Multi-role .ani + cursorHot.* round-trip mismatch");
+
+            // Verify >8 MB total cursor budget rejection (3 x 3.2 MB compressible entries -> tiny zip, 9.6 MB unpacked!)
+            string overPack = Path.Combine(dir, "overbudget.petpack");
+            using (var fs = new FileStream(overPack, FileMode.Create))
+            using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+            {
+                var me = zip.CreateEntry("manifest.txt");
+                using (var sw = new StreamWriter(me.Open(), Encoding.UTF8))
+                {
+                    sw.WriteLine("format=mycursorpet-pack-v1");
+                    sw.WriteLine("name=OverBudget");
+                }
+                byte[] bigPng = new byte[3200 * 1024];
+                bigPng[0] = 0x89; bigPng[1] = 0x50; bigPng[2] = 0x4E; bigPng[3] = 0x47;
+                bigPng[4] = 0x0D; bigPng[5] = 0x0A; bigPng[6] = 0x1A; bigPng[7] = 0x0A;
+                string[] bigEntries = { "cursor.png", "cursor_wait.png", "cursor_hand.png" };
+                for (int bi = 0; bi < bigEntries.Length; bi++)
+                {
+                    var ce = zip.CreateEntry(bigEntries[bi], CompressionLevel.Optimal);
+                    using (var dst = ce.Open()) dst.Write(bigPng, 0, bigPng.Length);
+                }
+            }
+            if (ImportPackInternal(overPack, isolatedPacks, 1, out loaded, out extracted, out err))
+                throw new InvalidDataException(">8 MB cursor budget pack was accepted instead of rejected");
         }
         finally
         {

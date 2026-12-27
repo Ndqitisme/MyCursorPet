@@ -28,7 +28,6 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     const int WM_NCDESTROY = 0x0082;
-    const int WM_NCHITTEST = 0x0084;
     const uint WM_CLOSE = 0x0010;
 
     PetStageRenderer stage;
@@ -41,10 +40,31 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
     int side;
     int ownerThreadId;
     Rectangle prevDirty = Rectangle.Empty;
+    Point lastOrigin;
+    Size lastSize;
+    byte lastOpacity = 255;
     bool visible, ready, lastCapHide, affinityApplied;
     volatile bool disposed;
+    static readonly string[] SquadBanter = { "waveHello", "victoryDance", "backflip", "meow", "pounce", "heroHover", "bellyFlop" };
+
     double orbitPhase;
     double nextBanterAt = 12.0;
+    int banterIdx;
+    string lastLeadMirror = "";
+    string pendingMirror = "";
+    double mirrorAt;
+    double nextGreetAt = 16.0;
+    string lastPoseState = "idle";
+
+    public string PendingLeadEcho { get; private set; }
+    public string LastState { get { return lastPoseState; } }
+
+    public string ConsumeLeadEcho()
+    {
+        string e = PendingLeadEcho;
+        PendingLeadEcho = null;
+        return e;
+    }
 
     public SquadMemberOverlay(int slot)
     {
@@ -54,13 +74,13 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == WM_NCHITTEST) { m.Result = new IntPtr(-1); return; }
         if (m.Msg == WM_NCDESTROY)
         {
             visible = false;
             affinityApplied = false;
             ReleaseSurface();
         }
+        if (DesktopSense.HandleLayeredWndProc(ref m, Handle, true, null)) return;
         base.WndProc(ref m);
     }
 
@@ -76,6 +96,7 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
             Style = unchecked((int)0x80000000),
             ExStyle = 0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000
         });
+        DesktopSense.HardenLayeredHwnd(Handle);
     }
 
     bool EnsureSurface(int wantSide)
@@ -151,15 +172,37 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
     public void HideOverlay()
     {
         if (visible && Handle != IntPtr.Zero) { ShowWindow(Handle, 0); visible = false; }
+        pendingMirror = "";
+        PendingLeadEcho = null;
     }
 
     public void SetCaptureHide(bool hide)
     {
-        if (Handle != IntPtr.Zero && (!affinityApplied || hide != lastCapHide))
+        if (visible && Handle != IntPtr.Zero && (!affinityApplied || hide != lastCapHide))
         {
             lastCapHide = hide;
             affinityApplied = true;
-            try { SetWindowDisplayAffinity(Handle, hide ? 0x11u : 0x00u); } catch (Exception) { }
+            try
+            {
+                if (SetWindowDisplayAffinity(Handle, hide ? 0x11u : 0x00u) && dc != IntPtr.Zero && lastSize.Width > 0 && lastSize.Height > 0)
+                {
+                    var origin = lastOrigin;
+                    var sz = lastSize;
+                    var srcPt = Point.Empty;
+                    var blend = new Blend { opacity = lastOpacity, alpha = 1 };
+                    if (!UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref sz, dc, ref srcPt, 0, ref blend, 2))
+                    {
+                        ShowWindow(Handle, 0);
+                        visible = false;
+                    }
+                }
+            }
+            catch (Exception) { }
+        }
+        else if (!visible)
+        {
+            lastCapHide = hide;
+            affinityApplied = false;
         }
     }
 
@@ -170,12 +213,17 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
         ReleaseSurface();
         if (stage != null) { stage.Dispose(); stage = null; }
         ready = false;
+        lastLeadMirror = "";
+        pendingMirror = "";
+        mirrorAt = 0;
+        PendingLeadEcho = null;
+        lastPoseState = "idle";
     }
 
     public void RaiseBehind(IntPtr leadHwnd)
     {
         if (visible && Handle != IntPtr.Zero && leadHwnd != IntPtr.Zero)
-            SetWindowPos(Handle, leadHwnd, 0, 0, 0, 0, 0x413);
+            SetWindowPos(Handle, leadHwnd, 0, 0, 0, 0, 0x041B);
     }
 
     // Companion AI: follows primary pet at playful social spacing, rests when lead rests, exchanges banter when near!
@@ -184,14 +232,14 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
         float scale, float dpi, float menuShrink, double fadeAlpha,
         bool showBones, bool allowSleep, int idleToyMode, int lang, int theme,
         bool hideFromCapture, double leadPetX, double leadPetY, string leadState,
-        Point cursorPt, IntPtr leadHwnd, bool headlessTest)
+        Point cursorPt, IntPtr leadHwnd, bool headlessTest,
+        PetLookOptions look = default(PetLookOptions))
     {
         if (disposed || fadeAlpha < 0.02) { HideOverlay(); return; }
         if (!headlessTest)
         {
             EnsureWindow();
             if (Handle == IntPtr.Zero) return;
-            SetCaptureHide(hideFromCapture);
         }
         if (stage == null) stage = new PetStageRenderer();
         if (!EnsureSurface(wantSide)) return;
@@ -227,32 +275,78 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
         localInput.typed = false;
         localInput.reset = !ready;
         localInput.demo = "";
+        localInput.look = look;
 
         if (!ready)
         {
             nextBanterAt = now + 10.0 + slotIndex * 3.0;
+            nextGreetAt = now + 16.0 + slotIndex * 3.0;
+            lastLeadMirror = "";
+            pendingMirror = "";
+            PendingLeadEcho = null;
         }
         else
         {
             double distToLead = Math.Sqrt((stage.PetScreenX - leadPetX) * (stage.PetScreenX - leadPetX) + (stage.PetScreenY - leadPetY) * (stage.PetScreenY - leadPetY));
-            if (leadState == "sleep" && distToLead < 200.0 && now > nextBanterAt)
+            bool isMirrorState = leadState == "victoryDance" || leadState == "backflip" || leadState == "heroHover" || leadState == "bongoPaws";
+            if (isMirrorState && leadState != lastLeadMirror && distToLead < 260.0)
+            {
+                lastLeadMirror = leadState;
+                pendingMirror = leadState;
+                mirrorAt = now + slotIndex * 0.14;
+            }
+            else if (!isMirrorState)
+            {
+                lastLeadMirror = "";
+            }
+
+            if (!string.IsNullOrEmpty(pendingMirror) && (leadState == "sleep" || now > mirrorAt + 0.8))
+            {
+                pendingMirror = "";
+            }
+            if (!string.IsNullOrEmpty(pendingMirror) && now >= mirrorAt)
+            {
+                localInput.demo = pendingMirror;
+                pendingMirror = "";
+            }
+            else if (leadState == "sleep" && distToLead < 200.0 && now > nextBanterAt)
             {
                 localInput.demo = "sleep";
                 nextBanterAt = now + 22.0;
             }
-            else if (distToLead < 155.0 && now > nextBanterAt && leadState != "sleep")
+            else if (distToLead < 115.0 && now > nextGreetAt && leadState != "sleep")
             {
-                localInput.demo = (slotIndex == 1) ? "meow" : "pounce";
-                nextBanterAt = now + 15.0 + slotIndex * 4.0;
+                if ((banterIdx & 1) == 0)
+                {
+                    localInput.demo = "waveHello";
+                    PendingLeadEcho = "waveHello";
+                }
+                else
+                {
+                    localInput.press = (slotIndex == 1) ? 1 : 2;
+                    PendingLeadEcho = (slotIndex == 1) ? "pawRight" : "pawLeft";
+                }
+                banterIdx++;
+                nextGreetAt = now + 18.0 + slotIndex * 3.0;
+                nextBanterAt = Math.Max(nextBanterAt, now + 8.0);
+            }
+            else if (distToLead < 170.0 && now > nextBanterAt && leadState != "sleep")
+            {
+                localInput.demo = SquadBanter[(banterIdx++ + slotIndex * 2) % SquadBanter.Length];
+                nextBanterAt = now + 14.0 + slotIndex * 4.5;
             }
         }
 
         ready = true;
+        DesktopSense.FlushGdi();
         ClearRect(bits, side, prevDirty);
         DesktopCat.Pose pose;
         prevDirty = stage.RenderFrame(
             bits, side, bmpGraphics, area, scale * 0.92f, dpi, menuShrink,
             coatId, showBones, allowSleep, false, idleToyMode, lang, theme, localInput, out pose);
+        lastPoseState = pose != null ? pose.state : "idle";
+        bmpGraphics.Flush(FlushIntention.Sync);
+        DesktopSense.FlushGdi();
 
         if (headlessTest) return;
 
@@ -262,15 +356,30 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
         var blend = new Blend { opacity = op, alpha = 1 };
         if (UpdateLayeredWindow(Handle, IntPtr.Zero, ref pose.origin, ref sz, dc, ref srcPt, 0, ref blend, 2))
         {
+            lastOrigin = pose.origin;
+            lastSize = sz;
+            lastOpacity = op;
             if (!visible)
             {
                 ShowWindow(Handle, 8);
                 visible = true;
                 RaiseBehind(leadHwnd);
             }
+            if (!affinityApplied || hideFromCapture != lastCapHide)
+            {
+                lastCapHide = hideFromCapture;
+                affinityApplied = true;
+                try
+                {
+                    if (SetWindowDisplayAffinity(Handle, hideFromCapture ? 0x11u : 0x00u))
+                        UpdateLayeredWindow(Handle, IntPtr.Zero, ref pose.origin, ref sz, dc, ref srcPt, 0, ref blend, 2);
+                }
+                catch (Exception) { }
+            }
         }
-        else
+        else if (visible)
         {
+            ShowWindow(Handle, 0);
             visible = false;
         }
     }
@@ -306,6 +415,12 @@ static class MultiPetSquad
         if (primaryCoat == Characters.Snowball) return slot == 1 ? Characters.Max : Characters.Gidget;
         if (primaryCoat == Characters.Chiikawa) return slot == 1 ? Characters.Hachiware : Characters.Usagi;
         if (primaryCoat == Characters.Voltpaw) return slot == 1 ? Characters.Emberfox : Characters.Frostbun;
+        if (primaryCoat == Characters.RedPanda) return slot == 1 ? Characters.RedFox : Characters.Capybara;
+        if (primaryCoat == Characters.CoralCrab) return slot == 1 ? Characters.Penguin : Characters.Capybara;
+        if (primaryCoat == Characters.RedFox) return slot == 1 ? Characters.RedPanda : Characters.GoldenDog;
+        if (primaryCoat == Characters.Capybara) return slot == 1 ? Characters.RedPanda : Characters.Penguin;
+        if (primaryCoat == Characters.Penguin) return slot == 1 ? Characters.Capybara : Characters.CoralCrab;
+        if (primaryCoat == Characters.GoldenDog) return slot == 1 ? Characters.RedFox : Characters.Capybara;
         int group = Characters.GroupOf(primaryCoat);
         int start = Characters.GroupStart[group];
         int count = Characters.GroupCount[group];
@@ -323,6 +438,11 @@ static class MultiPetSquad
             int c2 = PickCompanionCoat(Characters.Snowball, 2);
             if (c1 != Characters.Max || c2 != Characters.Gidget)
                 throw new InvalidDataException("Squad pairing mismatch");
+            if (PickCompanionCoat(Characters.RedPanda, 1) != Characters.RedFox ||
+                PickCompanionCoat(Characters.RedPanda, 2) != Characters.Capybara ||
+                PickCompanionCoat(Characters.CoralCrab, 1) != Characters.Penguin ||
+                PickCompanionCoat(Characters.CoralCrab, 2) != Characters.Capybara)
+                throw new InvalidDataException("Wild squad pairing mismatch");
             for (int f = 0; f < 4; f++)
             {
                 m1.StepAndRender(f * 0.032, 0.032, c1, 240, area, 1f, 1f, 1f, 1.0, false, true, 0, 0, 0, false, 640, 360, "idle", new Point(640, 360), IntPtr.Zero, true);
@@ -330,6 +450,29 @@ static class MultiPetSquad
             }
             if (!m1.HasRenderedPixels() || !m2.HasRenderedPixels())
                 throw new InvalidDataException("Multi-pet squad rendered empty frames");
+
+            // Verify staggered squad mirroring of "victoryDance"
+            bool mirrored = false;
+            double tNow = 0.2;
+            for (int f = 0; f < 16; f++)
+            {
+                tNow += 0.032;
+                m1.StepAndRender(tNow, 0.032, c1, 240, area, 1f, 1f, 1f, 1.0, false, true, 0, 0, 0, false, 640, 360, "victoryDance", new Point(640, 360), IntPtr.Zero, true);
+                if (m1.LastState == "victoryDance") { mirrored = true; break; }
+            }
+            if (!mirrored)
+                throw new InvalidDataException("Multi-pet squad failed to mirror victoryDance (last=" + m1.LastState + ")");
+
+            // Verify close-range synchronized highFive ("waveHello") and boop ("pawRight") echo
+            m1.StepAndRender(24.0, 0.032, c1, 240, area, 1f, 1f, 1f, 1.0, false, true, 0, 0, 0, false, 640, 360, "idle", new Point(640, 360), IntPtr.Zero, true);
+            string echo1 = m1.ConsumeLeadEcho();
+            if (echo1 != "waveHello" || m1.ConsumeLeadEcho() != null)
+                throw new InvalidDataException("Multi-pet squad high-five echo failed: got '" + (echo1 ?? "null") + "'");
+            m1.StepAndRender(50.0, 0.032, c1, 240, area, 1f, 1f, 1f, 1.0, false, true, 0, 0, 0, false, 640, 360, "idle", new Point(640, 360), IntPtr.Zero, true);
+            string echo2 = m1.ConsumeLeadEcho();
+            if (echo2 != "pawRight")
+                throw new InvalidDataException("Multi-pet squad boop echo failed: got '" + (echo2 ?? "null") + "'");
+
             m1.Deactivate();
             m2.Deactivate();
         }

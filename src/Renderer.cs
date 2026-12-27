@@ -59,11 +59,14 @@ sealed class PetStageRenderer : IDisposable
             toyReaction = input.toyReaction,
             allowSleep = allowSleep,
             typed = input.typed,
+            bongoOnType = input.bongoOnType,
             demo = input.demo,
             musicPeak = input.musicPeak,
             wearGlasses = input.wearGlasses,
             sweatDrop = input.sweatDrop,
-            customBubble = input.customBubble
+            customBubble = input.customBubble,
+            disabledReactions = input.disabledReactions,
+            safeClickClearance = input.safeClickClearance
         };
 
         kitten.Step(frame);
@@ -83,7 +86,7 @@ sealed class PetStageRenderer : IDisposable
         float drawX = (float)(kitten.x - ox);
         float drawY = (float)(kitten.y - oy);
 
-        Rectangle dirty = model.DrawDirect(dibPixels, side, side, bmpGraphics, drawX, drawY, unit, coat, kitten.pose, input.time, showBones, langId, theme);
+        Rectangle dirty = model.DrawDirect(dibPixels, side, side, bmpGraphics, drawX, drawY, unit, coat, kitten.pose, input.time, showBones, langId, theme, input.look);
 
         V grip = model.Grip;
         PawScreenX = (float)(area.X + ox + drawX + grip.x * unit);

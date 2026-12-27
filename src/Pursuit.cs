@@ -27,7 +27,7 @@ internal sealed class Pursuit
     {
         index=count=0; yaw=target=-Math.PI/4;
         RestRadius=Radius;
-        center=point-Forward(yaw)*Radius;
+        center=point-Forward(yaw)*RestRadius;
         cursor=previous=point;
         turnRate=speed=screenSpeed=curb=reverse=swerve=spinSign=spring=torque=brakeDip=prevTravelSpeed=0;
         velocity=travel=lag=drag=inertia=chaseVel=new V();pivoting=backing=false;
@@ -53,7 +53,7 @@ internal sealed class Pursuit
     }
     public double RestDirection(double left,double right,double top,double bottom)
     {
-        V curGoal=cursor-Forward(yaw)*Radius;
+        V curGoal=cursor-Forward(yaw)*RestRadius;
         double curMargin=Math.Min(curGoal.x-left,right-curGoal.x);
         double curVertical=Math.Min((curGoal.z-top)*Axes.Below-62,(bottom-curGoal.z)*Axes.Below);
         // Keep the natural arrival heading whenever inside screen margins and
@@ -65,7 +65,7 @@ internal sealed class Pursuit
         for(int i=-20;i<=20;i++)
         {
             double a=Math.PI*i*.05;
-            V goal=cursor-Forward(a)*Radius;
+            V goal=cursor-Forward(a)*RestRadius;
             double margin=Math.Min(goal.x-left,right-goal.x);
             double vertical=Math.Min((goal.z-top)*Axes.Below-62,(bottom-goal.z)*Axes.Below);
             double backPenalty=Math.Cos(a)<-.45?4*Math.Abs(Math.Cos(a)+.45):0;
@@ -127,8 +127,9 @@ internal sealed class Pursuit
                 V ray=point-center;
                 double distance=ray.Length;
                 double pace=Visible(lead);
+                double rad=RestRadius;
                 if(reverse>7&&pace>110&&!brake&&!pivoting)backing=true;
-                if(pace<70||brake||ray.Dot(lead)>.3*Radius*lead.Length)backing=false;
+                if(pace<70||brake||ray.Dot(lead)>.3*rad*lead.Length)backing=false;
                 V anticipation=lead*(.045+.060*Ease.Ramp(pace,150,420));
                 if(anticipation.Squared>Radius*Radius*2.56)
                     anticipation=anticipation.Unit(V.Z)*(1.6*Radius);
@@ -140,7 +141,7 @@ internal sealed class Pursuit
                 }
                 else if(backing)
                     target=Math.Atan2(lead.x,lead.z);
-                else if(!brake&&aim.Length>Radius*(.45-.25*Ease.Ramp(pace,150,420)))
+                else if(!brake&&aim.Length>rad*(.45-.25*Ease.Ramp(pace,150,420)))
                     target=Math.Atan2(aim.x,aim.z);
 
                 // Damped heading with a stable choice of side through a U-turn.
@@ -153,7 +154,6 @@ internal sealed class Pursuit
                 double kTurn=Ease.Mix(441,540,sprint), dTurn=Ease.Mix(42,46,sprint), maxTurn=Ease.Mix(17,22,sprint);
                 turnRate=Ease.Bound(turnRate+h*(kTurn*angle-dTurn*turnRate),-maxTurn,maxTurn);
                 yaw=Ease.Delta(yaw+h*turnRate);
-                double rad=RestRadius;
                 V front=Forward(yaw);
                 if(pivoting)
                 {

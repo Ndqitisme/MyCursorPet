@@ -48,13 +48,39 @@ internal sealed partial class Cat
         apricot = RGB(0xf48c45);
         peach = RGB(0xff918b);
 
-        bool darkCoat = coat == Characters.PawBlack || coat == Characters.SantaPaws || coat == Characters.Buddy || coat == Characters.Duskclaw;
+        bool darkCoat = coat == Characters.PawBlack || coat == Characters.SantaPaws || coat == Characters.Buddy || coat == Characters.Duskclaw || coat == Characters.Penguin;
         bool pureWhite = coat == Characters.PawWhite || coat == Characters.Chiikawa || coat == Characters.Hachiware || coat == Characters.Momonga || coat == Characters.Snowball || coat == Characters.Gidget || coat == Characters.Frostbun;
-        lid = darkCoat ? iris : coat == Siamese ? RGB(0xa5dbfd) : spec.Face == FaceKind.Chiikawa ? RGB(spec.Pupil) : RGB(0x36222b);
-        velvetHiK = coat == Characters.Buddy ? .54 : (coat == Characters.PawBlack || coat == Characters.SantaPaws) ? .56 : darkCoat ? .46 : pureWhite ? 0 : coat == Characters.Duke ? .30 : .20;
-        velvetLoK = coat == Characters.Buddy ? .14 : darkCoat ? .18 : pureWhite ? .24 : .24;
+        lid = darkCoat ? (coat == Characters.Penguin ? RGB(0xfdfeff) : iris) : coat == Siamese ? RGB(0xa5dbfd) : spec.Face == FaceKind.Chiikawa ? RGB(spec.Pupil) : RGB(0x36222b);
+        velvetHiK = coat == Characters.Buddy ? .54 : (coat == Characters.PawBlack || coat == Characters.SantaPaws) ? .56 : coat == Characters.Penguin ? .44 : coat == Characters.CoralCrab ? .36 : darkCoat ? .46 : pureWhite ? 0 : coat == Characters.Duke ? .30 : spec.Group == 4 ? .26 : .20;
+        velvetLoK = coat == Characters.Buddy ? .14 : darkCoat ? .18 : pureWhite ? .24 : spec.Group == 4 ? .26 : .24;
         if (coat == Characters.PawBlack || coat == Characters.SantaPaws)
             shadeHi = RGB(0x52487a); // Silky moonlight-violet velvet highlight!
+
+        if (look.HasCustomFur)
+        {
+            fur = RGB(look.CustomFurRgb);
+            double luma = 0.299 * ((fur >> 16) & 255) + 0.587 * ((fur >> 8) & 255) + 0.114 * (fur & 255);
+            shadeLo = Blend(fur, RGB(0x181426), luma > 160 ? 0.24 : 0.40);
+            shadeHi = Blend(fur, RGB(0xfffaf2), luma < 90 ? 0.36 : 0.18);
+            seam = luma < 72 ? Blend(fur, RGB(0x8e86aa), 0.45) : Blend(fur, RGB(0x221824), 0.48);
+            velvetHiK = luma < 75 ? 0.46 : luma > 230 ? 0.04 : 0.22;
+            velvetLoK = luma < 75 ? 0.18 : 0.26;
+            if (coat == Characters.PawTabby || coat == Characters.PawOrange || coat == Characters.PawSilver || coat == Characters.RedPanda || coat == Characters.Capybara)
+                stripe = luma < 90 ? Blend(fur, RGB(0xfff4e0), 0.32) : Blend(fur, RGB(0x241612), 0.42);
+            if (coat == Characters.RedPanda)
+                accCol2 = luma < 90 ? Blend(fur, RGB(0xfff4e0), 0.28) : Blend(fur, RGB(0x1f1424), 0.34);
+            if (coat == Characters.CoralCrab)
+                accCol = Blend(fur, shadeHi, 0.16);
+            if (luma < 85 && look.OutlineStyle == 0)
+                border = RGB(0xf6f6f3);
+            if (luma < 72)
+                lid = look.HasCustomEye ? RGB(look.CustomEyeRgb) : iris;
+        }
+        if (look.HasCustomEye)
+        {
+            iris = RGB(look.CustomEyeRgb);
+            if (darkCoat) lid = iris;
+        }
 
         bool isChiikawa = spec.Face == FaceKind.Chiikawa;
         bool isSnowball = spec.Face == FaceKind.Snowball;
@@ -102,6 +128,22 @@ internal sealed partial class Cat
             // Norman (1:1 Norman_transparent.png!): TINY close-set startled eyes very high near top crown!
             eyeSize = 3.40 + .10 * p.spark;
         }
+        else if (spec.Face == FaceKind.RedPanda)
+        {
+            eyeSize = 4.65 + .18 * p.spark;
+        }
+        else if (spec.Face == FaceKind.Crab)
+        {
+            eyeSize = 4.25 + .12 * p.spark;
+        }
+        else if (spec.Face == FaceKind.Capybara)
+        {
+            eyeSize = 3.25 + .10 * p.spark;
+        }
+        else if (spec.Face == FaceKind.Penguin)
+        {
+            eyeSize = 4.20 + .14 * p.spark;
+        }
         else if (spec.Costume != CostumeKind.None)
         {
             // Expressive heroic comic-book lens scale!
@@ -133,6 +175,9 @@ internal sealed partial class Cat
                         : spec.Face == FaceKind.MelPug ? 8.80
                         : spec.Face == FaceKind.BuddyDachshund ? 7.40
                         : spec.Face == FaceKind.NormanGuinea ? 9.80
+                        : spec.Face == FaceKind.RedPanda ? 2.60
+                        : spec.Face == FaceKind.Capybara ? 6.20
+                        : spec.Face == FaceKind.Penguin ? 3.20
                         : 1.94;
         double eyeY = baseEyeY + Ease.Bound(p.gazeY, -1, 1) * 1.38;
         double headRx, headRy, headRz;
@@ -146,11 +191,25 @@ internal sealed partial class Cat
                          : spec.Face == FaceKind.MelPug ? .22
                          : spec.Face == FaceKind.BuddyDachshund ? .36
                          : spec.Face == FaceKind.NormanGuinea ? .255
+                         : spec.Face == FaceKind.RedPanda ? .435
+                         : spec.Face == FaceKind.Capybara ? .495
+                         : spec.Face == FaceKind.Penguin ? .415
                          : spec.Costume != CostumeKind.None ? .455
                          : .485;
-        double h = Math.Sqrt(Math.Max(.1, 1 - eyeY * eyeY / (headRy * headRy)));
-        leftEye = new V(headRx * h * Math.Sin(eyeSpread + turn), eyeY, headRz * h * Math.Cos(eyeSpread + turn));
-        rightEye = new V(headRx * h * Math.Sin(turn - eyeSpread), eyeY, headRz * h * Math.Cos(turn - eyeSpread));
+        if (spec.Ears == EarKind.CrabEyeStalk)
+        {
+            // Exact 3D eyeball globe centers shared by Cat.Ears(), Fur.Pigment(Ear), and Accents.DrawScholarGlasses()!
+            double wigL = Math.Sin(beat * 2.8 + 1.0) * 0.42;
+            double wigR = Math.Sin(beat * 2.8 - 1.0) * 0.42;
+            leftEye  = new V( 8.6 + Math.Sin(p.spreadL) * 2.2 + wigL, 11.6 + 13.4 * Math.Cos(p.earL * .45), 10.6 - Math.Sin(p.earL) * 2.2);
+            rightEye = new V(-8.6 - Math.Sin(p.spreadR) * 2.2 + wigR, 11.6 + 13.4 * Math.Cos(p.earR * .45), 10.6 - Math.Sin(p.earR) * 2.2);
+        }
+        else
+        {
+            double h = Math.Sqrt(Math.Max(.1, 1 - eyeY * eyeY / (headRy * headRy)));
+            leftEye = new V(headRx * h * Math.Sin(eyeSpread + turn), eyeY, headRz * h * Math.Cos(eyeSpread + turn));
+            rightEye = new V(headRx * h * Math.Sin(turn - eyeSpread), eyeY, headRz * h * Math.Cos(turn - eyeSpread));
+        }
 
         brow = body.Transform(back);
         bodyFwd = body.Transform(forward);
@@ -167,9 +226,25 @@ internal sealed partial class Cat
             if (coat == Characters.PawBlack || coat == Characters.PawWhite || coat == Characters.SantaPaws ||
                 coat == Characters.Chiikawa || coat == Characters.Kurimanju ||
                 coat == Characters.Furuhonya || coat == Characters.Snowball || coat == Characters.Gidget ||
-                coat == Characters.Mel || coat == Characters.Norman)
+                coat == Characters.Mel || coat == Characters.Norman ||
+                coat == Characters.CoralCrab || coat == Characters.Capybara || coat == Characters.Penguin)
             {
                 tailBase[j] = fur;
+            }
+            else if (coat == Characters.RedFox)
+            {
+                // RedFox: fiery fox-orange plume with crisp fluffy cream-white tip!
+                tailBase[j] = f > .64 ? RGB(0xfffbf4) : fur;
+            }
+            else if (coat == Characters.RedPanda)
+            {
+                // RedPanda: thick alternating cinnamon-rust & warm cream ringed tail with dark chocolate tip!
+                tailBase[j] = f > .87 ? stripe : (((int)(f * 9.0) % 2 == 1) ? RGB(0xfce2bc) : fur);
+            }
+            else if (coat == Characters.GoldenDog)
+            {
+                // GoldenDog: warm honey-gold feathery tail lightening gently to cream at tip!
+                tailBase[j] = Blend(fur, accCol, Ease.Ramp(f, .52, 1.0) * .45);
             }
             else if (coat == Characters.Usagi)
             {
@@ -229,6 +304,9 @@ internal sealed partial class Cat
 
     int Velvet(int color, double shade)
     {
+        int mode = look.ShadingMode;
+        if (mode == 1) return color;
+        if (mode == 2) shade = Ease.Bound(shade * 1.32, -0.85, 0.72);
         if (spec.Costume != CostumeKind.None)
         {
             // Natural luminance-aware volumetric shading: pure white/cream hero fur gets soft icy/warm shadows
@@ -592,6 +670,73 @@ internal sealed partial class Cat
                 return Blend(accCol, stripe, Ease.Ramp(4.2 - bandY, 0.0, 2.6));
             return accCol;
         }
+        if (coat == Characters.RedFox)
+        {
+            // RedFox: fiery orange coat with lush creamy-white chest bib & belly!
+            double upF = (qx - chest.x) * body.up.x + (qy - chest.y) * body.up.y + (qz - chest.z) * body.up.z;
+            double fwdF = (qx - chest.x) * body.nose.x + (qy - chest.y) * body.nose.y + (qz - chest.z) * body.nose.z;
+            if (high < -3.2 || (fwdF > 6.5 && Math.Abs(side) < 9.5 && upF < 7.5))
+                return Blend(fur, accCol, Ease.Limit(Math.Max(Ease.Ramp(-high, 3.2, 6.2), Ease.Ramp(fwdF, 6.5, 10.5) * Ease.Ramp(9.5 - Math.Abs(side), 0, 3.5))));
+            return fur;
+        }
+        if (coat == Characters.RedPanda)
+        {
+            // RedPanda: rich cinnamon-rust back & shoulders, deep dark chocolate-brown chest & belly!
+            double upR = (qx - chest.x) * body.up.x + (qy - chest.y) * body.up.y + (qz - chest.z) * body.up.z;
+            double fwdR = (qx - chest.x) * body.nose.x + (qy - chest.y) * body.nose.y + (qz - chest.z) * body.nose.z;
+            double bellyMix = Ease.Ramp(-high, 0.5, 4.2);
+            double chestMix = Ease.Ramp(fwdR, 7.2, 11.2) * Ease.Ramp(5.0 - upR, 0.0, 4.0) * Ease.Ramp(11.5 - Math.Abs(side), 0.0, 3.5);
+            double m = Math.Max(bellyMix, chestMix);
+            return m > 0 ? Blend(fur, stripe, m) : fur;
+        }
+        if (coat == Characters.CoralCrab)
+        {
+            // CoralCrab: warm smooth cream underbelly cushion underneath the glossy coral carapace!
+            return stripe;
+        }
+        if (coat == Characters.GoldenDog)
+        {
+            // GoldenDog: warm honey-gold coat with lush creamy-gold chest ruff & belly!
+            double upG = (qx - chest.x) * body.up.x + (qy - chest.y) * body.up.y + (qz - chest.z) * body.up.z;
+            double fwdG = (qx - chest.x) * body.nose.x + (qy - chest.y) * body.nose.y + (qz - chest.z) * body.nose.z;
+            double ruff = Ease.Ramp(fwdG, 6.8, 12.2) * Ease.Ramp(12.2 - Math.Abs(side), 0, 4.2) * Ease.Ramp(7.5 - upG, 0, 4.5);
+            double belly = Ease.Ramp(-high, 4.0, 8.2) * 0.72;
+            double k = Math.Max(ruff, belly);
+            return k > 0 ? Blend(fur, accCol, k) : fur;
+        }
+        if (coat == Characters.Capybara)
+        {
+            // Capybara: chunky warm brown coat with subtle deeper umber underbelly & coarse warm fur texture!
+            double grain = Math.Sin(side * 0.65 + u * 8.0) * 0.5 + Math.Cos(high * 0.55 - u * 6.0) * 0.5;
+            int col = grain > 0 ? Blend(fur, shadeHi, grain * 0.14) : Blend(fur, shadeLo, -grain * 0.16);
+            if (high < -5.5) col = Blend(col, stripe, Ease.Ramp(-high, 5.5, 11.0) * 0.45);
+            return col;
+        }
+        if (coat == Characters.Penguin)
+        {
+            // Emperor Penguin: sleek slate-navy back, snowy white pear belly, warm golden-amber neck gradient!
+            double upP = (qx - chest.x) * body.up.x + (qy - chest.y) * body.up.y + (qz - chest.z) * body.up.z;
+            double sideP = (qx - chest.x) * body.side.x + (qy - chest.y) * body.side.y + (qz - chest.z) * body.side.z;
+            double fwdP = (qx - chest.x) * body.nose.x + (qy - chest.y) * body.nose.y + (qz - chest.z) * body.nose.z;
+            if (fwdP > 2.5)
+            {
+                double maxW = 13.8 - Math.Max(0, upP) * 0.24 - Math.Max(0, -upP - 10.0) * 0.25;
+                double dEdge = maxW - Math.Abs(sideP);
+                if (dEdge > -1.2 && upP < 15.5)
+                {
+                    double whiteMask = Ease.Ramp(dEdge, -1.0, 1.4) * Ease.Ramp(fwdP, 2.5, 5.5);
+                    int frontCol = stripe; // snowy white belly
+                    // Warm golden-amber Emperor Penguin upper chest/neck gradient right beneath chin!
+                    if (upP > 4.2)
+                    {
+                        double goldK = Ease.Ramp(upP, 4.2, 12.2);
+                        frontCol = Blend(frontCol, accCol2, goldK * 0.88);
+                    }
+                    return Blend(fur, frontCol, whiteMask);
+                }
+            }
+            return fur;
+        }
         if (coat == Siamese)
         {
             double saddle = Ease.Ramp(high, -6, 16) * Ease.Ramp(u, 1.2, -.3);
@@ -646,18 +791,41 @@ internal sealed partial class Cat
             if (ti < 0) ti = 0;
             if (ti > Segments) ti = Segments;
             int tcol = tailBase[ti];
-            // Buddy's Dachshund tail has warm golden-tan underside!
+            // Buddy's Dachshund tail has warm golden-tan underside; GoldenDog has creamy feathery underside!
             if (coat == Characters.Buddy)
             {
                 V tp = tail[ti];
                 double dy = (qx - tp.x) * body.up.x + (qy - tp.y) * body.up.y + (qz - tp.z) * body.up.z;
                 if (dy < -0.6) tcol = stripe;
             }
+            else if (coat == Characters.GoldenDog)
+            {
+                V tp = tail[ti];
+                double dy = (qx - tp.x) * body.up.x + (qy - tp.y) * body.up.y + (qz - tp.z) * body.up.z;
+                if (dy < -0.4) tcol = Blend(tcol, accCol, Ease.Ramp(-dy, 0.4, 3.2) * 0.85);
+            }
             return Velvet(tcol, shade);
         }
-        if (id == Acc) return Velvet(accCol, shade);
+        if (id == Acc)
+        {
+            if (coat == Characters.Capybara)
+            {
+                // 3D Golden Yuzu citrus fruit: subtle citrus peel dimple texture + warm sunny top highlight!
+                double dimple = Math.Sin(qx * 1.45 + qy * 1.35) * Math.Cos(qz * 1.40 - qx * 1.15);
+                int yCol = dimple > 0 ? Blend(accCol, RGB(0xffe578), dimple * 0.24) : Blend(accCol, RGB(0xd98b12), -dimple * 0.20);
+                if (look.ShadingMode == 1) return yCol;
+                return shade > 0 ? Blend(yCol, RGB(0xfff6b8), shade * 0.42) : Blend(yCol, RGB(0xc2720a), -shade * 0.42);
+            }
+            return Velvet(accCol, shade);
+        }
         if (id == Acc2)
         {
+            if (coat == Characters.Capybara)
+            {
+                // Fresh emerald-green Yuzu citrus leaf with crisp bright lime highlight!
+                if (look.ShadingMode == 1) return accCol2;
+                return shade > 0 ? Blend(accCol2, RGB(0x9be66a), shade * 0.42) : Blend(accCol2, RGB(0x1f6b29), -shade * 0.42);
+            }
             if (coat == Characters.Duke)
             {
                 // Gleaming metallic gold "D" chest medal with crisp subtle engraved rim & specular sheen!
@@ -729,6 +897,10 @@ internal sealed partial class Cat
                 case FaceKind.MelPug:
                 case FaceKind.BuddyDachshund:
                 case FaceKind.NormanGuinea:   return MaskSecretPets(tx, ty, tz, shade);
+                case FaceKind.RedPanda:       return MaskRedPanda(tx, ty, tz, shade);
+                case FaceKind.Crab:           return MaskCrab(tx, ty, tz, shade);
+                case FaceKind.Capybara:       return MaskCapybara(tx, ty, tz, shade);
+                case FaceKind.Penguin:        return MaskPenguin(tx, ty, tz, shade);
                 default:                      return MaskFeline(tx, ty, tz, shade);
             }
         }
@@ -740,6 +912,67 @@ internal sealed partial class Cat
             double ty = (dx * face.up.x + dy * face.up.y + dz * face.up.z) * invHead;
             double tz = (dx * face.nose.x + dy * face.nose.y + dz * face.nose.z) * invHead;
 
+            if (spec.Ears == EarKind.CrabEyeStalk)
+            {
+                // CoralCrab: coral-red stalk stem topped by plump glossy pearl-white 3D eyeball + expressive iris/pupil!
+                V ec = tx > 0 ? leftEye : rightEye;
+                double eu = tx - ec.x, ev = ty - ec.y, ew = tz - ec.z;
+                if (eu * eu + ev * ev + ew * ew < 5.35 * 5.35 && ev > -4.3)
+                {
+                    int sclera = look.ShadingMode == 1 ? RGB(0xffffff)
+                               : (shade > 0 ? RGB(0xffffff) : Blend(RGB(0xffffff), RGB(0xcad4e6), -shade * 0.45));
+                    if (ew > 1.0)
+                    {
+                        double d2 = eu * eu + ev * ev;
+                        if (p.dizzy > .12 && d2 < 3.9 * 3.9)
+                        {
+                            double d = Math.Sqrt(d2);
+                            if (Math.Cos(Math.Atan2(ev, eu) - d * 3.1 + p.phase * Ease.Tau) > .05) return pupil;
+                        }
+                        else if (p.open < .19 || p.happy > .67)
+                        {
+                            if (Math.Abs(eu) < 3.4)
+                            {
+                                double k = p.happy > .5 ? 1.0 : -0.85;
+                                double arc = (0.95 - 1.8 * eu * eu / 11.5) * k;
+                                if (Math.Abs(ev - arc) < 0.85) return pupil;
+                            }
+                        }
+                        else
+                        {
+                            double ey = ev * invEyeOpen;
+                            double ed2 = eu * eu + ey * ey;
+                            double irR = 3.25;
+                            double pupR = look.HasCustomEye ? 1.95 : 2.55;
+                            if (ed2 < irR * irR)
+                            {
+                                double g1 = (eu + 1.05) * (eu + 1.05) + (ev - 1.15) * (ev - 1.15);
+                                double g2 = (eu - 1.00) * (eu - 1.00) + (ev + 0.85) * (ev + 0.85);
+                                if (g1 < 0.88 * eyeOpen || g2 < 0.24 * eyeOpen) return RGB(0xffffff);
+                                if (ed2 < pupR * pupR) return pupil;
+                                double rn = Math.Sqrt(ed2) / irR;
+                                int ringCol = look.HasCustomEye ? iris : RGB(0x2d4363);
+                                return Blend(ringCol, pupil, Ease.Ramp(rn, 0.72, 1.0) * 0.50);
+                            }
+                        }
+                    }
+                    return sclera;
+                }
+                return Velvet(fur, shade);
+            }
+
+            if (spec.Ears == EarKind.RedPandaRound)
+            {
+                // RedPanda: cinnamon-rust ear with crisp snowy-white outer ear rim & dark warm inner hollow!
+                double axE = Math.Abs(tx);
+                double edgeDist = Math.Sqrt((axE - 14.8) * (axE - 14.8) * 0.85 + (ty - 19.6) * (ty - 19.6) * 0.75);
+                if (tz > 0.3 && edgeDist < 3.6 && ty > 15.6 && ty < 22.8)
+                    return Velvet(Blend(fur, stripe, 0.55), shade);
+                if (tz > -1.4 && (ty > 22.0 || axE > 17.8 || edgeDist > 4.2))
+                    return Velvet(accCol, shade);
+                return Velvet(fur, shade);
+            }
+
             int baseColor = fur;
             if (spec.Costume == CostumeKind.HeroHood)
                 baseColor = stripe;
@@ -747,6 +980,10 @@ internal sealed partial class Cat
                 baseColor = tx < 0 ? stripe : apricot;
             else if (coat == Characters.Max)
                 // Max: BOTH Terrier V-folded ears are rich amber-chestnut (1:1 Max.png!)
+                baseColor = stripe;
+            else if (coat == Characters.GoldenDog)
+                baseColor = Blend(fur, stripe, 0.48);
+            else if (coat == Characters.Capybara)
                 baseColor = stripe;
             else if (coat == Characters.Duke)
             {
@@ -802,9 +1039,19 @@ internal sealed partial class Cat
             }
             else if (spec.Ears == EarKind.RoundSmall)
             {
-                // Bouldor: smooth round warm-tan inner bear ear oval (front-only!)
-                if (tz > 0.35)
+                if (coat == Characters.Capybara)
                 {
+                    if (tz > -4.6)
+                    {
+                        double edx = (Math.Abs(tx) - 13.8) / 2.6;
+                        double edy = (ty - 12.6) / 2.5;
+                        if (edx * edx + edy * edy < 1.0)
+                            return Velvet(Blend(stripe, fur, 0.55), shade);
+                    }
+                }
+                else if (tz > 0.35)
+                {
+                    // Bouldor: smooth round warm-tan inner bear ear oval (front-only!)
                     double edx = (Math.Abs(tx) - 14.8) / 3.7;
                     double edy = (ty - 15.2) / 3.5;
                     if (edx * edx + edy * edy < 1.0)
@@ -840,8 +1087,8 @@ internal sealed partial class Cat
             }
             else if (spec.Ears == EarKind.CatPointed || spec.Ears == EarKind.FoxTall || spec.Ears == EarKind.SpitzPoint)
             {
-                // Emberfox: sleek smooth dark charcoal fox ear tips!
-                if (coat == Characters.Emberfox && ty > 27.2)
+                // Emberfox & RedFox: sleek smooth dark charcoal fox ear tips!
+                if ((coat == Characters.Emberfox || coat == Characters.RedFox) && ty > 27.2)
                     baseColor = Blend(baseColor, RGB(0x281e1c), Ease.Ramp(ty, 27.2, 33.0) * 0.88);
                 bool isSlopEar = coat == Characters.Gidget || coat == Characters.Chloe;
                 double topLim = spec.Ears == EarKind.SpitzPoint ? 28.6 : coat == Characters.Chloe ? 23.0 : spec.Ears == EarKind.FoxTall ? 31.5 : 28.5;
@@ -858,10 +1105,11 @@ internal sealed partial class Cat
                         int innerCol = coat == Characters.Voltpaw ? RGB(0xffc83d)
                                      : coat == Characters.Duskclaw ? RGB(0x645299)
                                      : coat == Characters.Emberfox ? RGB(0x3a2019)
+                                     : coat == Characters.RedFox ? accCol
                                      : coat == Characters.Gidget ? RGB(0xffb8cc)
                                      : coat == Characters.Chloe ? RGB(0xc29cb0)
                                      : peach;
-                        double innerK = (coat == Characters.Voltpaw || coat == Characters.Duskclaw || coat == Characters.Emberfox) ? .86
+                        double innerK = (coat == Characters.Voltpaw || coat == Characters.Duskclaw || coat == Characters.Emberfox || coat == Characters.RedFox) ? .86
                                       : coat == Characters.PawBlack || coat == Characters.SantaPaws ? .74 : coat == Characters.Chloe ? .62 : isSlopEar ? .76 : .74;
                         return Velvet(Blend(baseColor, innerCol, innerK), shade);
                     }
@@ -988,8 +1236,69 @@ internal sealed partial class Cat
             if (d < 105 && leg < 2) lcol = muzzle;
             else if ((d > 70 && d < 108) || (d > 167 && d < 220)) lcol = stripe;
         }
+        else if (coat == Characters.RedFox)
+        {
+            // RedFox: signature dark charcoal socks on all 4 paws!
+            double pdx = qx - pw.x, pdy = qy - pw.y, pdz = qz - pw.z;
+            double d = Math.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+            lcol = Blend(fur, stripe, Ease.Ramp(d, 14.8, 8.2));
+        }
+        else if (coat == Characters.RedPanda)
+        {
+            // RedPanda: dark chocolate-brown legs & paws blending softly into cinnamon shoulders!
+            lcol = rootBlend > 0 ? Blend(stripe, fur, rootBlend * 0.65) : stripe;
+        }
+        else if (coat == Characters.CoralCrab)
+        {
+            if (leg < 2)
+            {
+                // Glossy vibrant coral-vermilion pincers with warm peach-cream inner pincer ridge!
+                V pc = pawCenters[leg];
+                double down = (qx - pc.x) * body.up.x + (qy - pc.y) * body.up.y + (qz - pc.z) * body.up.z;
+                lcol = down < -1.2 ? Blend(accCol, accCol2, Ease.Ramp(-down, 1.2, 4.2) * 0.58) : accCol;
+            }
+            else
+            {
+                lcol = id >= Tip ? Blend(fur, shadeLo, 0.30) : fur;
+            }
+        }
+        else if (coat == Characters.GoldenDog)
+        {
+            double pdx = qx - pw.x, pdy = qy - pw.y, pdz = qz - pw.z;
+            double d = Math.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+            lcol = Blend(fur, accCol, Ease.Ramp(d, 11.5, 4.5) * 0.42);
+        }
+        else if (coat == Characters.Capybara)
+        {
+            double pdx = qx - pw.x, pdy = qy - pw.y, pdz = qz - pw.z;
+            double d = Math.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+            lcol = Blend(fur, stripe, Ease.Ramp(d, 13.0, 5.5) * 0.78);
+        }
+        else if (coat == Characters.Penguin)
+        {
+            if (leg < 2)
+            {
+                // Emperor Penguin flippers: glossy slate-navy outer blade with delicate pale ice-white inner edge!
+                double pdx = qx - m.x, pdy = qy - m.y, pdz = qz - m.z;
+                double sideIn = (leg == 0 ? -1.0 : 1.0) * (pdx * body.side.x + pdy * body.side.y + pdz * body.side.z);
+                lcol = sideIn > 1.0 ? Blend(fur, RGB(0xdbe8f7), Ease.Ramp(sideIn, 1.0, 4.5) * 0.45) : fur;
+            }
+            else
+            {
+                // Vibrant Emperor Penguin orange webbed feet with subtle dark-orange toe-webbing grooves!
+                V pc = pawCenters[leg];
+                Axes pa = pawAxes[leg];
+                double px = qx - pc.x, py = qy - pc.y, pz = qz - pc.z;
+                double lx = px * pa.side.x + py * pa.side.y + pz * pa.side.z;
+                double lz = px * pa.nose.x + py * pa.nose.y + pz * pa.nose.z;
+                lcol = accCol;
+                if (lz > 0.5 && (Math.Abs(lx - 1.65) < 0.36 || Math.Abs(lx + 1.65) < 0.36))
+                    lcol = Blend(accCol, RGB(0xa84c08), 0.52);
+            }
+        }
 
-        if (id >= Tip && spec.Face != FaceKind.Chiikawa && spec.Costume == CostumeKind.None)
+        if (id >= Tip && spec.Face != FaceKind.Chiikawa && spec.Costume == CostumeKind.None &&
+            coat != Characters.CoralCrab && coat != Characters.Penguin && coat != Characters.Capybara)
         {
             double sole = legSole[leg];
             if (sole > .12)
@@ -1144,6 +1453,24 @@ internal sealed partial class Cat
             // Crisp tabby cheek whisker bars!
             if (x > 12.6 && x < 20.2 && Math.Abs(Math.Abs(ty + .18 * (x - 12.6) + 2.4) - 2.0) < 0.98) return stripe;
         }
+        if (coat == Characters.RedFox)
+        {
+            // RedFox: fiery fox-orange upper head & snout bridge + snowy-cream fluffy cheeks & lower muzzle!
+            double cheekY = -1.6 + Math.Max(0, x - 6.0) * 0.24 - Math.Max(0, x - 15.0) * 0.45;
+            if (tz > 2.5 && ty < cheekY)
+                return Blend(fur, accCol, Ease.Ramp(cheekY - ty, 0.0, 2.2) * Ease.Ramp(tz, 2.5, 6.2));
+            return fur;
+        }
+        if (coat == Characters.GoldenDog)
+        {
+            // GoldenDog: warm honey-gold head with soft creamy lower muzzle & gentle creamy eyebrow highlights!
+            if (tz > 7.5 && ty < -2.6 && (x * x) / 140.0 + (ty + 6.4) * (ty + 6.4) / 40.0 < 1.0)
+                return Blend(fur, accCol, 0.72);
+            double browG = (x - 6.6) * (x - 6.6) / 10.5 + (ty - 7.8) * (ty - 7.8) / 4.2;
+            if (tz > 8.5 && browG < 1.0)
+                return Blend(fur, accCol, Ease.Ramp(browG, 1.0, 0.35) * 0.55);
+            return fur;
+        }
         return fur;
     }
 
@@ -1195,7 +1522,8 @@ internal sealed partial class Cat
                         if (onOutline) return pupil;
                         double normR = Math.Sqrt(lensD) / lensR;
                         int coreCol = coat == Characters.Duskclaw ? RGB(0xd8ffeb) : RGB(0xffffff);
-                        int glowCol = coat == Characters.Duskclaw ? RGB(0x63ebaa)
+                        int glowCol = look.HasCustomEye ? iris
+                                    : coat == Characters.Duskclaw ? RGB(0x63ebaa)
                                     : coat == Characters.Novahound ? (v < -0.5 ? RGB(0xf0569a) : RGB(0xffd23f))
                                     : RGB(spec.PowerColor);
                         int lensCol = Blend(coreCol, glowCol, Ease.Ramp(normR, 0.24, 0.92) * (coat == Characters.Duskclaw ? 0.78 : 0.62));
@@ -1225,13 +1553,15 @@ internal sealed partial class Cat
                             double vn = v * invEyeR;
                             double rad = Math.Sqrt(d) * invEyeR;
                             // Rich upper-lid depth shadow + glowing lower crescent highlight + soft dark outer iris limbal ring!
-                            int jewelDeep = (coat == Characters.PawBlack || coat == Characters.SantaPaws) ? RGB(0xc97b14)
+                            int jewelDeep = look.HasCustomEye ? Blend(iris, pupil, 0.44)
+                                          : (coat == Characters.PawBlack || coat == Characters.SantaPaws) ? RGB(0xc97b14)
                                           : coat == Characters.PawOrange ? RGB(0xd9821e)
                                           : coat == Characters.PawCalico ? RGB(0xb87616)
                                           : coat == Characters.PawSiamese ? RGB(0x1874c8)
                                           : coat == Characters.PawWhite ? RGB(0x238a8c)
                                           : Blend(iris, pupil, 0.42);
-                            int jewelGlow = coat == Characters.PawSiamese ? RGB(0xd4f4ff)
+                            int jewelGlow = look.HasCustomEye ? Blend(iris, RGB(0xffffff), 0.58)
+                                          : coat == Characters.PawSiamese ? RGB(0xd4f4ff)
                                           : coat == Characters.PawWhite ? RGB(0xbefaf5)
                                           : RGB(0xfff9de);
                             int irisCol = vn > 0.05
@@ -1266,20 +1596,26 @@ internal sealed partial class Cat
                 return Blend(baseColor, cheekCol, cheekK * (1 - d * d));
             }
         }
-        // Emberfox: glossy dark fox nose perched cleanly right on the tapered 3D fox snout tip (visible at Front 0° & Side 90°!)
-        if (coat == Characters.Emberfox && tz > 19.2 && ax < 2.8 && ty < -3.2 && ty > -7.4)
+        // Emberfox & RedFox: glossy dark fox nose perched cleanly right on the tapered 3D fox snout tip (visible at Front 0° & Side 90°!)
+        if ((coat == Characters.Emberfox || coat == Characters.RedFox) && tz > 19.2 && ax < 2.8 && ty < -3.2 && ty > -7.4)
         {
             double fnd = (ax * ax) / 6.0 + (ty + 5.1) * (ty + 5.1) / 3.5;
             if (fnd < 1.0)
                 return (ty > -4.6 && ax < 1.1) ? RGB(0x4a3b38) : RGB(0x1e1514);
         }
+        // GoldenDog: friendly cheerful pink retriever tongue peek when happy!
+        if (coat == Characters.GoldenDog && p.mouth <= .08 && p.happy > .45 && tz > 14.0 && ax < 2.6 && ty < -4.8 && ty > -8.6)
+        {
+            if (tx * tx / 5.4 + (ty + 6.5) * (ty + 6.5) / 3.6 < 1.0)
+                return RGB(0xf7869a);
+        }
         if (ax < 3.6 && ty < -1.5 && ty > -6.9)
         {
-            bool darkNose = coat == Characters.Emberfox || coat == Characters.Bouldor || coat == Characters.Novahound;
+            bool darkNose = coat == Characters.Emberfox || coat == Characters.RedFox || coat == Characters.Bouldor || coat == Characters.Novahound || coat == Characters.GoldenDog;
             bool pinkNose = coat == Characters.PawBlack || coat == Characters.SantaPaws || coat == Siamese || coat == Characters.Frostbun;
             double noseTop = darkNose ? -1.85 : -1.96;
             double noseBot = darkNose ? -4.15 : -3.95;
-            if (coat != Characters.Emberfox && ty > noseBot && ty < noseTop && ax < (ty - noseBot + 0.14) * .96 && ax < (darkNose ? 2.35 : 1.72))
+            if (coat != Characters.Emberfox && coat != Characters.RedFox && ty > noseBot && ty < noseTop && ax < (ty - noseBot + 0.14) * .96 && ax < (darkNose ? 2.35 : 1.72))
             {
                 int nc = darkNose ? RGB(0x201715) : pinkNose ? RGB(0xfca4a0) : RGB(0xb86464);
                 // Delicate velvet nose top sheen!
@@ -1460,8 +1796,10 @@ internal sealed partial class Cat
                     {
                         double rad = Math.Sqrt(id2) / irisR;
                         double rimDark = Ease.Ramp(rad, .70, 1.0);
-                        int loCol = isPsycho ? RGB(0x4ebeff) : isManic ? RGB(0x46b8ff) : RGB(0x3a94e8);
-                        int hiCol = isPsycho ? RGB(0x1368cf) : isManic ? RGB(0x166ad4) : RGB(0x1c4f94);
+                        int loCol = look.HasCustomEye ? Blend(iris, RGB(0xffffff), 0.25)
+                                  : isPsycho ? RGB(0x4ebeff) : isManic ? RGB(0x46b8ff) : RGB(0x3a94e8);
+                        int hiCol = look.HasCustomEye ? Blend(iris, pupil, 0.42)
+                                  : isPsycho ? RGB(0x1368cf) : isManic ? RGB(0x166ad4) : RGB(0x1c4f94);
                         int irisCol = Blend(loCol, hiCol, Ease.Limit(.28 + (iv / irisR) * .55));
                         return Blend(irisCol, RGB(0x0c2c5c), rimDark * .82);
                     }
@@ -1898,11 +2236,13 @@ internal sealed partial class Cat
                     {
                         double rad = Math.Sqrt(id2) / irisR;
                         double rimDark = Ease.Ramp(rad, .68, 1.0);
-                        int loCol = spec.Face == FaceKind.GidgetPom ? RGB(0x36c8ff)
+                        int loCol = look.HasCustomEye ? Blend(iris, RGB(0xffffff), 0.28)
+                                  : spec.Face == FaceKind.GidgetPom ? RGB(0x36c8ff)
                                   : spec.Face == FaceKind.ChloeFatCat ? RGB(0x8be884)
                                   : spec.Face == FaceKind.MaxTerrier ? RGB(0xd27828)
                                   : Blend(iris, RGB(0xffc978), .45);
-                        int hiCol = spec.Face == FaceKind.GidgetPom ? RGB(0x0b5ec2)
+                        int hiCol = look.HasCustomEye ? Blend(iris, pupil, 0.42)
+                                  : spec.Face == FaceKind.GidgetPom ? RGB(0x0b5ec2)
                                   : spec.Face == FaceKind.ChloeFatCat ? RGB(0x2d8438)
                                   : spec.Face == FaceKind.MaxTerrier ? RGB(0x5e280a)
                                   : Blend(iris, pupil, .38);
@@ -2339,6 +2679,12 @@ internal sealed partial class Cat
                     double loH = coat == Characters.Momonga ? .15 : .13;
                     double lc = u * u / (eyeRSq * loW) + (v + eyeSize * .44) * (v + eyeSize * .44) / (eyeRSq * loH);
                     if (lc < 1.0 && v < -eyeSize * .18) return RGB(0xffffff);
+                    if (look.HasCustomEye)
+                    {
+                        double rad = Math.Sqrt(d) * invEyeR;
+                        if (rad > 0.52 && rad < 0.92)
+                            return Blend(iris, ink, Ease.Ramp(rad, 0.74, 0.96) * 0.45);
+                    }
                     return ink;
                 }
             }
@@ -2443,6 +2789,296 @@ internal sealed partial class Cat
                 return ink;
         }
 
+        return baseColor;
+    }
+
+    // Group 4 Wild #31: Red Panda — iconic white eyebrow pips, crisp white cheek/muzzle mask & rust tear-stripes!
+    int MaskRedPanda(double tx, double ty, double tz, double shade)
+    {
+        double ax = Math.Abs(tx);
+        int coatCol = fur;
+        if (tz > 3.5)
+        {
+            // White cheek puffs & white muzzle mask
+            double cheekW = (ax - 13.5) * (ax - 13.5) / 86.0 + (ty + 4.4) * (ty + 4.4) / 48.0;
+            double muzzleW = (tx * tx) / 76.0 + (ty + 4.4) * (ty + 4.4) / 36.0;
+            if (cheekW < 1.0 || muzzleW < 1.0)
+                coatCol = accCol;
+            // Crisp white eyebrow spots cleanly above each eye!
+            double browPip = (ax - 7.0) * (ax - 7.0) / 12.5 + (ty - 8.4) * (ty - 8.4) / 6.2;
+            if (tz > 7.5 && browPip < 1.0)
+                coatCol = Blend(coatCol, accCol, Ease.Ramp(browPip, 1.0, 0.45));
+            // Signature cinnamon-rust vertical tear-stripes descending from under each eye!
+            if (tz > 6.5 && ty < 0.8 && ty > -10.2 && Math.Abs(ax - 7.8) < 2.25)
+                coatCol = Blend(coatCol, accCol2, Ease.Ramp(2.25 - Math.Abs(ax - 7.8), 0.0, 1.0) * 0.92);
+        }
+        int baseColor = Velvet(coatCol, shade);
+        if (tz < 5.0) return baseColor;
+
+        // Expressive Red Panda eyes with delicate colored iris ring (vivid when HasCustomEye)
+        V eye = tx > 0 ? leftEye : rightEye;
+        double u = (tx - eye.x) * 1.02, v = ty - eye.y;
+        double rLim = eyeSize + 1.0;
+        if (Math.Abs(u) < rLim && Math.Abs(v) < rLim)
+        {
+            if (p.dizzy > .12)
+            {
+                double d2 = u * u + v * v;
+                if (d2 < eyeRSq && Math.Cos(Math.Atan2(v, u) - Math.Sqrt(d2) * 3.05 + p.phase * Ease.Tau) > .05) return pupil;
+            }
+            else if (p.open < .19 || p.happy > .67)
+            {
+                if (Math.Abs(u) < eyeSize * .94)
+                {
+                    double k = p.happy > .5 ? 1.0 : -0.9;
+                    double arc = (1.10 - 2.0 * u * u / eyeRSq) * k;
+                    if (Math.Abs(v - arc) < 0.95) return pupil;
+                }
+            }
+            else
+            {
+                double y = v * invEyeOpen;
+                double d = u * u + y * y;
+                if (d < eyeRSq)
+                {
+                    double g1 = (u + 1.25) * (u + 1.25) + (v - 1.45) * (v - 1.45);
+                    double g2 = (u - 1.20) * (u - 1.20) + (v + 0.95) * (v + 0.95);
+                    if (g1 < 1.35 * eyeOpen || g2 < 0.34 * eyeOpen) return RGB(0xffffff);
+                    double rad = Math.Sqrt(d) * invEyeR;
+                    double pupLim = look.HasCustomEye ? 0.56 : 0.72;
+                    if (rad > pupLim)
+                        return Blend(iris, pupil, Ease.Ramp(rad, 0.80, 1.0) * 0.48);
+                    return pupil;
+                }
+            }
+        }
+        // Soft rosy blush on white cheeks
+        if (p.blush > 0.15 && ty < -1.5 && ty > -8.0 && ax > 10.5 && ax < 18.5)
+        {
+            double db = (ax - 14.5) * (ax - 14.5) / 15.0 + (ty + 4.8) * (ty + 4.8) / 5.5;
+            if (db < 1.0) baseColor = Blend(baseColor, RGB(0xff8e9e), (.22 + .42 * p.blush) * (1.0 - db));
+        }
+        // Glossy dark button nose + cheerful red panda smile / open "YUFF!" mouth
+        if (tz > 14.5 && ax < 2.8 && ty < -1.2 && ty > -4.6)
+        {
+            if (tx * tx / 6.2 + (ty + 2.8) * (ty + 2.8) / 2.6 < 1.0)
+                return (ty > -2.2 && ax < 1.1) ? RGB(0x523b34) : RGB(0x1b100c);
+        }
+        if (p.mouth > .08 && ax < 5.2 && ty < -3.6 && ty > -10.5)
+        {
+            double my = (ty + 6.4) / Math.Max(.35, p.mouth);
+            double md = tx * tx / 16.0 + my * my / 12.0;
+            if (md < 1.0) return my < -.2 ? RGB(0xff94a8) : RGB(0x7c2832);
+        }
+        else if (tz > 13.5 && ax < 4.0 && ty < -4.2 && ty > -8.4)
+        {
+            double smY = -5.6 - p.smile * .35 + .36 * (ax - 1.55) * (ax - 1.55);
+            if (Math.Abs(ty - smY) < .52 && ax < 3.4) return RGB(0x3a2018);
+        }
+        return baseColor;
+    }
+
+    // Group 4 Wild #32: Coral Crab — glossy coral-red domed shell with warm sun-sheen & adorable happy crab smile!
+    int MaskCrab(double tx, double ty, double tz, double shade)
+    {
+        double ax = Math.Abs(tx);
+        int shellCol = fur;
+        // Subtle glossy coral carapace dome highlights & warm shell speckles
+        if (ty > 3.5 && (tx * tx / 260.0 + (tz - 2.0) * (tz - 2.0) / 150.0) < 1.0)
+            shellCol = Blend(shellCol, shadeHi, Ease.Ramp(ty, 3.5, 13.5) * 0.28);
+        // Subtle warm peach-coral rim along lower shell lip
+        if (ty < -8.0)
+            shellCol = Blend(shellCol, accCol2, Ease.Ramp(-ty, 8.0, 12.8) * 0.40);
+
+        int baseColor = Velvet(shellCol, shade);
+        if (tz < 12.5) return baseColor;
+
+        // Cute rosy coral-pink crab cheeks on front shell!
+        if (ty < 2.0 && ty > -6.5 && ax > 7.5 && ax < 17.0)
+        {
+            double db = (ax - 12.2) * (ax - 12.2) / 18.0 + (ty + 1.8) * (ty + 1.8) / 7.0;
+            if (db < 1.0)
+                baseColor = Blend(baseColor, RGB(0xffb4c4), (.36 + .38 * p.blush) * (1.0 - db * 0.7));
+        }
+        // Cheerful crab mouth on front shell (opens happily for "SNIP!")
+        if (p.mouth > .08 && ax < 5.6 && ty < 0.8 && ty > -7.2)
+        {
+            double my = (ty + 2.8) / Math.Max(.36, p.mouth);
+            double md = tx * tx / 19.0 + my * my / 11.0;
+            if (md < 1.0) return my < -.2 ? RGB(0xff9eb0) : RGB(0x6e1822);
+        }
+        else if (ax < 6.4 && ty < 0.5 && ty > -6.2)
+        {
+            double smY = -3.4 - p.smile * .45 + .075 * tx * tx;
+            if (Math.Abs(ty - smY) < .62 && ax < 5.8) return RGB(0x4a1210);
+        }
+        return baseColor;
+    }
+
+    // Group 4 Wild #34: Zen Capybara — boxy chestnut snout, serene half-closed zen eyes (opening when startled/excited)!
+    int MaskCapybara(double tx, double ty, double tz, double shade)
+    {
+        double ax = Math.Abs(tx);
+        int coatCol = fur;
+        // Darker chestnut-brown capybara boxy snout & bridge patch
+        if (tz > 13.5 && ty < 4.8 && ty > -9.5 && ax < 10.2)
+            coatCol = Blend(fur, stripe, Ease.Ramp(tz, 13.5, 19.0) * 0.62);
+        int baseColor = Velvet(coatCol, shade);
+        if (tz < 5.5) return baseColor;
+
+        // Serene half-closed Zen Eyes (open gently when startled/excited/swatting!)
+        V eye = tx > 0 ? leftEye : rightEye;
+        double u = (tx - eye.x) * 1.02, v = ty - eye.y;
+        double rLim = eyeSize + 1.2;
+        if (Math.Abs(u) < rLim && Math.Abs(v) < rLim)
+        {
+            if (p.dizzy > .12)
+            {
+                double d2 = u * u + v * v;
+                if (d2 < eyeRSq && Math.Cos(Math.Atan2(v, u) - Math.Sqrt(d2) * 3.05 + p.phase * Ease.Tau) > .05) return pupil;
+            }
+            else if (p.open < .19 || p.happy > .67)
+            {
+                // Blissful closed hot-spring zen smile eyes
+                if (Math.Abs(u) < eyeSize * .95)
+                {
+                    double arc = p.happy > .5 ? (0.45 - 0.9 * u * u / eyeRSq) : (-0.35 + 0.6 * u * u / eyeRSq);
+                    if (Math.Abs(v - arc) < 0.85) return pupil;
+                }
+            }
+            else
+            {
+                double alert = Ease.Limit(Math.Max(p.spark * 0.85, Math.Max(p.pupil, Math.Max(p.slapL + p.slapR, p.open > 1.01 ? 1.0 : 0.0))));
+                double upperLidY = Ease.Mix(0.15, eyeSize * 0.72, alert);
+                double y = v * invEyeOpen * 1.18;
+                double d = u * u + y * y;
+                if (d < eyeRSq)
+                {
+                    if (v > upperLidY)
+                    {
+                        if (v < upperLidY + 0.78) return pupil; // crisp serene zen flat upper lid line!
+                        return Velvet(Blend(coatCol, shadeLo, 0.25), shade);
+                    }
+                    double g1 = (u + 0.80) * (u + 0.80) + (v - (upperLidY - 0.90)) * (v - (upperLidY - 0.90));
+                    if (g1 < 0.48 * eyeOpen) return RGB(0xffffff);
+                    double rad = Math.Sqrt(d) * invEyeR;
+                    if (look.HasCustomEye && rad > 0.46 && rad < 0.92)
+                        return Blend(iris, pupil, Ease.Ramp(rad, 0.74, 0.98) * 0.42);
+                    return pupil;
+                }
+            }
+        }
+        // Soft warm rosy hot-spring blush
+        if (p.blush > 0.12 && ty < 2.0 && ty > -4.5 && ax > 9.0 && ax < 16.5)
+        {
+            double db = (ax - 12.6) * (ax - 12.6) / 14.0 + (ty + 1.0) * (ty + 1.0) / 5.5;
+            if (db < 1.0) baseColor = Blend(baseColor, RGB(0xff9298), (.20 + .38 * p.blush) * (1.0 - db));
+        }
+        // Iconic wide-set capybara slit nostrils & calm inverted-Y mouth on front face of boxy snout!
+        if (tz > 19.5 && ax < 6.4 && ty < 2.2 && ty > -7.8)
+        {
+            double ndx = ax - 3.6, ndy = ty + 0.4;
+            double rotN = ndx * 0.82 - ndy * 0.56;
+            double rotM = ndx * 0.56 + ndy * 0.82;
+            if (rotN * rotN / 1.45 + rotM * rotM / 0.52 < 1.0)
+                return RGB(0x24140b);
+            if (p.mouth > .08 && ax < 4.5 && ty < -2.6)
+            {
+                double my = (ty + 4.8) / Math.Max(.35, p.mouth);
+                if (tx * tx / 14.0 + my * my / 9.0 < 1.0)
+                    return my < -.15 ? RGB(0xff9aa8) : RGB(0x6b262e);
+            }
+            else
+            {
+                // Calm capybara vertical philtrum + gentle curved inverted-Y mouth
+                if (ax < 0.48 && ty < -1.0 && ty > -4.2) return RGB(0x2d1a0f);
+                double yM = -4.2 - 0.36 * ax;
+                if (ax < 4.2 && Math.Abs(ty - yM) < 0.52) return RGB(0x2d1a0f);
+            }
+        }
+        return baseColor;
+    }
+
+    // Group 4 Wild #35: Emperor Penguin — slate-navy crown, golden-amber ear patches, glossy eyes & cute orange 3D beak!
+    int MaskPenguin(double tx, double ty, double tz, double shade)
+    {
+        double ax = Math.Abs(tx);
+        // 3D Sculpted Vibrant Orange Beak protruding cleanly at front!
+        if (tz > 14.2 && ax < 6.0 && ty < 1.6 && ty > -7.6)
+        {
+            if (p.mouth > .08 && tz > 15.2 && ax < 3.4 && ty < -2.2 && ty > -5.6)
+            {
+                double my = (ty + 3.6) / Math.Max(.35, p.mouth);
+                if (tx * tx / 9.5 + my * my / 5.2 < 1.0)
+                    return my < -0.15 ? RGB(0xff90a0) : RGB(0x8c242e);
+            }
+            int beakCol = accCol;
+            if (ty > -1.4 && ax < 2.2) beakCol = Blend(beakCol, RGB(0xffd078), 0.38);
+            else if (Math.Abs(ty + 2.9 + 0.08 * ax) < 0.42 && ax < 4.2) beakCol = RGB(0xa84b0c);
+            else if (ty < -3.0) beakCol = Blend(beakCol, RGB(0xd96814), 0.35);
+            return Velvet(beakCol, shade);
+        }
+
+        int coatCol = fur;
+        // Iconic Emperor Penguin twin golden-amber crescent ear/cheek patches!
+        if (tz > -3.0 && ax > 7.8 && ty < 3.4 && ty > -11.5)
+        {
+            double gx = (ax - 12.6) / 5.2;
+            double gy = (ty + 3.6) / 6.8;
+            double gd = gx * gx + gy * gy;
+            if (gd < 1.0)
+            {
+                int goldPatch = Blend(accCol2, RGB(0xfff0b0), Ease.Ramp(-ty, -1.0, 9.0) * 0.45);
+                coatCol = Blend(coatCol, goldPatch, Ease.Ramp(gd, 1.0, 0.38));
+            }
+        }
+        int baseColor = Velvet(coatCol, shade);
+        if (tz < 5.0) return baseColor;
+
+        // Expressive Glossy Emperor Penguin Eyes (bright catchlights + optional custom iris ring!)
+        V eye = tx > 0 ? leftEye : rightEye;
+        double u = (tx - eye.x) * 1.02, v = ty - eye.y;
+        double rLim = eyeSize + 1.0;
+        if (Math.Abs(u) < rLim && Math.Abs(v) < rLim)
+        {
+            if (p.dizzy > .12)
+            {
+                double d2 = u * u + v * v;
+                if (d2 < eyeRSq && Math.Cos(Math.Atan2(v, u) - Math.Sqrt(d2) * 3.05 + p.phase * Ease.Tau) > .05) return RGB(0xfdfeff);
+            }
+            else if (p.open < .19 || p.happy > .67)
+            {
+                if (Math.Abs(u) < eyeSize * .94)
+                {
+                    double k = p.happy > .5 ? 1.0 : -0.9;
+                    double arc = (1.05 - 2.0 * u * u / eyeRSq) * k;
+                    if (Math.Abs(v - arc) < 0.92) return RGB(0xfdfeff);
+                }
+            }
+            else
+            {
+                double y = v * invEyeOpen;
+                double d = u * u + y * y;
+                if (d < eyeRSq)
+                {
+                    // Soft pale-white outer ring so dark penguin eyes pop crisply against the slate-navy crown!
+                    double rad = Math.Sqrt(d) * invEyeR;
+                    if (rad > 0.84) return Blend(RGB(0xdce8f8), baseColor, Ease.Ramp(rad, 0.84, 1.0) * 0.55);
+                    double g1 = (u + 1.15) * (u + 1.15) + (v - 1.30) * (v - 1.30);
+                    double g2 = (u - 1.05) * (u - 1.05) + (v + 0.85) * (v + 0.85);
+                    if (g1 < 1.15 * eyeOpen || g2 < 0.28 * eyeOpen) return RGB(0xffffff);
+                    if (look.HasCustomEye && rad > 0.48)
+                        return Blend(iris, pupil, Ease.Ramp(rad, 0.68, 0.84) * 0.40);
+                    return pupil;
+                }
+            }
+        }
+        // Cute rosy pink cheek blush when happy/petted
+        if (p.blush > 0.15 && ty < 0.5 && ty > -5.5 && ax > 8.0 && ax < 14.5)
+        {
+            double db = (ax - 11.0) * (ax - 11.0) / 11.0 + (ty + 2.2) * (ty + 2.2) / 5.0;
+            if (db < 1.0) baseColor = Blend(baseColor, RGB(0xff92a4), (.24 + .38 * p.blush) * (1.0 - db));
+        }
         return baseColor;
     }
 }
