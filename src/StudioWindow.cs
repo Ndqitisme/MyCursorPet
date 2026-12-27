@@ -32,10 +32,11 @@ sealed class StudioWindow : Form
     public sealed class State
     {
         public int Coat, Size, VolumeIndex, OpacityIndex, Lang, CursorToy;
-        public int PowerOverride, IdleToyMode, Theme;
+        public int PowerOverride, IdleToyMode, Theme, SquadCount;
         public bool Yarn, HideFromCapture, Paused, LaserTrail, ToyReaction, HidePet;
         public bool HideWhileTyping, HideOnFullscreen, ShrinkOnMenu, AllowSleep, ReactSystem, StartAtLogin, ShowBones, YarnBallOut;
-        public string CustomCursorPath;
+        public bool CaptureWithPet, SpotlightOn, MagnifierOn, PresHudOn, MusicDance, EyeRest20, HydrationRem, ContextAware;
+        public string CustomCursorPath, PomodoroBadge, StatsSummary;
         public float Dpi;
     }
 
@@ -65,6 +66,31 @@ sealed class StudioWindow : Form
     public event Action<int> LangPicked;
     public event Action PauseToggled;
     public event Action QuitRequested;
+    // Stage 1-3 Tools Tab Events
+    public event Action SnipRequested;
+    public event Action PinClipboardRequested;
+    public event Action CaptureHistoryRequested;
+    public event Action GifRecordRequested;
+    public event Action CaptureWithPetToggled;
+    public event Action DropShelfRequested;
+    public event Action OcrRequested;
+    public event Action ColorPickerRequested;
+    public event Action PixelRulerRequested;
+    public event Action ClipboardHistoryRequested;
+    public event Action LiveDrawRequested;
+    public event Action SpotlightToggled;
+    public event Action MagnifierToggled;
+    public event Action PresHudToggled;
+    public event Action StickyNoteRequested;
+    public event Action PomodoroToggled;
+    public event Action<int> SquadCountPicked;
+    public event Action MusicDanceToggled;
+    public event Action EyeRestToggled;
+    public event Action HydrationToggled;
+    public event Action ContextAwareToggled;
+    public event Action ExportPackRequested;
+    public event Action ImportPackRequested;
+    public event Action<string> PetPackDropped;
 
     struct HitZone
     {
@@ -118,7 +144,7 @@ sealed class StudioWindow : Form
 
     float dpi = 1f;
     bool dark;
-    int activeTab;       // 0 = Characters, 1 = Cursor, 2 = Actions & Toys, 3 = Settings
+    int activeTab;       // 0 = Characters, 1 = Cursor, 2 = Actions & Toys, 3 = Settings, 4 = Tools
     int activeGroup = 1; // 0 = Cats, 1 = Chiikawa, 2 = Secret Life of Pets, 3 = Superheroes
     string hoverTag = "";
     int hoverIndex = -1;
@@ -149,7 +175,27 @@ sealed class StudioWindow : Form
         DoubleBuffered = true;
         AutoScaleMode = AutoScaleMode.None;
         KeyPreview = true;
+        AllowDrop = true;
         Text = "MyCursorPet 3D";
+
+        DragEnter += delegate(object s, DragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                string[] fs = (string[])e.Data.GetData(DataFormats.FileDrop);
+                if (fs != null && fs.Length > 0 && fs[0].EndsWith(".petpack", StringComparison.OrdinalIgnoreCase))
+                    e.Effect = DragDropEffects.Copy;
+            }
+        };
+        DragDrop += delegate(object s, DragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                string[] fs = (string[])e.Data.GetData(DataFormats.FileDrop);
+                if (fs != null && fs.Length > 0 && fs[0].EndsWith(".petpack", StringComparison.OrdinalIgnoreCase) && PetPackDropped != null)
+                    PetPackDropped(fs[0]);
+            }
+        };
 
         stageTimer.Interval = 16;
         stageTimer.Tick += OnStageTick;
@@ -524,7 +570,7 @@ sealed class StudioWindow : Form
             e.Handled = true;
             return;
         }
-        if (e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D4)
+        if (e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D5)
         {
             activeTab = (int)(e.KeyCode - Keys.D1);
             MarkStaticDirty();
@@ -616,6 +662,17 @@ sealed class StudioWindow : Form
             if (fill.A > 0) using (var br = new SolidBrush(fill)) g.FillPath(br, path);
             if (border.A > 0 && penW > 0) using (var pn = new Pen(border, penW)) g.DrawPath(pn, path);
         }
+    }
+
+    void DrawToggleTile(Graphics g, RectangleF r, string label, bool on, bool hov, Color bgFill, Color hovFill, Color border, Color accent, Color ink)
+    {
+        FillRound(g, r, 10f, hov ? hovFill : bgFill, on || hov ? accent : border, on ? 1.25f : 1f);
+        using (var tb = new SolidBrush(ink))
+            g.DrawString(label, tinyFont, tb, new RectangleF(r.X + 10, r.Y, r.Width - 48, r.Height), fmtL);
+        var tr = new RectangleF(r.Right - 38, r.Y + (r.Height - 18) * 0.5f, 30, 18);
+        FillRound(g, tr, 9f, on ? accent : border, Color.Transparent, 0);
+        using (var kb = new SolidBrush(Color.White))
+            g.FillEllipse(kb, on ? tr.Right - 15 : tr.X + 3, tr.Y + 3, 12, 12);
     }
 
     static void DrawYarnIcon(Graphics g, float x, float y, Color col)
@@ -891,9 +948,9 @@ sealed class StudioWindow : Form
             var tabBarR = new RectangleF(rx, TitleH + 12, rw, 40);
             FillRound(g, tabBarR, 13f, stagePane, border, 1f);
 
-            string[] tabLabels = { loc.TabLook, loc.TabCursor, loc.TabActions, loc.TabSettings };
-            float tabW = (rw - 8) / 4f;
-            for (int i = 0; i < 4; i++)
+            string[] tabLabels = { loc.TabLook, loc.TabCursor, loc.TabActions, loc.TabSettings, loc.TabTools };
+            float tabW = (rw - 8) / 5f;
+            for (int i = 0; i < 5; i++)
             {
                 var tr = new RectangleF(tabBarR.X + 4 + i * tabW, tabBarR.Y + 4, tabW, 32);
                 bool active = activeTab == i, hov = IsHover("tab", i);
@@ -1134,7 +1191,7 @@ sealed class StudioWindow : Form
                     if (recordZones) AddZone(ar, "action", i);
                 }
             }
-            else
+            else if (activeTab == 3)
             {
                 // Tab 3: Volume + Opacity + 3 Themes + 8 Smart Switches + 6 Languages + Hotkey Hint
                 var volCard = new RectangleF(rx, contentY, rw, 64);
@@ -1243,6 +1300,140 @@ sealed class StudioWindow : Form
                 var tipR = new RectangleF(rx, langCard.Bottom + 7, rw, 42);
                 FillRound(g, tipR, 10f, stagePane, border, 1f);
                 g.DrawString(loc.HotkeyHint, noteFont, mutedB, new RectangleF(tipR.X + 10, tipR.Y + 2, tipR.Width - 20, tipR.Height - 4), fmtWrap);
+            }
+            else if (activeTab == 4)
+            {
+                // Tab 4: Complete Productivity, Snip, Presentation & Smart Companion Suite
+                float cy = tabBarR.Bottom + 10;
+
+                // Card 1: Screen Capture, Pin, History, GIF & Drop Shelf
+                var c1 = new RectangleF(rx, cy, rw, 132);
+                FillRound(g, c1, 14f, card, border, 1f);
+                g.DrawString(loc.ToolsCapSection, secFont, mutedB, new RectangleF(rx + 12, cy + 8, rw - 132, 18), fmtL);
+                g.DrawString(loc.ToolsHotkeyHint, tinyFont, mutedB, new RectangleF(rx + rw - 124, cy + 8, 112, 18), fmtR);
+                string[] b1Tags = { "toolSnip", "toolPin", "toolHistory", "toolGif" };
+                string[] b1Lbls = { loc.ToolSnip, loc.ToolPin, loc.ToolHistory, loc.ToolGif };
+                float bw4 = (rw - 24 - 18) / 4f;
+                for (int i = 0; i < 4; i++)
+                {
+                    var br = new RectangleF(rx + 12 + i * (bw4 + 6), cy + 32, bw4, 38);
+                    bool hov = IsHover(b1Tags[i], 0);
+                    bool primary = i == 0;
+                    FillRound(g, br, 10f, primary ? (hov ? Color.FromArgb(230, accent) : accent) : hov ? accentSoft : stagePane, primary || hov ? accent : border, primary ? 1.4f : 1f);
+                    using (var tb = new SolidBrush(primary ? accentInk : hov ? accentText : ink))
+                        g.DrawString(b1Lbls[i], chipFont, tb, br, fmtC);
+                    if (recordZones) AddZone(br, b1Tags[i], 0);
+                }
+                float hw = (rw - 24 - 8) / 2f;
+                var capPetR = new RectangleF(rx + 12, cy + 78, hw, 42);
+                DrawToggleTile(g, capPetR, loc.ToolCaptureWithPet, current.CaptureWithPet, IsHover("toolCapPet", 0), stagePane, cardHover, border, accent, ink);
+                if (recordZones) AddZone(capPetR, "toolCapPet", 0);
+                var shelfR = new RectangleF(rx + 12 + hw + 8, cy + 78, hw, 42);
+                bool sHov = IsHover("toolShelf", 0);
+                FillRound(g, shelfR, 11f, sHov ? tealSoft : stagePane, sHov ? teal : border, 1.1f);
+                using (var sb = new SolidBrush(sHov ? (darkMode ? Color.FromArgb(94, 234, 212) : teal) : ink))
+                    g.DrawString(loc.ToolDropShelf, chipFont, sb, shelfR, fmtC);
+                if (recordZones) AddZone(shelfR, "toolShelf", 0);
+
+                // Card 2: 1-Second Productivity & Presentation
+                cy = c1.Bottom + 9;
+                var c2 = new RectangleF(rx, cy, rw, 128);
+                FillRound(g, c2, 14f, card, border, 1f);
+                g.DrawString(loc.ToolsProdSection, secFont, mutedB, new RectangleF(rx + 12, cy + 8, rw - 132, 18), fmtL);
+                g.DrawString(loc.ToolsHotkeyHint, tinyFont, mutedB, new RectangleF(rx + rw - 124, cy + 8, 112, 18), fmtR);
+                string[] b2Tags = { "toolOcr", "toolColor", "toolRuler", "toolClip" };
+                string[] b2Lbls = { loc.ToolOcr, loc.ToolColor, loc.ToolRuler, loc.ToolClip };
+                for (int i = 0; i < 4; i++)
+                {
+                    var br = new RectangleF(rx + 12 + i * (bw4 + 6), cy + 32, bw4, 38);
+                    bool hov = IsHover(b2Tags[i], 0);
+                    FillRound(g, br, 10f, hov ? accentSoft : stagePane, hov ? accent : border, 1f);
+                    using (var tb = new SolidBrush(hov ? accentText : ink))
+                        g.DrawString(b2Lbls[i], chipFont, tb, br, fmtC);
+                    if (recordZones) AddZone(br, b2Tags[i], 0);
+                }
+                string[] b3Tags = { "toolLiveDraw", "toolSpotlight", "toolMagnifier", "toolPresHud" };
+                string[] b3Lbls = { loc.ToolLiveDraw, loc.ToolSpotlight, loc.ToolMagnifier, loc.ToolPresHud };
+                bool[] b3On = { false, current.SpotlightOn, current.MagnifierOn, current.PresHudOn };
+                for (int i = 0; i < 4; i++)
+                {
+                    var br = new RectangleF(rx + 12 + i * (bw4 + 6), cy + 78, bw4, 38);
+                    bool hov = IsHover(b3Tags[i], 0);
+                    FillRound(g, br, 10f, b3On[i] ? teal : hov ? tealSoft : stagePane, b3On[i] || hov ? teal : border, b3On[i] ? 1.4f : 1f);
+                    using (var tb = new SolidBrush(b3On[i] ? tealInk : hov ? (darkMode ? Color.FromArgb(94, 234, 212) : teal) : ink))
+                        g.DrawString(b3Lbls[i], chipFont, tb, br, fmtC);
+                    if (recordZones) AddZone(br, b3Tags[i], 0);
+                }
+
+                // Card 3: Smart Companion, Multi-Pet Squad & .petpack
+                cy = c2.Bottom + 9;
+                var c3 = new RectangleF(rx, cy, rw, 206);
+                FillRound(g, c3, 14f, card, border, 1f);
+                g.DrawString(loc.ToolsCompSection, secFont, mutedB, new RectangleF(rx + 12, cy + 8, rw - 104, 18), fmtL);
+                g.DrawString("Alt+Shift + N", tinyFont, mutedB, new RectangleF(rx + rw - 96, cy + 8, 84, 18), fmtR);
+
+                float rw3 = (rw - 24 - 12) / 3f;
+                var noteR = new RectangleF(rx + 12, cy + 32, rw3, 36);
+                bool nHov = IsHover("toolNote", 0);
+                FillRound(g, noteR, 10f, nHov ? accentSoft : stagePane, nHov ? accent : border, 1f);
+                using (var tb = new SolidBrush(nHov ? accentText : ink)) g.DrawString(loc.ToolStickyNote, chipFont, tb, noteR, fmtC);
+                if (recordZones) AddZone(noteR, "toolNote", 0);
+
+                var pomoR = new RectangleF(rx + 12 + rw3 + 6, cy + 32, rw3, 36);
+                bool pomoOn = !string.IsNullOrEmpty(current.PomodoroBadge);
+                bool pmHov = IsHover("toolPomo", 0);
+                FillRound(g, pomoR, 10f, pomoOn ? accent : pmHov ? accentSoft : stagePane, pomoOn || pmHov ? accent : border, pomoOn ? 1.4f : 1f);
+                using (var tb = new SolidBrush(pomoOn ? accentInk : pmHov ? accentText : ink))
+                    g.DrawString(pomoOn ? current.PomodoroBadge : loc.ToolPomodoro, chipFont, tb, pomoR, fmtC);
+                if (recordZones) AddZone(pomoR, "toolPomo", 0);
+
+                // Squad count selector (1 / 2 / 3 pets)
+                var sqR = new RectangleF(rx + 12 + (rw3 + 6) * 2, cy + 32, rw3, 36);
+                FillRound(g, sqR, 10f, stagePane, border, 1f);
+                float sqLblW = sqR.Width * 0.44f;
+                g.DrawString(loc.ToolSquadLabel, tinyFont, mutedB, new RectangleF(sqR.X + 6, sqR.Y, sqLblW, sqR.Height), fmtL);
+                float segW = (sqR.Width - sqLblW - 10) / 3f;
+                int curSq = Math.Max(1, Math.Min(3, current.SquadCount));
+                for (int sq = 1; sq <= 3; sq++)
+                {
+                    var sr = new RectangleF(sqR.X + sqLblW + 4 + (sq - 1) * segW, sqR.Y + 4, segW - 2, sqR.Height - 8);
+                    bool act = curSq == sq;
+                    bool sqHov = IsHover("toolSquad", sq);
+                    FillRound(g, sr, 6f, act ? accent : sqHov ? cardHover : Color.Transparent, Color.Transparent, 0);
+                    using (var tb = new SolidBrush(act ? accentInk : ink)) g.DrawString(sq.ToString(), tinyFont, tb, sr, fmtC);
+                    if (recordZones) AddZone(sr, "toolSquad", sq);
+                }
+
+                // 2x2 Companion Toggles
+                string[] tgTags = { "toolMusic", "toolEye", "toolWater", "toolContext" };
+                string[] tgLbls = { loc.ToolMusicDance, loc.ToolEyeRest, loc.ToolHydration, loc.ToolContextAware };
+                bool[] tgVals = { current.MusicDance, current.EyeRest20, current.HydrationRem, current.ContextAware };
+                for (int i = 0; i < 4; i++)
+                {
+                    int col = i % 2, row = i / 2;
+                    var tr = new RectangleF(rx + 12 + col * (hw + 8), cy + 76 + row * 40, hw, 34);
+                    DrawToggleTile(g, tr, tgLbls[i], tgVals[i], IsHover(tgTags[i], 0), stagePane, cardHover, border, accent, ink);
+                    if (recordZones) AddZone(tr, tgTags[i], 0);
+                }
+
+                // Export / Import .petpack
+                var expR = new RectangleF(rx + 12, cy + 160, hw, 36);
+                bool eHov = IsHover("toolExpPack", 0);
+                FillRound(g, expR, 10f, eHov ? accentSoft : stagePane, eHov ? accent : border, 1f);
+                using (var tb = new SolidBrush(eHov ? accentText : ink)) g.DrawString(loc.ToolExportPack, chipFont, tb, expR, fmtC);
+                if (recordZones) AddZone(expR, "toolExpPack", 0);
+
+                var impR = new RectangleF(rx + 12 + hw + 8, cy + 160, hw, 36);
+                bool iHov = IsHover("toolImpPack", 0);
+                FillRound(g, impR, 10f, iHov ? tealSoft : stagePane, iHov ? teal : border, 1f);
+                using (var tb = new SolidBrush(iHov ? (darkMode ? Color.FromArgb(94, 234, 212) : teal) : ink)) g.DrawString(loc.ToolImportPack, chipFont, tb, impR, fmtC);
+                if (recordZones) AddZone(impR, "toolImpPack", 0);
+
+                // Daily Stats Footer
+                var statR = new RectangleF(rx, c3.Bottom + 8, rw, 34);
+                FillRound(g, statR, 10f, stagePane, border, 1f);
+                string statsTxt = !string.IsNullOrEmpty(current.StatsSummary) ? current.StatsSummary : DailyStats.FormatSummary(current.Lang);
+                g.DrawString(statsTxt, noteFont, mutedB, new RectangleF(statR.X + 10, statR.Y, statR.Width - 20, statR.Height), fmtC);
             }
         }
 
@@ -1448,6 +1639,29 @@ sealed class StudioWindow : Form
         if (tag == "reactSystem") { if (ReactSystemToggled != null) ReactSystemToggled(); return; }
         if (tag == "startLogin") { if (StartLoginToggled != null) StartLoginToggled(); return; }
         if (tag == "lang") { if (LangPicked != null) LangPicked(idx); return; }
+        if (tag == "toolSnip") { if (SnipRequested != null) SnipRequested(); return; }
+        if (tag == "toolPin") { if (PinClipboardRequested != null) PinClipboardRequested(); return; }
+        if (tag == "toolHistory") { if (CaptureHistoryRequested != null) CaptureHistoryRequested(); return; }
+        if (tag == "toolGif") { if (GifRecordRequested != null) GifRecordRequested(); return; }
+        if (tag == "toolCapPet") { if (CaptureWithPetToggled != null) CaptureWithPetToggled(); return; }
+        if (tag == "toolShelf") { if (DropShelfRequested != null) DropShelfRequested(); return; }
+        if (tag == "toolOcr") { if (OcrRequested != null) OcrRequested(); return; }
+        if (tag == "toolColor") { if (ColorPickerRequested != null) ColorPickerRequested(); return; }
+        if (tag == "toolRuler") { if (PixelRulerRequested != null) PixelRulerRequested(); return; }
+        if (tag == "toolClip") { if (ClipboardHistoryRequested != null) ClipboardHistoryRequested(); return; }
+        if (tag == "toolLiveDraw") { if (LiveDrawRequested != null) LiveDrawRequested(); return; }
+        if (tag == "toolSpotlight") { if (SpotlightToggled != null) SpotlightToggled(); return; }
+        if (tag == "toolMagnifier") { if (MagnifierToggled != null) MagnifierToggled(); return; }
+        if (tag == "toolPresHud") { if (PresHudToggled != null) PresHudToggled(); return; }
+        if (tag == "toolNote") { if (StickyNoteRequested != null) StickyNoteRequested(); return; }
+        if (tag == "toolPomo") { if (PomodoroToggled != null) PomodoroToggled(); return; }
+        if (tag == "toolSquad") { if (SquadCountPicked != null) SquadCountPicked(idx); return; }
+        if (tag == "toolMusic") { if (MusicDanceToggled != null) MusicDanceToggled(); return; }
+        if (tag == "toolEye") { if (EyeRestToggled != null) EyeRestToggled(); return; }
+        if (tag == "toolWater") { if (HydrationToggled != null) HydrationToggled(); return; }
+        if (tag == "toolContext") { if (ContextAwareToggled != null) ContextAwareToggled(); return; }
+        if (tag == "toolExpPack") { if (ExportPackRequested != null) ExportPackRequested(); return; }
+        if (tag == "toolImpPack") { if (ImportPackRequested != null) ImportPackRequested(); return; }
         if (tag == "quick" || tag == "action")
         {
             string key;

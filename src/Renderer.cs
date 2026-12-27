@@ -59,7 +59,11 @@ sealed class PetStageRenderer : IDisposable
             toyReaction = input.toyReaction,
             allowSleep = allowSleep,
             typed = input.typed,
-            demo = input.demo
+            demo = input.demo,
+            musicPeak = input.musicPeak,
+            wearGlasses = input.wearGlasses,
+            sweatDrop = input.sweatDrop,
+            customBubble = input.customBubble
         };
 
         kitten.Step(frame);

@@ -30,6 +30,17 @@ static class DesktopSense
         public RECT rcCaret;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct SYSTEM_POWER_STATUS
+    {
+        public byte ACLineStatus;
+        public byte BatteryFlag;
+        public byte BatteryLifePercent;
+        public byte SystemStatusFlag;
+        public int BatteryLifeTime;
+        public int BatteryFullLifeTime;
+    }
+
     [DllImport("dwmapi.dll")] public static extern int DwmFlush();
     [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
     [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
@@ -45,6 +56,9 @@ static class DesktopSense
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr hObject);
     [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
     [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr token, int what, out int value, int size, out int used);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr hProcess, int flags, System.Text.StringBuilder buf, ref int size);
+    [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+    [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS status);
 
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator { }
     [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -75,15 +89,32 @@ static class DesktopSense
         [PreserveSig] int SetMute(bool m, IntPtr ctx);
         [PreserveSig] int GetMute(out bool m);
     }
+    [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioMeterInformation
+    {
+        [PreserveSig] int GetPeakValue(out float peak);
+        [PreserveSig] int GetMeteringChannelCount(out uint count);
+        [PreserveSig] int GetChannelsPeakValues(uint count, [MarshalAs(UnmanagedType.LPArray)] float[] peaks);
+        [PreserveSig] int QueryHardwareSupport(out uint mask);
+    }
 
     static readonly bool WeAreAdmin = IsElevated(GetCurrentProcess());
     static readonly string ExePath = Application.ExecutablePath;
     static uint lastFgPid;
     static bool lastFgAdmin;
+    static uint lastNamePid;
+    static string lastFgProcName = "";
+    static long prevCpuIdle, prevCpuKernel, prevCpuUser;
+    static bool cpuPrimed;
 
+    static readonly object comGate = new object();
     static IMMDeviceEnumerator enumerator;
     static IAudioEndpointVolume cachedVol;
-    static int volTicksSinceRefresh;
+    static IAudioMeterInformation cachedMeter;
+    static int volBindTick;
+    static int meterBindTick;
+    static int volRetryAfterTick;
+    static int meterRetryAfterTick;
 
     static bool IsElevated(IntPtr process)
     {
@@ -128,58 +159,240 @@ static class DesktopSense
         }
     }
 
+    static void ReleaseCachedMeter()
+    {
+        if (cachedMeter != null)
+        {
+            try { Marshal.ReleaseComObject(cachedMeter); } catch (Exception) { }
+            cachedMeter = null;
+        }
+    }
+
     public static void ReleaseCom()
     {
-        ReleaseCachedVolume();
-        if (enumerator != null)
+        lock (comGate)
         {
-            try { Marshal.ReleaseComObject(enumerator); } catch (Exception) { }
-            enumerator = null;
+            ReleaseCachedVolume();
+            ReleaseCachedMeter();
+            if (enumerator != null)
+            {
+                try { Marshal.ReleaseComObject(enumerator); } catch (Exception) { }
+                enumerator = null;
+            }
         }
+    }
+
+    public static float ReadAudioPeak()
+    {
+        lock (comGate)
+        {
+            int nowTick = Environment.TickCount;
+            try
+            {
+                if (cachedMeter != null && unchecked(nowTick - meterBindTick) >= 10000)
+                    ReleaseCachedMeter();
+
+                if (cachedMeter == null)
+                {
+                    if (meterRetryAfterTick != 0 && unchecked(nowTick - meterRetryAfterTick) < 0) return 0f;
+                    if (enumerator == null) enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+                    IMMDevice dev;
+                    if (enumerator.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null)
+                    {
+                        meterRetryAfterTick = unchecked(nowTick + 5000);
+                        return 0f;
+                    }
+                    try
+                    {
+                        Guid iid = typeof(IAudioMeterInformation).GUID;
+                        object o;
+                        int hr = dev.Activate(ref iid, 23, IntPtr.Zero, out o);
+                        if (hr != 0 || o == null)
+                        {
+                            if (o != null) try { Marshal.ReleaseComObject(o); } catch (Exception) { }
+                            meterRetryAfterTick = unchecked(nowTick + 5000);
+                            return 0f;
+                        }
+                        try
+                        {
+                            cachedMeter = (IAudioMeterInformation)o;
+                        }
+                        catch (Exception)
+                        {
+                            try { Marshal.ReleaseComObject(o); } catch (Exception) { }
+                            throw;
+                        }
+                        meterBindTick = nowTick;
+                        meterRetryAfterTick = 0;
+                    }
+                    finally { Marshal.ReleaseComObject(dev); }
+                }
+                float peak;
+                if (cachedMeter.GetPeakValue(out peak) != 0)
+                {
+                    ReleaseCachedMeter();
+                    meterRetryAfterTick = unchecked(nowTick + 3000);
+                    return 0f;
+                }
+                return peak < 0f ? 0f : (peak > 1f ? 1f : peak);
+            }
+            catch (Exception)
+            {
+                ReleaseCom();
+                meterRetryAfterTick = unchecked(nowTick + 5000);
+                return 0f;
+            }
+        }
+    }
+
+    public static string GetForegroundProcessName()
+    {
+        try
+        {
+            IntPtr fg = GetForegroundWindow();
+            if (fg == IntPtr.Zero) return "";
+            uint pid;
+            GetWindowThreadProcessId(fg, out pid);
+            if (pid == 0) return "";
+            if (pid == lastNamePid) return lastFgProcName;
+            IntPtr proc = OpenProcess(0x1000, false, pid);
+            if (proc == IntPtr.Zero) { lastNamePid = pid; lastFgProcName = ""; return ""; }
+            try
+            {
+                var sb = new System.Text.StringBuilder(1024);
+                int cap = sb.Capacity;
+                if (QueryFullProcessImageName(proc, 0, sb, ref cap) && cap > 0)
+                {
+                    string full = sb.ToString(0, Math.Min(cap, sb.Length));
+                    string name = System.IO.Path.GetFileNameWithoutExtension(full).ToLowerInvariant();
+                    lastNamePid = pid;
+                    lastFgProcName = name;
+                    return name;
+                }
+            }
+            finally { CloseHandle(proc); }
+            lastNamePid = pid;
+            lastFgProcName = "";
+            return "";
+        }
+        catch (Exception) { return ""; }
+    }
+
+    public static bool IsForegroundIdeOrTerminal()
+    {
+        string n = GetForegroundProcessName();
+        return n == "code" || n == "devenv" || n == "windowsterminal" || n == "powershell" ||
+               n == "pwsh" || n == "cmd" || n == "rider64" || n == "idea64" || n == "pycharm64" ||
+               n == "cursor" || n == "sublime_text" || n == "notepad++";
+    }
+
+    public static void ResetCpuBaseline()
+    {
+        cpuPrimed = false;
+    }
+
+    public static float GetCpuLoadPercent()
+    {
+        long idle, kernel, user;
+        if (!GetSystemTimes(out idle, out kernel, out user)) return 0f;
+        if (!cpuPrimed)
+        {
+            prevCpuIdle = idle; prevCpuKernel = kernel; prevCpuUser = user;
+            cpuPrimed = true;
+            return 0f;
+        }
+        long dIdle = idle - prevCpuIdle;
+        long dKernel = kernel - prevCpuKernel;
+        long dUser = user - prevCpuUser;
+        prevCpuIdle = idle; prevCpuKernel = kernel; prevCpuUser = user;
+        long total = dKernel + dUser;
+        if (total <= 0) return 0f;
+        float busy = (float)(total - dIdle) * 100f / total;
+        return busy < 0f ? 0f : (busy > 100f ? 100f : busy);
+    }
+
+    public static void GetBatteryInfo(out int percent, out bool onAc)
+    {
+        percent = -1;
+        onAc = true;
+        try
+        {
+            SYSTEM_POWER_STATUS ps;
+            if (!GetSystemPowerStatus(out ps)) return;
+            // BatteryFlag: 128 = No system battery, 255 = Unknown; BatteryLifePercent: 255 = Unknown
+            if (ps.BatteryFlag == 255 || (ps.BatteryFlag & 128) != 0 || ps.BatteryLifePercent > 100) return;
+            percent = ps.BatteryLifePercent;
+            // Treat ACLineStatus == 0 strictly as Offline (battery); Online (1) or Unknown (255) won't false-trigger low battery!
+            onAc = ps.ACLineStatus != 0;
+        }
+        catch (Exception) { }
     }
 
     public static float? ReadMasterVolume()
     {
-        try
+        lock (comGate)
         {
-            // Periodically re-bind default endpoint (every ~10s at 180ms poll) so audio device switches are tracked
-            if (cachedVol != null && ++volTicksSinceRefresh >= 55)
+            int nowTick = Environment.TickCount;
+            try
             {
-                volTicksSinceRefresh = 0;
-                ReleaseCachedVolume();
-            }
-            if (cachedVol == null)
-            {
-                if (enumerator == null) enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
-                IMMDevice dev;
-                if (enumerator.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) return null;
-                try
+                // Periodically re-bind default endpoint (every ~10s wall-clock) so audio device switches are tracked
+                if (cachedVol != null && unchecked(nowTick - volBindTick) >= 10000)
+                    ReleaseCachedVolume();
+
+                if (cachedVol == null)
                 {
-                    Guid iid = typeof(IAudioEndpointVolume).GUID;
-                    object o;
-                    int hr = dev.Activate(ref iid, 23, IntPtr.Zero, out o);
-                    if (hr != 0 || o == null) return null;
-                    cachedVol = (IAudioEndpointVolume)o;
-                    volTicksSinceRefresh = 0;
+                    if (volRetryAfterTick != 0 && unchecked(nowTick - volRetryAfterTick) < 0) return null;
+                    if (enumerator == null) enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+                    IMMDevice dev;
+                    if (enumerator.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null)
+                    {
+                        volRetryAfterTick = unchecked(nowTick + 5000);
+                        return null;
+                    }
+                    try
+                    {
+                        Guid iid = typeof(IAudioEndpointVolume).GUID;
+                        object o;
+                        int hr = dev.Activate(ref iid, 23, IntPtr.Zero, out o);
+                        if (hr != 0 || o == null)
+                        {
+                            if (o != null) try { Marshal.ReleaseComObject(o); } catch (Exception) { }
+                            volRetryAfterTick = unchecked(nowTick + 5000);
+                            return null;
+                        }
+                        try
+                        {
+                            cachedVol = (IAudioEndpointVolume)o;
+                        }
+                        catch (Exception)
+                        {
+                            try { Marshal.ReleaseComObject(o); } catch (Exception) { }
+                            throw;
+                        }
+                        volBindTick = nowTick;
+                        volRetryAfterTick = 0;
+                    }
+                    finally
+                    {
+                        Marshal.ReleaseComObject(dev);
+                    }
                 }
-                finally
+                bool mute;
+                float scalar;
+                if (cachedVol.GetMute(out mute) != 0 || cachedVol.GetMasterVolumeLevelScalar(out scalar) != 0)
                 {
-                    Marshal.ReleaseComObject(dev);
+                    ReleaseCachedVolume();
+                    volRetryAfterTick = unchecked(nowTick + 3000);
+                    return null;
                 }
+                return mute ? 0f : scalar;
             }
-            bool mute;
-            float scalar;
-            if (cachedVol.GetMute(out mute) != 0 || cachedVol.GetMasterVolumeLevelScalar(out scalar) != 0)
+            catch (Exception)
             {
-                ReleaseCachedVolume();
+                ReleaseCom();
+                volRetryAfterTick = unchecked(nowTick + 5000);
                 return null;
             }
-            return mute ? 0f : scalar;
-        }
-        catch (Exception)
-        {
-            ReleaseCom();
-            return null;
         }
     }
 

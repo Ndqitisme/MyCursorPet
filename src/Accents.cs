@@ -9,7 +9,15 @@ internal sealed partial class Cat
     Font meowFont;
     string meowFontName = "";
     StringFormat meowFmt;
+    StringFormat meowWrapFmt;
     Font[] snoozeFonts;
+    Font musicNoteFont;
+    SolidBrush musicNoteBrush;
+    SolidBrush glassesLensBrush;
+    Pen glassesRimPen;
+    GraphicsPath sweatPath;
+    SolidBrush sweatBrush;
+    Pen sweatPen;
     readonly PointF[] starPtsBuf = new PointF[10];
     int accentLang;
     int accentTheme;
@@ -20,6 +28,14 @@ internal sealed partial class Cat
         if (shadowBrush != null) { shadowBrush.Dispose(); shadowBrush = null; }
         if (meowFont != null) { meowFont.Dispose(); meowFont = null; }
         if (meowFmt != null) { meowFmt.Dispose(); meowFmt = null; }
+        if (meowWrapFmt != null) { meowWrapFmt.Dispose(); meowWrapFmt = null; }
+        if (musicNoteFont != null) { musicNoteFont.Dispose(); musicNoteFont = null; }
+        if (musicNoteBrush != null) { musicNoteBrush.Dispose(); musicNoteBrush = null; }
+        if (glassesLensBrush != null) { glassesLensBrush.Dispose(); glassesLensBrush = null; }
+        if (glassesRimPen != null) { glassesRimPen.Dispose(); glassesRimPen = null; }
+        if (sweatPath != null) { sweatPath.Dispose(); sweatPath = null; }
+        if (sweatBrush != null) { sweatBrush.Dispose(); sweatBrush = null; }
+        if (sweatPen != null) { sweatPen.Dispose(); sweatPen = null; }
         if (snoozeFonts != null)
         {
             for (int i = 0; i < snoozeFonts.Length; i++)
@@ -135,7 +151,9 @@ internal sealed partial class Cat
     void DrawMeow(Graphics g, double alpha)
     {
         if (alpha <= .02) return;
-        string word = Locale.LocalizeCallWord(accentLang, Characters.Get(coat).CallWord);
+        string word = !string.IsNullOrEmpty(p.customBubble)
+            ? p.customBubble
+            : Locale.LocalizeCallWord(accentLang, Characters.Get(coat).CallWord);
         bool cjk = HasCjk(word);
         string wantFont = cjk
             ? (accentLang == 4 ? "Meiryo UI" : accentLang == 5 ? "Malgun Gothic" : "Microsoft YaHei UI")
@@ -147,17 +165,33 @@ internal sealed partial class Cat
             meowFontName = wantFont;
         }
         if (meowFmt == null) meowFmt = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        if (meowWrapFmt == null) meowWrapFmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
 
-        SizeF textSz = g.MeasureString(word, meowFont);
-        float bw = Math.Max(64f, Math.Min(116f, textSz.Width + 20f));
-        float bh = 27f;
+        bool isCustom = !string.IsNullOrEmpty(p.customBubble);
+        float bw, bh;
+        StringFormat activeFmt;
+        if (isCustom)
+        {
+            SizeF wrapped = g.MeasureString(word, meowFont, 156, meowWrapFmt);
+            bool multiLine = wrapped.Height > 18f;
+            bw = Math.Max(72f, Math.Min(178f, wrapped.Width + 22f));
+            bh = multiLine ? 40f : 27f;
+            activeFmt = meowWrapFmt;
+        }
+        else
+        {
+            SizeF textSz = g.MeasureString(word, meowFont);
+            bw = Math.Max(64f, Math.Min(116f, textSz.Width + 20f));
+            bh = 27f;
+            activeFmt = meowFmt;
+        }
 
         double pop = .86 + .14 * Ease.Smooth(Math.Min(1, alpha * 1.6));
-        // Keep speech bubble legible even on Tiny size!
+        // Keep speech bubble legible even on Tiny size without clipping canvas edges!
         if (accentUnit > 0.05f && accentUnit < 0.72f)
-            pop *= Math.Min(1.55, 0.72 / accentUnit);
+            pop *= Math.Min(isCustom ? 1.20 : 1.55, 0.72 / accentUnit);
         bool tallEars = spec != null && (spec.Ears == EarKind.SnowballEars || spec.Ears == EarKind.UsagiBunny || spec.Ears == EarKind.BunnyTall);
-        float maxBx = Math.Max(20f, 102f - bw * 0.5f);
+        float maxBx = Math.Max(0f, 108f - bw * 0.5f * (float)pop);
         float bx = (float)Ease.Bound(head.x + (tallEars ? 46 : 16), -maxBx, maxBx);
         float by = (float)Ease.Bound(head.y - (tallEars ? 62 : 52), -122, -46) + (float)(Math.Sin(p.phase * Math.PI * 2) * 1.5);
         int a = (int)Math.Round(250 * Ease.Limit(alpha));
@@ -171,30 +205,33 @@ internal sealed partial class Cat
         using (var edge = new Pen(Color.FromArgb(strokeA, 28, 22, 28), 2.15f))
         {
             float tx = (float)Ease.Bound((head.x - bx) * (tallEars ? .42 : .55), -24, 24);
-            float tyBase = tallEars ? 16.5f : 15.5f;
+            float tyBase = bh * 0.5f + (tallEars ? 3.0f : 2.0f);
             g.FillEllipse(fill, tx * .56f - 3.5f, tyBase, 7.0f, 5.6f);
             g.DrawEllipse(edge, tx * .56f - 3.5f, tyBase, 7.0f, 5.6f);
             g.FillEllipse(fill, tx * .84f - 2.2f, tyBase + 7.6f, 4.4f, 3.8f);
             g.DrawEllipse(edge, tx * .84f - 2.2f, tyBase + 7.6f, 4.4f, 3.8f);
 
             var rect = new RectangleF(-bw * 0.5f, -bh * 0.5f, bw, bh);
+            float cornerD = Math.Min(bh, 27f);
             using (var path = new GraphicsPath())
             {
-                path.AddArc(rect.X, rect.Y, bh, bh, 90, 180);
-                path.AddArc(rect.Right - bh, rect.Y, bh, bh, 270, 180);
+                path.AddArc(rect.X, rect.Y, cornerD, cornerD, 180, 90);
+                path.AddArc(rect.Right - cornerD, rect.Y, cornerD, cornerD, 270, 90);
+                path.AddArc(rect.Right - cornerD, rect.Bottom - cornerD, cornerD, cornerD, 0, 90);
+                path.AddArc(rect.X, rect.Bottom - cornerD, cornerD, cornerD, 90, 90);
                 path.CloseFigure();
                 g.FillPath(fill, path);
                 g.DrawPath(edge, path);
             }
-            var textRect = new RectangleF(-bw * 0.5f, -bh * 0.5f + 0.8f, bw, bh);
+            var textRect = new RectangleF(-bw * 0.5f + 6f, -bh * 0.5f + 1.0f, bw - 12f, bh - 2f);
             using (var textBrush = new SolidBrush(Color.FromArgb(strokeA, 20, 16, 20)))
             {
                 // Extra bold weight pass for CJK so shouting bubbles pop like macOS .black!
                 if (cjk)
                 {
-                    g.DrawString(word, meowFont, textBrush, new RectangleF(textRect.X + 0.45f, textRect.Y, textRect.Width, textRect.Height), meowFmt);
+                    g.DrawString(word, meowFont, textBrush, new RectangleF(textRect.X + 0.45f, textRect.Y, textRect.Width, textRect.Height), activeFmt);
                 }
-                g.DrawString(word, meowFont, textBrush, textRect, meowFmt);
+                g.DrawString(word, meowFont, textBrush, textRect, activeFmt);
             }
         }
         g.Restore(state);
@@ -363,6 +400,69 @@ internal sealed partial class Cat
         }
     }
 
+    void DrawScholarGlasses(Graphics g)
+    {
+        if (!p.wearGlasses || face.nose.z <= 0.18) return;
+        // Project lenses directly from species-accurate leftEye / rightEye computed in Fur.cs (zero sink/drift across all 30 pets!)
+        V lEye = head + face.Project(leftEye.x, leftEye.y, leftEye.z + 1.4) * headSize;
+        V rEye = head + face.Project(rightEye.x, rightEye.y, rightEye.z + 1.4) * headSize;
+        float r = (float)Ease.Bound(eyeSize * 1.18 * headSize, 3.8, 6.8);
+        if (glassesLensBrush == null) glassesLensBrush = new SolidBrush(Color.FromArgb(46, 175, 224, 255));
+        if (glassesRimPen == null) glassesRimPen = new Pen(Color.FromArgb(230, 52, 44, 38), 1.65f);
+        g.FillEllipse(glassesLensBrush, (float)lEye.x - r, (float)lEye.y - r, r * 2f, r * 2f);
+        g.FillEllipse(glassesLensBrush, (float)rEye.x - r, (float)rEye.y - r, r * 2f, r * 2f);
+        g.DrawEllipse(glassesRimPen, (float)lEye.x - r, (float)lEye.y - r, r * 2f, r * 2f);
+        g.DrawEllipse(glassesRimPen, (float)rEye.x - r, (float)rEye.y - r, r * 2f, r * 2f);
+        float dx = (float)(lEye.x - rEye.x), dy = (float)(lEye.y - rEye.y);
+        float dist = (float)Math.Sqrt(dx * dx + dy * dy);
+        if (dist > 2f * r + 0.6f)
+        {
+            float ux = dx / dist, uy = dy / dist;
+            g.DrawLine(glassesRimPen, (float)rEye.x + ux * r, (float)rEye.y + uy * r, (float)lEye.x - ux * r, (float)lEye.y - uy * r);
+        }
+    }
+
+    void DrawSweatDrop(Graphics g)
+    {
+        if (!p.sweatDrop) return;
+        double u = Ease.Fraction(beat * 0.85);
+        double hrX, hrY, hrZ;
+        HeadDims(out hrX, out hrY, out hrZ);
+        float sx = (float)(head.x + hrX * headSize * 0.85);
+        float sy = (float)(head.y - hrY * headSize * 0.78 + u * 8.0);
+        int a = (int)(225 * Ease.Window(u, 0, 0.15, 0.75, 1.0));
+        if (a < 12) return;
+        if (sweatPath == null) sweatPath = new GraphicsPath();
+        if (sweatBrush == null) sweatBrush = new SolidBrush(Color.FromArgb(a, 78, 178, 252));
+        if (sweatPen == null) sweatPen = new Pen(Color.FromArgb(a, 34, 96, 165), 1.1f);
+        sweatPath.Reset();
+        sweatPath.AddBezier(sx, sy - 5.5f, sx + 4.2f, sy + 0.5f, sx + 3.4f, sy + 5.5f, sx, sy + 5.5f);
+        sweatPath.AddBezier(sx, sy + 5.5f, sx - 3.4f, sy + 5.5f, sx - 4.2f, sy + 0.5f, sx, sy - 5.5f);
+        sweatPath.CloseFigure();
+        sweatBrush.Color = Color.FromArgb(a, 78, 178, 252);
+        sweatPen.Color = Color.FromArgb(a, 34, 96, 165);
+        g.FillPath(sweatBrush, sweatPath);
+        g.DrawPath(sweatPen, sweatPath);
+    }
+
+    void DrawMusicNotes(Graphics g)
+    {
+        if (p.musicPeak <= 0.05) return;
+        if (musicNoteFont == null) musicNoteFont = new Font("Segoe UI Symbol", 12.5f, FontStyle.Bold, GraphicsUnit.Pixel);
+        if (musicNoteBrush == null) musicNoteBrush = new SolidBrush(Color.White);
+        for (int k = 0; k < 2; k++)
+        {
+            double u = Ease.Fraction(beat * 0.72 + k * 0.5);
+            double fade = Ease.Window(u, 0, 0.15, 0.75, 1.0) * Ease.Limit(p.musicPeak * 2.2);
+            int a = (int)(235 * fade);
+            if (a < 12) continue;
+            float nx = (float)(head.x + (k == 0 ? -24.0 : 18.0) + Math.Sin(u * Math.PI * 2) * 4.5);
+            float ny = (float)(head.y - 22.0 - u * 26.0);
+            musicNoteBrush.Color = k == 0 ? Color.FromArgb(a, 234, 126, 54) : Color.FromArgb(a, 54, 152, 245);
+            g.DrawString(k == 0 ? "♪" : "♫", musicNoteFont, musicNoteBrush, nx, ny);
+        }
+    }
+
     void Accents(Graphics g)
     {
         DrawYarnThread(g);
@@ -371,6 +471,9 @@ internal sealed partial class Cat
             Color yCol = accentTheme == 1 ? Color.FromArgb(194, 58, 84) : accentTheme == 2 ? Color.FromArgb(229, 180, 55) : Color.FromArgb(234, 126, 54);
             IdleToys.DrawInScene(g, p.idleToyKind, p.idleToyTime, p.idleToyShow, center, body, yCol);
         }
+        DrawScholarGlasses(g);
+        DrawSweatDrop(g);
+        DrawMusicNotes(g);
         if (p.slapL > .02 && p.slapR > .02) DrawSlap(g, (paws[0] + paws[1]) * .5, Math.Max(p.slapL, p.slapR), true);
         else
         {

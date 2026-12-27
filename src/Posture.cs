@@ -86,6 +86,10 @@ internal struct Posture
     public double slopExpr, slopPant, slopWiggle;
     // Dedicated Chiikawa (IDs 8..15) signature micro-expression channels (0 for all other chars)
     public double chibiExpr, chibiSigh, chibiYaha;
+    // Stage 3 Companion channels (0/false/null by default -> zero effect on baseline renders!)
+    public double musicPeak;
+    public bool wearGlasses, sweatDrop;
+    public string customBubble;
 
     public V Foot(int i) { return i==0?fl:i==1?fr:i==2?bl:br; }
     public double Curl(int i) { return i==0?curlFL:i==1?curlFR:i==2?curlBL:curlBR; }
@@ -177,6 +181,10 @@ internal struct Posture
         a.chibiExpr = Ease.Mix(a.chibiExpr, b.chibiExpr, t);
         a.chibiSigh = Ease.Mix(a.chibiSigh, b.chibiSigh, t);
         a.chibiYaha = Ease.Mix(a.chibiYaha, b.chibiYaha, t);
+        a.musicPeak = Ease.Mix(a.musicPeak, b.musicPeak, t);
+        a.wearGlasses = b.wearGlasses || a.wearGlasses;
+        a.sweatDrop = b.sweatDrop || a.sweatDrop;
+        a.customBubble = !string.IsNullOrEmpty(b.customBubble) ? b.customBubble : a.customBubble;
         return a;
     }
 }

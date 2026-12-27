@@ -4,10 +4,10 @@ using System;
 // desktop. The motion integrator converts to the ground plane exactly once.
 internal struct FrameInput
 {
-    public double time,dt,x,y,width,height,unit,dpi;
+    public double time,dt,x,y,width,height,unit,dpi,musicPeak;
     public int press,scroll,volume,toy,idleToyMode,coat;
-    public bool grab,busy,reset,fastRest,toyReaction,allowSleep,typed;
-    public string demo;
+    public bool grab,busy,reset,fastRest,toyReaction,allowSleep,typed,wearGlasses,sweatDrop;
+    public string demo,customBubble;
 }
 
 internal sealed partial class Kitten
@@ -1358,6 +1358,22 @@ internal sealed partial class Kitten
         p.idleToyKind=activeIdleToy;
         p.idleToyTime=idleToyClock;
         p.idleToyShow=idleToyFade;
+        // Stage 3 Companion overlays (zero impact when musicPeak==0 & flags false!)
+        p.musicPeak=f.musicPeak;
+        p.wearGlasses=f.wearGlasses;
+        p.sweatDrop=f.sweatDrop;
+        p.customBubble=f.customBubble;
+        if(f.musicPeak>0.04&&action!="sleep")
+        {
+            double mp=Ease.Limit(f.musicPeak);
+            p.look.y+=Math.Sin(step*12.5)*mp*0.18;
+            p.look.z+=Math.Sin(step*6.25)*mp*0.15;
+            p.offset.y+=Math.Abs(Math.Sin(step*6.25))*mp*3.6;
+            p.earL-=0.10*mp*Math.Abs(Math.Sin(step*12.5));
+            p.earR-=0.10*mp*Math.Abs(Math.Cos(step*12.5));
+        }
+        if(!string.IsNullOrEmpty(f.customBubble))
+            p.call=Math.Max(p.call,0.92);
         pose=p;
 
         if(action=="spinFall"||action=="purr360"||action=="roll"||action=="pounce"||action=="pet"||action=="startle")state=action;

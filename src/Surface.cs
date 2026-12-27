@@ -440,7 +440,8 @@ internal sealed partial class Cat
         }
 
         bool hasAccents = showBones || p.slapL > .02 || p.slapR > .02 || p.spinner > .02 || p.snooze > .02 ||
-            p.hearts > .02 || p.stars > .02 || p.call > .02 || yarnRadius >= 3 || p.idleToyShow > .02;
+            p.hearts > .02 || p.stars > .02 || p.call > .02 || yarnRadius >= 3 || p.idleToyShow > .02 ||
+            p.wearGlasses || p.sweatDrop || p.musicPeak > .05 || !string.IsNullOrEmpty(p.customBubble);
         if (hasAccents && g != null)
         {
             accentUnit = unit;

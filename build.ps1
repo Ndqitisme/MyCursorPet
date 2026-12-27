@@ -28,7 +28,13 @@ try {
     if (Test-Path -LiteralPath '.\src\app.manifest') {
         $manifestArgs += "/win32manifest:src\app.manifest"
     }
-    & $compiler /nologo /warn:4 /unsafe /codepage:65001 /optimize+ /platform:x64 /target:winexe /win32icon:src\app.ico @manifestArgs "/out:$exe" @resources @sources
+    $refs = @(
+        '/r:System.IO.Compression.dll',
+        '/r:System.IO.Compression.FileSystem.dll',
+        '/r:System.Runtime.WindowsRuntime.dll',
+        '/r:System.Net.Http.dll'
+    )
+    & $compiler /nologo /warn:4 /unsafe /codepage:65001 /optimize+ /platform:x64 /target:winexe /win32icon:src\app.ico @manifestArgs @refs "/out:$exe" @resources @sources
     if ($LASTEXITCODE) { throw 'Build failed. Close any running copy locking the target exe before rebuilding.' }
     $fi = Get-Item -LiteralPath $exe
     Write-Output ("Built: {0} ({1:N0} bytes / {2:N1} KB)" -f $fi.FullName, $fi.Length, ($fi.Length / 1024.0))
@@ -38,7 +44,7 @@ try {
         if (!$check.WaitForExit(120000)) { $check.Kill(); throw 'Test timed out' }
         $sw.Stop()
         if ($check.ExitCode -ne 0) { throw "Animation, GPU power, or audio test failed ($($check.ExitCode))" }
-        Write-Output ("PASS ({0} ms): 30 3D chars (4 groups) / 6 GPU D3D11 powers / 4 idle toys / 5 sizes / swirl-to-dizzy / 16+ actions / 15 cues / 24 props / 6 locales / tray & cursor checks" -f $sw.ElapsedMilliseconds)
+        Write-Output ("PASS ({0} ms): 30 3D chars / 6 GPU D3D11 powers / 24 props / 6 locales / 11 Suite checks (QR, GIF89a, Vector+Blur, Scroll, Offline OCR, Ruler, Clipboard, Pomodoro, Notes, PetPack, MultiPet)" -f $sw.ElapsedMilliseconds)
     }
     if (![string]::IsNullOrWhiteSpace($GalleryDir)) {
         New-Item -ItemType Directory -Path $GalleryDir -Force | Out-Null

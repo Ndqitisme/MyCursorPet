@@ -32,7 +32,7 @@ sealed class TrayCatMenu : Form
     const float LogicalW = 332f;
     const float EarUp = 22f;
     const float EdgePad = 14f;
-    const float LogicalH = 472f;
+    const float LogicalH = 514f;
 
     public sealed class MenuState
     {
@@ -47,6 +47,10 @@ sealed class TrayCatMenu : Form
     public event Action ToggleHidePetRequested;
     public event Action<int> SizePicked;
     public event Action ToggleSoundRequested;
+    public event Action SnipRequested;
+    public event Action PinClipboardRequested;
+    public event Action OcrRequested;
+    public event Action StickyNoteRequested;
     public event Action OpenStudioRequested;
     public event Action QuitRequested;
 
@@ -557,8 +561,23 @@ sealed class TrayCatMenu : Form
                     g.FillEllipse(kb, sndOn ? sTr.Right - 17f : sTr.X + 3f, sTr.Y + 3f, 14f, 14f);
                 if (recordZones) AddZone(sndR, "sound", 0);
 
-                // 6. Footer: Open Studio | Quit App
+                // 6. Quick Tools Strip: Snip | Pin | OCR | Note
                 cy += 42f;
+                float qGap = 5f, qW = (pw - qGap * 3f) / 4f;
+                string[] qTags = { "snip", "pinClip", "ocr", "note" };
+                string[] qLbls = { loc.TrayQuickSnip, loc.TrayQuickPin, loc.TrayQuickOcr, loc.TrayQuickNote };
+                for (int qi = 0; qi < 4; qi++)
+                {
+                    var qr = new RectangleF(px + qi * (qW + qGap), cy, qW, 32f);
+                    bool qh = IsHover(qTags[qi], 0);
+                    FillRound(g, qr, 9f, qh ? accent : softFill, qh ? accent : border, 1f);
+                    using (var qb2 = new SolidBrush(qh ? accentInk : ink))
+                        g.DrawString(qLbls[qi], smallFont, qb2, qr, fmtC);
+                    if (recordZones) AddZone(qr, qTags[qi], 0);
+                }
+
+                // 7. Footer: Open Studio | Quit App
+                cy += 40f;
                 var openR = new RectangleF(px, cy, halfW, 36f);
                 bool oHov = IsHover("openStudio", 0);
                 FillRound(g, openR, 11f, oHov ? tileBg : softFill, oHov ? accent : border, 1.1f);
@@ -628,6 +647,10 @@ sealed class TrayCatMenu : Form
         if (tag == "hidePet") { if (ToggleHidePetRequested != null) ToggleHidePetRequested(); return; }
         if (tag == "size") { if (SizePicked != null) SizePicked(idx); return; }
         if (tag == "sound") { if (ToggleSoundRequested != null) ToggleSoundRequested(); return; }
+        if (tag == "snip") { CloseMenu(); if (SnipRequested != null) SnipRequested(); return; }
+        if (tag == "pinClip") { CloseMenu(); if (PinClipboardRequested != null) PinClipboardRequested(); return; }
+        if (tag == "ocr") { CloseMenu(); if (OcrRequested != null) OcrRequested(); return; }
+        if (tag == "note") { CloseMenu(); if (StickyNoteRequested != null) StickyNoteRequested(); return; }
         if (tag == "openStudio") { CloseMenu(); if (OpenStudioRequested != null) OpenStudioRequested(); return; }
         if (tag == "quit") { CloseMenu(); if (QuitRequested != null) QuitRequested(); return; }
     }
