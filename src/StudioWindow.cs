@@ -242,8 +242,11 @@ sealed class StudioWindow : Form
             pose.spark = 0.4;
             float scMul, yFrac;
             GetPortraitFraming(charId, out scMul, out yFrac);
-            g.TranslateTransform(px * 0.5f, px * yFrac);
-            float sc = (px / 76f) * scMul;
+            // Keep tall ears, Santa hat & headbands cleanly inside the circular badge rim without top-clipping.
+            float badgeMul = spec.Ears == EarKind.SnowballEars ? 0.82f : 0.86f;
+            float badgeY = Math.Min(0.96f, yFrac);
+            g.TranslateTransform(px * 0.5f, px * badgeY);
+            float sc = (px / 76f) * scMul * badgeMul;
             g.ScaleTransform(sc, sc);
             c.Draw(g, charId, pose, 0.25, false);
             g.Restore(sv);
@@ -573,6 +576,7 @@ sealed class StudioWindow : Form
             press = queuedPreviewPress,
             toy = current.CursorToy,
             idleToyMode = current.IdleToyMode,
+            coat = current.Coat,
             toyReaction = current.ToyReaction,
             allowSleep = true,
             demo = queuedPreviewDemo,

@@ -51,6 +51,7 @@ sealed class PetStageRenderer : IDisposable
             volume = input.volume,
             toy = input.toy,
             idleToyMode = idleToyMode,
+            coat = coat,
             grab = input.grab,
             busy = input.busy,
             reset = input.reset,

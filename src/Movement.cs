@@ -185,4 +185,42 @@ internal static partial class Moves
         curl=L(.8,.9,g)*Ease.Limit(amount*amount*(1.96-2.13*swing)+.39*amount*(1-swing));
         return new V((leg%2==0?1:-1)*width,y,z);
     }
+
+    // Authentic Illumination Snowball bipedal bunny hop & Captain Snowball rocket dash!
+    // Both hind feet push off and land together in bouncy rabbit arcs while tiny paws stay tucked
+    // on his chest and long bunny ears sweep streamlined backward during launch & sprint.
+    public static Posture SnowballHop(double gallop,double phase)
+    {
+        double g=Ease.Smooth(Ease.Limit(gallop));
+        double t=Ease.Fraction(phase);
+        Posture p=Posture.Stand();
+        double coil=Bump(t,.12,.14);
+        double air=Lift(Ease.Limit((t-.14)/.64));
+        double land=Bump(t,.86,.14);
+        double hopH=L(11.0,22.5,g);
+        p.offset.y=hopH*Math.Pow(air,.82);
+        p.pitch=L(.06,.28,g)*air-L(.06,.12,g)*coil;
+        p.hips=new V(0,22.0-3.2*coil+3.5*air-2.4*land,-6.0-3.5*g*air);
+        p.chest=new V(0,28.5-2.8*coil+4.2*air-2.2*land,2.0+4.0*g*air);
+        p.head=new V(0,48.0-3.8*coil+3.6*air-3.0*land,5.0+5.5*g*air);
+        p.scale=1+.065*air-.065*(coil+land*.8);
+        p.look=new V(0,L(.04,.16,g)*air+.06*coil,0);
+        // Tiny front paws tucked tightly up against chest during flight, reaching forward slightly on landing!
+        p.fl=new V(6.2,6.0+5.5*air,14.5+3.5*air);
+        p.fr=new V(-6.2,6.0+5.5*air,14.5+3.5*air);
+        // Synchronized long rabbit hind feet kicking clearly back together in mid-hop!
+        double hindY=L(5.5,8.5,g)*air;
+        double hindZ=L(-6.0,-20.0,g)*air+4.0*coil;
+        p.bl=new V(10.5,hindY,hindZ);
+        p.br=new V(-10.5,hindY,hindZ);
+        p.curlBL=p.curlBR=.45*air;
+        // Ears sweep sleekly backward (~45°) on takeoff & rocket sprint, bounce forward on landing!
+        double earPin=L(.16,.58,g)+L(.24,.22,g)*air-.14*land;
+        p.earL=earPin;
+        p.earR=earPin+.05*S(t);
+        p.spreadL=p.spreadR=L(.08,.26,g)*air;
+        p.snowPsycho=Ease.Ramp(g,.46,.88);
+        p.spark=Ease.Limit(.35+.65*g);
+        return p;
+    }
 }

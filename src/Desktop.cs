@@ -1603,9 +1603,9 @@ partial class DesktopCat : Form
             // 3. All 8 Secret Life of Pets ("Đẳng Cấp Thú Cưng") x 5 poses
             DumpGroupPosesSheet(cat, loc, Characters.Snowball, 8, Path.Combine(outDir, "gallery_slop_3d_poses.png"));
 
-            // 4. Snowball dedicated close-up 8-pose verification sheet
-            string[] sbNames = { "Front (0°)", "3/4 View", "Side (90°)", "Back (180°)", "Sit Cute", "Boss Swat!", "Boss Shout!", "3D Skeleton" };
-            int sbW = 220, sbH = 220;
+            // 4. Snowball dedicated close-up 8-pose verification sheet (ALL iconic movie expressions & behaviors!)
+            string[] sbNames = { "Cute Innocent (0°)", "Psycho Boss! (0°)", "Carrot Key Laugh!", "Bunny Hop (90°)", "Back View (180°)", "Karate Swat!", "Squish Sleep", "3D Skeleton" };
+            int sbW = 240, sbH = 236;
             using (var sheet = new Bitmap(4 * sbW, 2 * sbH + 44, PixelFormat.Format32bppPArgb))
             using (var g = Graphics.FromImage(sheet))
             using (var titleF = new Font("Segoe UI", 18f, FontStyle.Bold, GraphicsUnit.Pixel))
@@ -1616,7 +1616,7 @@ partial class DesktopCat : Form
                 g.Clear(Color.FromArgb(245, 243, 238));
                 using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, 44);
                 using (var wb = new SolidBrush(Color.White))
-                    g.DrawString("Snowball (Đẳng Cấp Thú Cưng) 3D Close-Up Audit — 8 Poses", titleF, wb, new RectangleF(0, 0, sheet.Width, 44), fmtC);
+                    g.DrawString("Snowball (Đẳng Cấp Thú Cưng) 1:1 Movie Audit — 8 Iconic Expressions & Behaviors", titleF, wb, new RectangleF(0, 0, sheet.Width, 44), fmtC);
 
                 for (int i = 0; i < 8; i++)
                 {
@@ -1628,19 +1628,19 @@ partial class DesktopCat : Form
 
                     Posture pose = Moves.Idle(0.15);
                     bool bones = false;
-                    if (i == 0) { pose.yaw = 0; pose.smile = 0.7; }
-                    else if (i == 1) { pose.yaw = -0.35; pose.smile = 0.7; }
-                    else if (i == 2) { pose = Moves.Locomotion(0.2, 0.2, 45); pose.yaw = -Math.PI * 0.5; }
-                    else if (i == 3) { pose.yaw = Math.PI; }
-                    else if (i == 4) { pose = Moves.Sit(0.2, false); pose.yaw = -0.18; pose.smile = 0.8; }
-                    else if (i == 5) { pose.yaw = -0.25; Moves.Swat(ref pose, 1, 0.34, -0.25, 0); pose.spark = 1.0; }
-                    else if (i == 6) { pose.yaw = -0.12; Moves.Call(ref pose, 0.35, 1.0); pose.spark = 0.9; }
-                    else { pose.yaw = -0.35; bones = true; }
+                    if (i == 0) { pose.yaw = 0; pose.smile = 0.65; }
+                    else if (i == 1) { pose = Moves.SnowballBossThump(0.14); pose.yaw = 0.06; }
+                    else if (i == 2) { pose = Moves.SnowballCarrotChomp(0.28); pose.yaw = -0.14; pose.call = 0; }
+                    else if (i == 3) { pose = Moves.SnowballHop(0.75, 0.42); pose.yaw = -Math.PI * 0.5; }
+                    else if (i == 4) { pose.yaw = Math.PI; }
+                    else if (i == 5) { pose.yaw = -0.22; Moves.SnowballKarateSwat(ref pose, 1, 0.34, -0.22, 0); }
+                    else if (i == 6) { pose = Moves.SnowballSleep(0.35); pose.yaw = 0; }
+                    else { pose.yaw = -0.30; bones = true; }
 
                     var st = g.Save();
                     g.SetClip(new Rectangle(x0, y0, sbW, sbH - 26));
                     g.TranslateTransform(x0 + sbW * .5f, y0 + (sbH - 26) * .78f);
-                    g.ScaleTransform(1.25f, 1.25f);
+                    g.ScaleTransform(1.22f, 1.22f);
                     cat.Draw(g, Characters.Snowball, pose, 0.5, bones);
                     g.Restore(st);
 

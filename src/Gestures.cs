@@ -617,4 +617,223 @@ internal static partial class Moves
         p.blush=.25*pop;
         return p;
     }
+
+    // Snowball signature #1: Pulls out his 3D ORANGE CARROT KEY, waves it triumphantly with his
+    // iconic manic wide-open laugh, then aggressively chomps it like a tiny mob boss!
+    public static Posture SnowballCarrotChomp(double t)
+    {
+        Posture p=Posture.Stand();
+        double show=Hold(t,.02,.14,.84,.98);
+        double laughPhase=Hold(t,.08,.18,.44,.54);
+        double chompPhase=Hold(t,.50,.60,.82,.92);
+        double chomp=Math.Abs(S(t*13.0))*chompPhase;
+        double bob=S(t*4.5)*show;
+        p.hips=new V(0,20.5-1.2*chomp,-5.0);
+        p.chest=new V(.6*bob,29.5+2.0*laughPhase-1.4*chomp,1.5);
+        p.head=new V(.8*bob,49.0+3.2*laughPhase-2.6*chomp,4.0+1.5*chomp);
+        p.look=new V(-.12*laughPhase+.08*S(t*7)*chompPhase,-.16*laughPhase+.18*chomp,.14*laughPhase-.08*chomp);
+        // Left paw lifts high beside cheek displaying the 3D Orange Carrot Key; right paw clenched at chest!
+        p.fl=new V(14.0-5.5*chompPhase,25.5+4.5*laughPhase-3.5*chomp,14.5+3.0*chompPhase);
+        p.fr=new V(-6.5,8.5+2.0*laughPhase,14.0);
+        p.bl=new V(10.5,0,-2.0);
+        p.br=new V(-10.5,0,-2.0);
+        p.Ears(.08+.12*chomp-.10*laughPhase,.14+.12*laughPhase);
+        p.scale=1+.04*laughPhase-.03*chomp;
+        p.snowCarrot=show;
+        p.snowManic=laughPhase;
+        p.snowPsycho=chompPhase*.78;
+        p.mouth=Ease.Limit(laughPhase*.95+chomp*.85);
+        p.snowNose=S(t*18.0)*show;
+        p.spark=Ease.Limit(show*.9);
+        p.call=Hold(t,.14,.22,.42,.50);
+        p.phase=t;
+        return p;
+    }
+
+    // Snowball signature #2: Furious Flushed-Pets Boss Rant + impatient HIND-FOOT THUMP-THUMP-THUMP!
+    public static Posture SnowballBossThump(double t)
+    {
+        Posture p=Posture.Stand();
+        double boss=Hold(t,.02,.10,.86,.98);
+        double thump=Math.Max(0,S(t*12.0))*Hold(t,.18,.26,.76,.86);
+        double jitter=S(t*26.0)*boss;
+        p.hips=new V(.5*jitter,21.5-2.0*thump,-5.0);
+        p.chest=new V(-.5*jitter,30.5+2.4*boss-1.6*thump,1.5);
+        p.head=new V(.8*jitter,49.5+1.8*boss-2.2*thump,4.5);
+        p.look=new V(.06*jitter,-.06*boss,.08*S(t*6.0)*boss);
+        // Little white fists puffed aggressively at chest/hips!
+        p.fl=new V(7.5+2.5*thump,12.0+4.0*thump,16.0);
+        p.fr=new V(-7.5-2.5*thump,12.0+4.0*thump,16.0);
+        p.bl=new V(10.5,0,-2.0);
+        // Right hind foot stamps repeatedly off the ground ("THUMP! THUMP! THUMP!")
+        p.br=new V(-11.2,11.5*thump,2.5*thump);
+        p.earL=.14*boss; p.earR=.26*boss;
+        p.spreadL=.12*boss; p.spreadR=.24*boss;
+        p.scale=1+.045*boss-.05*(1-thump)*Hold(t,.22,.26,.74,.78);
+        p.snowPsycho=boss;
+        p.mouth=.75*boss;
+        p.snowNose=S(t*22.0)*boss;
+        p.spark=boss;
+        return p;
+    }
+
+    // Snowball signature #3: Psycho Karate Chop & Flying Double Bunny Kick overlay!
+    public static void SnowballKarateSwat(ref Posture p,int paw,double t,double facing,double moving)
+    {
+        bool pair=paw==3;
+        int sign=paw==2?-1:1;
+        int hand=sign==1?0:1;
+        double up=Fade(t,0,.22);
+        double strike=Ease.Limit((t-.22)/.14);
+        strike*=strike;
+        double high=up*(1-strike);
+        double impact=strike*(1-Fade(t,.56,.82));
+        double flare=t<.34?0:Math.Pow(Ease.Limit(1-(t-.34)/.36),1.2);
+        double active=Ease.Limit(high+impact);
+        p.snowPsycho=Math.Max(p.snowPsycho,active);
+        p.mouth=Math.Max(p.mouth,.82*active);
+        p.spark=Math.Max(p.spark,active);
+        p.earL+=.38*high+.52*impact;
+        p.earR+=.55*high+.45*impact;
+        p.spreadL+=.24*active;
+        p.spreadR+=.32*active;
+        p.scale*=1+.07*high-.06*Bump(t,.40,.08);
+        if(pair)
+        {
+            // Flying Captain Snowball double karate bunny kick!
+            double air=Lift(Ease.Limit((t-.08)/.68));
+            p.offset.y+=24.0*air;
+            p.pitch-=.38*air;
+            p.fl=new V(16.0,22.0*air+8.0,18.0);
+            p.fr=new V(-16.0,22.0*air+8.0,18.0);
+            p.bl=new V(11.0,16.0*air,22.0*air);
+            p.br=new V(-11.0,16.0*air,22.0*air);
+            p.slapL=p.slapR=flare;
+        }
+        else
+        {
+            // Snappy single-arm martial-arts karate chop with opposite fist chambered at hip!
+            p.yaw+=sign*.32*high-sign*.24*impact;
+            p.look+=new V(-sign*.16*active,-.06*active,sign*.14*active);
+            V chopRaise=new V(sign*23.5,33.0,15.0);
+            V chopHit=new V(sign*20.5,16.0,26.0);
+            V curPaw=V.Mix(p.Foot(hand),V.Mix(chopRaise,chopHit,strike),active);
+            p.Put(hand,curPaw);
+            p.Put(1-hand,new V(-sign*8.5,13.0,15.0));
+            if(hand==0)p.slapL=flare; else p.slapR=flare;
+        }
+    }
+
+    // Snowball signature #4: Squished-cheek marshmallow sleep (from Secret Life of Pets 2 bed scene)!
+    public static Posture SnowballSleep(double time)
+    {
+        Posture p=Posture.Stand();
+        double t=Ease.Fraction(time/3.4),breath=.5-.5*C(t);
+        p.hips=new V(0,10.0+1.1*breath,-4.0);
+        p.chest=new V(0,13.0+1.3*breath,1.5);
+        p.head=new V(0,21.0+.8*breath,5.0);
+        p.look=new V(.12*S(t),.18+.03*breath,.08);
+        p.fl=new V(6.5,2.0,14.0);
+        p.fr=new V(-6.5,2.0,14.0);
+        p.bl=new V(11.0,0,-4.0);
+        p.br=new V(-11.0,0,-4.0);
+        p.scale=1+.04*breath;
+        p.earL=p.earR=.95+.08*breath;
+        p.spreadL=p.spreadR=.72;
+        p.open=0;
+        p.snooze=1;
+        p.snowNose=.25*S(t*2.0);
+        return p;
+    }
+
+    // Snowball signature #5: Resists petting in Psycho Boss mode for 0.65s, then melts into blissful bunny!
+    public static Posture SnowballPet(double time,double lean)
+    {
+        double melt=Ease.Ramp(time,.55,.85);
+        Posture p=Posture.Stand();
+        double sway=S(time*.7);
+        double purr=S(time*4.5);
+        double tilt=Ease.Bound(lean,-1,1);
+        p.hips=new V(0,19.0,-4.0);
+        p.chest=new V(1.2*tilt*melt,28.0+1.4*purr,1.5);
+        p.head=new V(2.8*tilt*melt,47.5+1.8*melt+1.0*purr,3.5);
+        p.look=new V(-.15*tilt*melt,-.22*melt+.08*(1-melt),.22*tilt*melt+.06*sway);
+        p.fl=new V(5.6,9.5,14.0);
+        p.fr=new V(-5.6,9.5,14.0);
+        p.bl=new V(10.5,0,-2.0);
+        p.br=new V(-10.5,0,-2.0);
+        p.Ears(.25*melt+.15*(1-melt),.28*melt+.14*(1-melt));
+        p.snowPsycho=1.0-melt;
+        p.happy=.94*melt;
+        p.open=Ease.Mix(1.0,.08,melt);
+        p.hearts=.88*melt;
+        p.smile=.95*melt;
+        p.snowNose=S(time*14.0)*(1.0-melt*.5);
+        p.phase=time*1.2;
+        return p;
+    }
+
+    // Chloe signature: Slow, lazy, unbothered dismissive paw swat ("meh" energy!)
+    public static void ChloeLazySwat(ref Posture p,int paw,double t,double facing,double moving)
+    {
+        bool pair=paw==3;
+        int sign=paw==2?-1:1;
+        int hand=sign==1?0:1;
+        double slowT=Ease.Smooth(Ease.Limit(t*0.92));
+        double up=Fade(slowT,0,.32);
+        double down=Ease.Limit((slowT-.32)/.24);
+        down*=down;
+        double high=up*(1-down);
+        double press=down*(1-Fade(slowT,.62,.86));
+        double flare=t<.4?0:Math.Pow(Ease.Limit(1-(t-.4)/.34),1.25)*.70;
+        p.slopExpr=Math.Max(p.slopExpr,.85*Ease.Limit(high+press));
+        p.look+=new V(sign*.06*high,.08*press,sign*-.05*high);
+        p.earL+=.12*press; p.earR+=.12*press;
+        for(int i=0;i<2;i++)
+        {
+            if(i==hand||pair)
+            {
+                double side=i==0?1:-1;
+                V start=p.Foot(i);
+                V raise=new V(side*16.0,22.0,22.0);
+                V tap=new V(side*7.0,2.0,32.0);
+                V goal=V.Mix(tap,start,Fade(slowT,.60,.96));
+                p.Put(i,V.Mix(V.Mix(start,raise,high),goal,down));
+                if(i==0){p.curlFL=.35*high;p.slapL=flare;}else{p.curlFR=.35*high;p.slapR=flare;}
+            }
+        }
+    }
+
+    // Rakko signature: Crisp disciplined warrior paw-strike with proud steady stance & focused gaze!
+    public static void RakkoWarriorSwat(ref Posture p,int paw,double t,double facing,double moving)
+    {
+        bool pair=paw==3;
+        int sign=paw==2?-1:1;
+        int hand=sign==1?0:1;
+        double up=Fade(t,0,.20);
+        double slash=Ease.Limit((t-.20)/.15);
+        slash*=slash;
+        double high=up*(1-slash);
+        double impact=slash*(1-Fade(t,.56,.82));
+        double active=Ease.Limit(high+impact);
+        double flare=t<.33?0:Math.Pow(Ease.Limit(1-(t-.33)/.34),1.2);
+        p.chibiExpr=Math.Max(p.chibiExpr,active);
+        p.spark=Math.Max(p.spark,.90*active);
+        p.yaw+=(pair?0:sign*.24*high-sign*.20*impact)*(1-.45*moving);
+        p.look+=new V(pair?0:-sign*.12*active,-.04*high+.06*impact,pair?0:sign*.10*active);
+        p.scale*=1+.04*high-.045*Bump(t,.38,.07);
+        for(int i=0;i<2;i++)
+        {
+            if(i==hand||pair)
+            {
+                double side=i==0?1:-1;
+                V start=p.Foot(i);
+                V guardUp=new V(side*24.0,34.0,14.0);
+                V cutFwd=new V(side*10.0,15.0,32.0);
+                V goal=V.Mix(cutFwd,start,Fade(t,.54,.92));
+                p.Put(i,V.Mix(V.Mix(start,guardUp,high),goal,slash));
+                if(i==0){p.curlFL=.28*high;p.slapL=flare;}else{p.curlFR=.28*high;p.slapR=flare;}
+            }
+        }
+    }
 }

@@ -80,6 +80,12 @@ internal struct Posture
     // Autonomous idle toy overlay parameters (from cat-cursor v1.4 Toys)
     public int idleToyKind;
     public double idleToyTime, idleToyShow;
+    // Dedicated Illumination Snowball behavior & expression channels (0 for all other 29 chars)
+    public double snowPsycho, snowManic, snowCarrot, snowNose;
+    // Dedicated Secret Life of Pets (Max..Norman, IDs 17..23) signature micro-expression channels (0 for all other chars)
+    public double slopExpr, slopPant, slopWiggle;
+    // Dedicated Chiikawa (IDs 8..15) signature micro-expression channels (0 for all other chars)
+    public double chibiExpr, chibiSigh, chibiYaha;
 
     public V Foot(int i) { return i==0?fl:i==1?fr:i==2?bl:br; }
     public double Curl(int i) { return i==0?curlFL:i==1?curlFR:i==2?curlBL:curlBR; }
@@ -161,6 +167,16 @@ internal struct Posture
         a.idleToyKind = b.idleToyShow > a.idleToyShow ? b.idleToyKind : a.idleToyKind;
         a.idleToyTime = b.idleToyShow > a.idleToyShow ? b.idleToyTime : a.idleToyTime;
         a.idleToyShow = Ease.Mix(a.idleToyShow, b.idleToyShow, t);
+        a.snowPsycho = Ease.Mix(a.snowPsycho, b.snowPsycho, t);
+        a.snowManic = Ease.Mix(a.snowManic, b.snowManic, t);
+        a.snowCarrot = Ease.Mix(a.snowCarrot, b.snowCarrot, t);
+        a.snowNose = Ease.Mix(a.snowNose, b.snowNose, t);
+        a.slopExpr = Ease.Mix(a.slopExpr, b.slopExpr, t);
+        a.slopPant = Ease.Mix(a.slopPant, b.slopPant, t);
+        a.slopWiggle = Ease.Mix(a.slopWiggle, b.slopWiggle, t);
+        a.chibiExpr = Ease.Mix(a.chibiExpr, b.chibiExpr, t);
+        a.chibiSigh = Ease.Mix(a.chibiSigh, b.chibiSigh, t);
+        a.chibiYaha = Ease.Mix(a.chibiYaha, b.chibiYaha, t);
         return a;
     }
 }

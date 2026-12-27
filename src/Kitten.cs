@@ -5,7 +5,7 @@ using System;
 internal struct FrameInput
 {
     public double time,dt,x,y,width,height,unit,dpi;
-    public int press,scroll,volume,toy,idleToyMode;
+    public int press,scroll,volume,toy,idleToyMode,coat;
     public bool grab,busy,reset,fastRest,toyReaction,allowSleep,typed;
     public string demo;
 }
@@ -34,7 +34,8 @@ internal sealed partial class Kitten
     double petCharge,petPhase,petLean,startleCooldown,sleepPeek,energy,pupilSmooth;
     double blinkTimer,nextBlink,blinkDur,earTwitchTimer,earTwitchNext,demoLock,sleepAtCur=12.5;
     double prevUnit,windSmooth,calmTime,playFrom,playFor,idleToyClock,idleToyFade;
-    int paw,pending,wheelSign,blinkKind,earTwitchSide,activeToy,activeIdleToy;
+    double snowPsychoClock,snowPsychoNext,snowPsychoDur,snowNoseClock,snowNoseNext;
+    int paw,pending,wheelSign,blinkKind,earTwitchSide,activeToy,activeIdleToy,activeCoat;
     string action,manual;
     double duration;
     bool initialized,standing,fastWake,pouncePreview,jumpLaunched,quickRest,petWasSitting;
@@ -60,6 +61,7 @@ internal sealed partial class Kitten
         blinkTimer=0;nextBlink=2.6;blinkDur=.18;blinkKind=0;
         earTwitchTimer=0;earTwitchNext=3.8;earTwitchSide=1;demoLock=0;
         windSmooth=0;calmTime=0;playFrom=11.5;playFor=16.0;idleToyClock=0;idleToyFade=0;activeIdleToy=IdleToys.Yarn;
+        snowPsychoClock=0;snowPsychoNext=5.2;snowPsychoDur=2.1;snowNoseClock=0;snowNoseNext=1.6;
         paw=pending=0;
         blend=1;
         standing=fastWake=pouncePreview=jumpLaunched=petWasSitting=approachActive=approachWillPounce=idleQuirkTried=idleQuirkPlaying=ball=voice=false;
@@ -215,6 +217,8 @@ internal sealed partial class Kitten
         double maxRate=Ease.Mix(3.6,4.6,g);
         rate=Ease.Bound(rate,minRate,maxRate);
         stride=Ease.Fraction(stride+dt*rate);
+        if(activeCoat==Characters.Snowball)
+            return Moves.SnowballHop(g,stride);
         return Moves.Locomotion(g,stride,length*stretch);
     }
 
@@ -245,7 +249,29 @@ internal sealed partial class Kitten
 
     void Strike(ref Posture p,V point,double weight)
     {
+        if(activeCoat==Characters.Snowball)
+        {
+            Moves.SnowballKarateSwat(ref p,paw,swatTime,path.yaw,weight);
+            return;
+        }
+        if(activeCoat==Characters.Chloe)
+        {
+            Moves.ChloeLazySwat(ref p,paw,swatTime,path.yaw,weight);
+            return;
+        }
+        if(activeCoat==Characters.Rakko)
+        {
+            Moves.RakkoWarriorSwat(ref p,paw,swatTime,path.yaw,weight);
+            return;
+        }
         Moves.Swat(ref p,paw,swatTime,path.yaw,weight);
+        if(activeCoat==Characters.Gidget)
+        {
+            // Fierce protective Pomeranian karate-queen glare when swatting!
+            double gFierce=Ease.Window(swatTime,.04,.22,.72,.94);
+            p.slopExpr=Math.Max(p.slopExpr,gFierce);
+            p.earL+=.22*gFierce; p.earR+=.22*gFierce;
+        }
         V forward=Pursuit.Forward(path.yaw+p.yaw);
         V side=Pursuit.Right(path.yaw+p.yaw);
         V offset=point-path.center-forward*40-side*(paw==3?0:paw==1?5:-5);
@@ -765,18 +791,18 @@ internal sealed partial class Kitten
                 }
                 return p;
             }
-            case "sleep": return Moves.Sleep(age);
+            case "sleep": return activeCoat==Characters.Snowball?Moves.SnowballSleep(age):Moves.Sleep(age);
             case "wake":
                 return Moves.Wake(Ease.Limit(fastWake?age/.88:age/2.8));
             case "roll": return Moves.Roll(rollPhase);
             case "purr360": return Moves.Purr(Ease.Limit(age/2.6));
             case "spinFall": return Moves.Stumble(Ease.Limit(age/3.6));
-            case "wash": return Moves.Wash(Ease.Limit(age/2.45));
-            case "knead": return Moves.Knead(Ease.Limit(age/2.65));
+            case "wash": return activeCoat==Characters.Snowball?Moves.SnowballCarrotChomp(Ease.Limit(age/2.45)):Moves.Wash(Ease.Limit(age/2.45));
+            case "knead": return activeCoat==Characters.Snowball?Moves.SnowballBossThump(Ease.Limit(age/2.65)):Moves.Knead(Ease.Limit(age/2.65));
             case "pounce": return Moves.Pounce(Ease.Limit(age/Math.Max(.1,jumpDuration)),jumpHeight);
             case "earScratch": return Moves.EarScratch(Ease.Limit(age/2.35));
-            case "peekBug": return Moves.PeekBug(Ease.Limit(age/2.75));
-            case "pet": return Moves.Pet(petPhase,petLean,petWasSitting);
+            case "peekBug": return activeCoat==Characters.Snowball?Moves.SnowballCarrotChomp(Ease.Limit(age/2.75)):Moves.PeekBug(Ease.Limit(age/2.75));
+            case "pet": return activeCoat==Characters.Snowball?Moves.SnowballPet(petPhase,petLean):Moves.Pet(petPhase,petLean,petWasSitting);
             case "startle": return Moves.Startle(Ease.Limit(age/.58));
             case "playToy": return IdleToys.BuildPose(activeIdleToy,idleToyClock);
             default: return Moves.Idle(age);
@@ -909,10 +935,343 @@ internal sealed partial class Kitten
                 p.spreadL+=.18*pk;
             }
         }
+        if(activeCoat==Characters.Snowball)
+        {
+            // Authentic Illumination Snowball micro-behaviors:
+            // 1) Rapid bunny nose twitch every ~1.4-2.4s!
+            snowNoseClock+=dt;
+            if(snowNoseClock>=snowNoseNext+.32)
+            {
+                snowNoseClock=0;
+                snowNoseNext=quickRest?1.8:(1.3+rng.NextDouble()*1.4);
+            }
+            if(snowNoseClock>=snowNoseNext && p.snowNose==0)
+            {
+                double nu=(snowNoseClock-snowNoseNext)/.32;
+                p.snowNose=Math.Sin(nu*Ease.Tau*2.0)*Math.Sin(nu*Math.PI);
+            }
+            // 2) Iconic "Cute <-> Psycho Boss" whiplash switch while idling or sitting!
+            if((action=="idle"||action=="sit")&&paw==0&&calling<0&&!busy)
+            {
+                snowPsychoClock+=dt;
+                if(snowPsychoClock>=snowPsychoNext+snowPsychoDur)
+                {
+                    snowPsychoClock=0;
+                    snowPsychoNext=quickRest?5.0:(4.8+rng.NextDouble()*3.8);
+                    snowPsychoDur=1.8+rng.NextDouble()*0.9;
+                }
+                if(snowPsychoClock>=snowPsychoNext)
+                {
+                    double pu=Ease.Limit((snowPsychoClock-snowPsychoNext)/Math.Max(.2,snowPsychoDur));
+                    // Ultra-snappy 0.08s comic switch from angelic bunny -> evil Flushed Pets boss -> back to innocent!
+                    double whiplash=Ease.Window(pu,0,.05,.92,1.0);
+                    p.snowPsycho=Math.Max(p.snowPsycho,whiplash);
+                    p.mouth=Math.Max(p.mouth,.68*whiplash);
+                    double vib=Math.Sin(step*32.0)*whiplash;
+                    p.head.x+=.65*vib;
+                    p.earL+=.16*whiplash;
+                    p.earR+=.28*whiplash;
+                    // Quick impatient foot thump midway through the psycho glare!
+                    double thump=Math.Max(0,Math.Sin(pu*Ease.Tau*4.0))*Ease.Window(pu,.22,.30,.72,.82);
+                    p.br.y=Math.Max(p.br.y,9.5*thump);
+                }
+            }
+            else if(action=="pounce"||action=="startle")
+            {
+                p.snowPsycho=Math.Max(p.snowPsycho,1.0);
+                p.earL+=.55; p.earR+=.55;
+            }
+            // When Snowball shouts/calls, brandish his 3D Orange Carrot Key with manic grin!
+            if(calling>=0)
+            {
+                double ct=Ease.Limit(calling/1.1);
+                double cw=Ease.Window(ct,.04,.16,.80,.96);
+                p.snowCarrot=Math.Max(p.snowCarrot,cw);
+                p.snowManic=Math.Max(p.snowManic,cw);
+                p.fl=V.Mix(p.fl,new V(14.0,26.5,14.5),cw);
+            }
+            // Snowball never gets anime pink blush
+            p.blush=0;
+        }
+        else if(activeCoat==Characters.Max)
+        {
+            // Max: anxious worried inner-brow raise when cursor moves far away; joyful rapid tail wag when close or petted!
+            double cursorGap=Pursuit.Visible(path.cursor-path.center);
+            double worry=Ease.Ramp(cursorGap,130,310)*(action=="pet"?0:1);
+            p.slopExpr=Math.Max(p.slopExpr,worry);
+            bool happyNear=action=="pet"||cursorGap<115||calling>=0;
+            if(happyNear&&!busy)
+            {
+                double wagAmp=action=="pet"?0.72:0.42;
+                double wagFreq=action=="pet"?11.5:7.8;
+                p.tailSide+=wagAmp*Math.Sin(step*wagFreq);
+                p.hook+=0.55*wagAmp*Math.Cos(step*wagFreq);
+                p.tiltTip+=0.45*Math.Sin(step*wagFreq);
+                p.slopPant=Math.Max(p.slopPant,action=="pet"?0.75:0.25);
+            }
+            p.blush=0;
+        }
+        else if(activeCoat==Characters.Duke)
+        {
+            // Duke: big dopey warm toothy grin + lumbering joyful shaggy tail wag & tongue-pant when excited/running/petted!
+            double dukeJoy=Ease.Limit((action=="run"?.85:action=="pet"?.95:action=="walk"?.45:0)+(calling>=0?.8:0));
+            p.slopPant=Math.Max(p.slopPant,dukeJoy*(0.65+0.35*Math.Sin(step*9.0)));
+            if(!busy)
+            {
+                p.tailSide+=0.34*Math.Sin(step*5.2)*(0.45+0.55*dukeJoy);
+                p.scale*=1+0.012*dukeJoy*Math.Sin(step*9.0);
+            }
+            p.blush=0;
+        }
+        else if(activeCoat==Characters.Gidget)
+        {
+            // Gidget: excited fluffy cloud-bounce when moving, fierce protective glare when pouncing/swatting, lovestruck hearts when petted!
+            if(action=="pounce"||action=="startle")
+            {
+                p.slopExpr=Math.Max(p.slopExpr,1.0);
+                p.earL+=.28; p.earR+=.28;
+            }
+            else if(action=="pet")
+            {
+                p.hearts=Math.Max(p.hearts,1.0);
+                p.blush=Math.Max(p.blush,0.95);
+                p.spark=1.0;
+                p.offset.y+=1.8*Math.Abs(Math.Sin(step*6.2));
+            }
+            else if((action=="walk"||action=="run")&&!busy)
+            {
+                // Bouncy fluffy Pomeranian cloud hop!
+                double bAmp=action=="run"?3.2:1.5;
+                p.offset.y+=bAmp*Math.Abs(Math.Sin(step*9.2));
+                p.scale*=1+0.025*Math.Sin(step*9.2);
+            }
+        }
+        else if(activeCoat==Characters.Chloe)
+        {
+            // Chloe: extra slow, lazy, unbothered deadpan lids ("meh" energy!) & minimal tail flick
+            p.slopExpr=Math.Max(p.slopExpr,action=="pet"?0.30:0.85);
+            if(!busy&&action!="pet")
+            {
+                p.spark*=0.25;
+                p.smile*=0.20;
+                p.blush=0;
+                // Heavy slow sleepy blinks
+                p.open=Math.Min(p.open,0.78);
+            }
+        }
+        else if(activeCoat==Characters.Mel)
+        {
+            // Mel: hyperactive goofy tongue-panting & rapid excited Pug ear + donut-tail bounce!
+            if(!busy)
+            {
+                double hype=Ease.Limit(0.45+excited*0.65+(action=="run"?.45:0)+(action=="pet"?.35:0));
+                double pant=0.5+0.5*Math.Sin(step*13.5);
+                p.slopPant=Math.Max(p.slopPant,hype*(0.55+0.45*pant));
+                p.earL+=0.08*hype*Math.Sin(step*11.0);
+                p.earR+=0.08*hype*Math.Sin(step*11.0+1.1);
+                p.scale*=1+0.018*hype*Math.Sin(step*13.5);
+                p.tailRise+=0.14*hype*Math.Sin(step*12.0);
+            }
+            p.blush=0;
+        }
+        else if(activeCoat==Characters.Buddy)
+        {
+            // Buddy: chill low-slung relaxed Dachshund cruise + satisfied back-scratch/stretch bliss ("AAAH~")!
+            if(action=="pet"||hold>0.1)
+            {
+                double bliss=Math.Max(action=="pet"?1.0:0.0,hold);
+                p.slopExpr=Math.Max(p.slopExpr,0.90*bliss);
+                p.happy=Math.Max(p.happy,0.88*bliss);
+                p.hips.y+=2.2*bliss*Math.Sin(step*3.4);
+                p.chest.y-=1.4*bliss;
+            }
+            else if(!busy)
+            {
+                // Cool sarcastic low-energy eyes — never over-excited
+                p.slopExpr=Math.Max(p.slopExpr,0.72);
+                p.spark*=0.35;
+            }
+            p.blush=0;
+        }
+        else if(activeCoat==Characters.Norman)
+        {
+            // Norman: cute frantic little rodent nose/whisker wiggle + lost-in-the-vents curious head tilts!
+            if(!busy)
+            {
+                double cycle=Ease.Fraction(step*0.62);
+                double burst=Ease.Window(cycle,0.0,0.08,0.32,0.42);
+                p.slopWiggle=Math.Sin(step*26.0)*burst;
+                if(action=="idle"||action=="sit")
+                {
+                    // Curious "where is my apartment?" alternating head tilt!
+                    double tiltWave=Math.Sin(step*1.35);
+                    p.look.z+=0.18*tiltWave;
+                    p.look.x+=0.12*Math.Sin(step*0.92);
+                }
+            }
+            p.blush=0;
+        }
+        else if(activeCoat>=Characters.Chiikawa&&activeCoat<=Characters.Furuhonya)
+        {
+            // Distinct authentic Nagano Chiikawa micro-behaviors (strictly gated to IDs 8..15!)
+            if(activeCoat==Characters.Chiikawa)
+            {
+                // Chiikawa: gentle shy bounce & happy cheering double-arm wiggle when excited/petted/calling ("WAH~!")
+                double cheer=Ease.Limit((calling>=0?1.0:0.0)+(action=="pet"?.85:0.0)+(excited>.55?.65:0.0));
+                if(!busy)
+                {
+                    double shyBob=0.5+0.5*Math.Sin(step*3.6);
+                    p.offset.y+=0.9*shyBob+2.2*cheer*Math.Abs(Math.Sin(step*10.5));
+                    p.scale*=1+0.015*shyBob+0.025*cheer*Math.Sin(step*10.5);
+                    if(cheer>0.25&&paw==0&&hold<0.05)
+                    {
+                        double wig=Math.Sin(step*15.5);
+                        p.fl=V.Mix(p.fl,new V(22.5,24.5+5.5*wig,12.5),cheer);
+                        p.fr=V.Mix(p.fr,new V(-22.5,24.5-5.5*wig,12.5),cheer);
+                        p.blush=Math.Max(p.blush,.85*cheer);
+                    }
+                }
+            }
+            else if(activeCoat==Characters.Hachiware)
+            {
+                // Hachiware: bright cheerful cat-ear perk, playful blue tail swish & friendly wave when calling ("NYA~!")
+                if(!busy)
+                {
+                    p.tailSide+=0.34*Math.Sin(step*5.2);
+                    p.hook+=0.26*Math.Cos(step*5.2);
+                    if(calling>=0&&paw==0)
+                    {
+                        double wave=Math.Sin(step*13.0);
+                        p.fl=V.Mix(p.fl,new V(23.5,25.5+4.5*wave,13.0),0.85);
+                        p.spark=1.0;
+                    }
+                }
+            }
+            else if(activeCoat==Characters.Usagi)
+            {
+                // Usagi: iconic chaotic hyper-energy "YAHA!!" bouncy ear-wiggle & energetic hop!
+                double yaha=Ease.Limit((calling>=0?1.0:0.0)+(action=="run"?.72:action=="walk"?.35:0.0)+(paw!=0?.65:0.0));
+                if(!busy)
+                {
+                    double hopOsc=Math.Abs(Math.Sin(step*(action=="run"?12.5:9.5)));
+                    if(calling>=0||action=="walk"||action=="run")
+                    {
+                        p.offset.y+=(calling>=0?5.2:action=="run"?4.2:2.0)*hopOsc;
+                        p.scale*=1+0.032*yaha*Math.Sin(step*11.0);
+                    }
+                    // Chaotic mischievous alternating tall-ear wiggle!
+                    double eWig=Math.Sin(step*13.5);
+                    p.earL+=0.14*(0.35+0.65*yaha)*eWig;
+                    p.earR-=0.14*(0.35+0.65*yaha)*eWig;
+                    p.spreadL+=0.12*yaha*Math.Abs(eWig);
+                    p.spreadR+=0.12*yaha*Math.Abs(eWig);
+                    if(calling>=0)
+                    {
+                        p.chibiYaha=Math.Max(p.chibiYaha,1.0);
+                        p.fl=V.Mix(p.fl,new V(24.0,27.0+5.0*eWig,11.0),0.90);
+                        p.fr=V.Mix(p.fr,new V(-24.0,27.0-5.0*eWig,11.0),0.90);
+                    }
+                }
+            }
+            else if(activeCoat==Characters.Momonga)
+            {
+                // Momonga: classic needy "Look at me!" rapid double-paw pleading bounce + extra starry sparkling eyes!
+                double plead=Ease.Limit((calling>=0?1.0:0.0)+(action=="idle"||action=="sit"?(0.45+0.55*Ease.Window(Ease.Fraction(step*0.32),0.0,0.08,0.42,0.52)):0.35));
+                p.chibiExpr=Math.Max(p.chibiExpr,plead);
+                p.spark=Math.Max(p.spark,0.75+0.25*plead);
+                if(!busy)
+                {
+                    double pBounce=Math.Abs(Math.Sin(step*13.0))*plead;
+                    p.offset.y+=2.4*pBounce;
+                    p.tailSide+=0.26*Math.Sin(step*6.2);
+                    if((calling>=0||plead>0.65)&&paw==0&&hold<0.05)
+                    {
+                        double pawTap=Math.Sin(step*18.0);
+                        double wP=calling>=0?0.92:0.75;
+                        p.fl=V.Mix(p.fl,new V(19.5,23.5+6.0*pawTap,16.0),wP);
+                        p.fr=V.Mix(p.fr,new V(-19.5,23.5-6.0*pawTap,16.0),wP);
+                    }
+                }
+            }
+            else if(activeCoat==Characters.Rakko)
+            {
+                // Rakko: dignified proud warrior posture — steady, composed, focused!
+                if(!busy)
+                {
+                    p.look.z*=0.35;
+                    p.blush*=0.55;
+                    p.scale=Ease.Mix(p.scale,1.0,0.45);
+                }
+            }
+            else if(activeCoat==Characters.Kurimanju)
+            {
+                // Kurimanju: chill unhurried demeanor + iconic blissed-out "HAAA~!" eyes-closed happy gourmet sigh!
+                if(!busy)
+                {
+                    p.look.z*=0.45;
+                    double restSigh=(action=="sit"&&rest>3.2)?Ease.Window(Ease.Fraction(step*0.24),0.0,0.12,0.46,0.60):0.0;
+                    double sigh=Ease.Limit((calling>=0?1.0:0.0)+restSigh*0.85+(action=="pet"?0.95:0.0));
+                    p.chibiSigh=Math.Max(p.chibiSigh,sigh);
+                    if(sigh>0.25)
+                    {
+                        p.happy=Math.Max(p.happy,0.92*sigh);
+                        p.blush=Math.Max(p.blush,0.85*sigh);
+                        p.scale*=1+0.028*sigh;
+                    }
+                }
+            }
+            else if(activeCoat==Characters.Shisa)
+            {
+                // Shisa: diligent enthusiastic bouncy energy + cheerful guardian-lion ear perk!
+                if(!busy)
+                {
+                    double pep=Ease.Limit((calling>=0?1.0:0.0)+(action=="walk"||action=="run"?0.65:0.25));
+                    p.offset.y+=1.6*pep*Math.Abs(Math.Sin(step*8.8));
+                    p.earL-=0.06*pep; p.earR-=0.06*pep;
+                    p.spark=Math.Max(p.spark,0.65*pep);
+                }
+            }
+            else if(activeCoat==Characters.Furuhonya)
+            {
+                // Furuhonya / Kani-chan: sweet gentle shy happy smile + polite tiny double-paw cheer when calling/petted!
+                if(!busy&&(calling>=0||action=="pet"))
+                {
+                    double joy=calling>=0?0.95:0.90;
+                    p.happy=Math.Max(p.happy,joy);
+                    p.blush=Math.Max(p.blush,0.82*joy);
+                    if(calling>=0&&paw==0)
+                    {
+                        double bob=Math.Sin(step*11.0);
+                        p.fl=V.Mix(p.fl,new V(21.0,22.0+3.5*bob,13.5),0.80);
+                        p.fr=V.Mix(p.fr,new V(-21.0,22.0-3.5*bob,13.5),0.80);
+                    }
+                }
+            }
+        }
+        else if(activeCoat>=Characters.Voltpaw&&activeCoat<=Characters.Novahound)
+        {
+            // Heroic micro-behaviors (strictly gated to 6 Superheroes 24..29!):
+            // Intense energetic power-flare during swat/pounce/call + confident heroic stance!
+            if(!busy)
+            {
+                bool heroAction=paw!=0||action=="pounce"||calling>=0;
+                if(heroAction)
+                {
+                    p.spark=1.0;
+                    p.earL-=.08; p.earR-=.08;
+                    p.scale*=1.022;
+                }
+                else
+                {
+                    p.spark=Math.Max(p.spark,0.45+0.15*Math.Sin(step*3.2));
+                }
+            }
+        }
     }
 
     public void Step(FrameInput f)
     {
+        activeCoat=f.coat;
         double dt=Ease.Bound(f.dt,.001,.06);
         double unit=f.unit>0?f.unit:1;
         V pixels=new V(f.x,0,f.y);
@@ -952,6 +1311,14 @@ internal sealed partial class Kitten
         if(idleToyFade<0.01) idleToyFade=0;
         if(path.screenSpeed<12)stillTime+=dt; else stillTime=0;
         double wantWind=(action=="run"||action=="pounce")?1.0:(action=="walk"||ball)?0.45:(action=="spinFall")?0.72:0.0;
+        if(activeCoat>=Characters.Voltpaw&&activeCoat<=Characters.Novahound)
+        {
+            // Gentle heroic wind flutter (wind >= 0.35) even in Idle/Sit + intense cape surge during swat/pounce/call!
+            double heroBreeze=0.42+0.07*Math.Sin(step*2.6);
+            if(paw!=0||action=="pounce"||calling>=0) heroBreeze=1.28;
+            else if(action=="run") heroBreeze=1.22;
+            if(wantWind<heroBreeze) wantWind=heroBreeze;
+        }
         windSmooth+=((wantWind)-windSmooth)*Ease.Follow(7.0,dt);
 
         Posture target=BasePose(dt);
@@ -982,7 +1349,8 @@ internal sealed partial class Kitten
         bool stationary=action=="idle"||action=="sit"||action=="loading"||action=="pet";
         bool lifted=action=="roll"||action=="purr360"||action=="spinFall"||action=="pounce"||
             action=="sleep"||action=="lieDown"||action=="wake"||action=="wash"||
-            action=="earScratch"||action=="peekBug"||action=="startle"||action=="playToy";
+            action=="earScratch"||action=="peekBug"||action=="startle"||action=="playToy"||
+            (activeCoat==Characters.Snowball&&(action=="walk"||action=="run"||action=="knead"));
         feet.Plant(ref p,path,dt,paw,stationary,lifted,hold);
 
         p.yaw+=path.yaw;

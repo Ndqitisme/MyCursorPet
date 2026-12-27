@@ -7,10 +7,10 @@ using System.Threading.Tasks;
 internal sealed partial class Cat
 {
     const int Width = 224, Height = 232, X0 = 112, Y0 = 168;
-    readonly int w, h, samples, radius, softD;
+    readonly int w, h, samples, radius, radiusThin, softD;
     readonly float[] depth;
     readonly byte[] parts, partsCopy;
-    readonly int[] pixels, rim, integral;
+    readonly int[] pixels, rim, rimThin, integral;
     Bitmap surface;
     int xMin, xMax, yMin, yMax;
     int dirtyX0, dirtyX1, dirtyY0, dirtyY1;
@@ -24,9 +24,12 @@ internal sealed partial class Cat
         pixels = new int[w * h];
         integral = new int[w * h];
         radius = (int)Math.Round(3.15 * samples);
+        radiusThin = Math.Max(2, (int)Math.Round(1.70 * samples));
         softD = (int)Math.Round(2.05 * samples);
         rim = new int[radius + 1];
         for (int i = 0; i <= radius; i++) rim[i] = (int)Math.Round(Math.Sqrt(radius * radius - i * i));
+        rimThin = new int[radiusThin + 1];
+        for (int i = 0; i <= radiusThin; i++) rimThin[i] = (int)Math.Round(Math.Sqrt(radiusThin * radiusThin - i * i));
         dirtyX0 = 0; dirtyX1 = -1; dirtyY0 = 0; dirtyY1 = -1;
     }
 
@@ -455,8 +458,12 @@ internal sealed partial class Cat
     }
 
     // Grow the union of all parts once — skipping interior pixels already covered by parts (~75% fewer RAM writes!).
+    // Group 2 (Illumination Secret Life of Pets) uses a sleek thin CGI contour (1.70px) instead of chunky 3.15px comic ink!
     unsafe void Outline(int color)
     {
+        bool thinCgi = spec != null && spec.Group == 2;
+        int rLim = thinCgi ? radiusThin : radius;
+        int[] rTab = thinCgi ? rimThin : rim;
         fixed (byte* pParts = parts)
         fixed (int* pPix = pixels)
         {
@@ -469,9 +476,9 @@ internal sealed partial class Cat
                     if (pr[x] == 0) { x++; continue; }
                     int lo = x;
                     while (x <= xMax && pr[x] != 0) x++;
-                    for (int j = -radius; j <= radius; j++)
+                    for (int j = -rLim; j <= rLim; j++)
                     {
-                        int d = rim[j < 0 ? -j : j];
+                        int d = rTab[j < 0 ? -j : j];
                         int rOff = row + j * w;
                         byte* adj = pParts + rOff;
                         int* dst = pPix + rOff;
@@ -542,10 +549,15 @@ internal sealed partial class Cat
         }
     }
 
-    static double CreaseWeightFast(byte i, byte j, float dz)
+    static double CreaseWeightFast(byte i, byte j, float dz, bool snowFrontArm, bool gidgetFrontPaw, bool chibiFrontArm, bool heroLimb, bool whiteCatPaw)
     {
         if (j == 0 || i == j || j == Ear || i == Ear || (i >= Tail && j >= Tail)) return 0;
         if (i >= Leg && i < Acc && j >= Leg && j < Acc && ((i - Leg) & 3) == ((j - Leg) & 3)) return 0;
+        if (snowFrontArm) return Ease.Ramp(dz, 0.7, 3.6) * .90;
+        if (gidgetFrontPaw) return Ease.Ramp(dz, 1.4, 5.2) * .74;
+        if (chibiFrontArm) return Ease.Ramp(dz, 0.20, 2.8) * .94;
+        if (heroLimb && j == Trunk) return (i >= Tip ? Ease.Ramp(dz, 1.8, 5.8) * .80 : Ease.Ramp(dz, 3.2, 8.0) * .72);
+        if (whiteCatPaw && j == Trunk) return Ease.Ramp(dz, 1.8, 5.8) * .64;
         if (i == Yarn || j == Yarn) return Ease.Ramp(dz, 1.8, 4.6) * .88;
         if (i == Acc || j == Acc || i == Acc2 || j == Acc2 || i == Acc3 || j == Acc3) return Ease.Ramp(dz, 2.2, 5.4) * .82;
         if (i >= Leg && i < Tip && j == Trunk) return Ease.Ramp(dz, 11.5, 16.5) * .62;
@@ -555,6 +567,10 @@ internal sealed partial class Cat
 
     unsafe void PaintRows(int yStart, int yEnd, int gap, int gapW, float k, float nz)
     {
+        bool isDarkCat = coat == Characters.PawBlack || coat == Characters.SantaPaws;
+        bool isHero = spec.Costume != CostumeKind.None;
+        bool isPawWhite = coat == Characters.PawWhite;
+        bool isSlopCgi = spec.Group == 2;
         fixed (byte* pParts = parts)
         fixed (float* pDepth = depth)
         fixed (int* pPix = pixels)
@@ -580,17 +596,42 @@ internal sealed partial class Cat
                     float inv = 1f / (float)Math.Sqrt(dzx * dzx + dzy * dzy + nz * nz);
                     double shade = (.24f * dzx + .62f * dzy + .74f * nz) * inv - .58;
                     int color = Pigment(qx, qy, zc, id, shade);
+                    if (isDarkCat && id != Acc && id != Acc2 && id != Acc3 && id != Yarn)
+                    {
+                        // Silky moonlight-violet Fresnel rim sheen on dark velvet fur (strictly PawBlack & SantaPaws!)
+                        double rim = 1.0 - nz * inv;
+                        if (rim > 0.34)
+                            color = Blend(color, RGB(0x5a4f88), Ease.Ramp(rim, 0.34, 0.88) * 0.42);
+                    }
+                    else if (isSlopCgi && id != Acc && id != Acc2 && id != Acc3 && id != Yarn)
+                    {
+                        // Subtle Illumination CGI fur rim-scattering & plush velvet depth strictly on Group 2!
+                        double rim = 1.0 - nz * inv;
+                        if (rim > 0.42)
+                        {
+                            int lumC = ((color >> 16) & 255) * 3 + ((color >> 8) & 255) * 6 + (color & 255);
+                            if (lumC < 1900)
+                                color = Blend(color, RGB(0xebe4dc), Ease.Ramp(rim, 0.42, 0.92) * 0.24);
+                            else
+                                color = Blend(color, RGB(0xcad5e6), Ease.Ramp(rim, 0.48, 0.95) * 0.16);
+                        }
+                    }
                     if (id != Trunk && id != Ear)
                     {
                         byte n1 = bp[gap], n2 = bp[-gap], n3 = bp[gapW], n4 = bp[-gapW];
                         if (n1 != id || n2 != id || n3 != id || n4 != id)
                         {
+                            bool snowArm = coat == Characters.Snowball && (id == Leg || id == Leg + 1 || id == Tip || id == Tip + 1);
+                            bool gidgetPaw = coat == Characters.Gidget && (id == Leg || id == Leg + 1 || id == Tip || id == Tip + 1);
+                            bool chibiArm = spec.Body == BodyArchetype.Chibi && (id == Leg || id == Leg + 1 || id == Tip || id == Tip + 1);
+                            bool heroLimb = isHero && (id >= Leg && id < Acc);
+                            bool whiteCatPaw = isPawWhite && (id == Leg || id == Leg + 1 || id == Tip || id == Tip + 1);
                             double cw = 0, t;
-                            if (n1 != id) { t = CreaseWeightFast(id, n1, zc - dp[gap]); if (t > cw) cw = t; }
-                            if (n2 != id) { t = CreaseWeightFast(id, n2, zc - dp[-gap]); if (t > cw) cw = t; }
-                            if (n3 != id) { t = CreaseWeightFast(id, n3, zc - dp[gapW]); if (t > cw) cw = t; }
-                            if (n4 != id) { t = CreaseWeightFast(id, n4, zc - dp[-gapW]); if (t > cw) cw = t; }
-                            if (cw > .02) color = Blend(color, seam, cw);
+                            if (n1 != id) { t = CreaseWeightFast(id, n1, zc - dp[gap], snowArm, gidgetPaw, chibiArm, heroLimb, whiteCatPaw); if (t > cw) cw = t; }
+                            if (n2 != id) { t = CreaseWeightFast(id, n2, zc - dp[-gap], snowArm, gidgetPaw, chibiArm, heroLimb, whiteCatPaw); if (t > cw) cw = t; }
+                            if (n3 != id) { t = CreaseWeightFast(id, n3, zc - dp[gapW], snowArm, gidgetPaw, chibiArm, heroLimb, whiteCatPaw); if (t > cw) cw = t; }
+                            if (n4 != id) { t = CreaseWeightFast(id, n4, zc - dp[-gapW], snowArm, gidgetPaw, chibiArm, heroLimb, whiteCatPaw); if (t > cw) cw = t; }
+                            if (cw > .02) color = Blend(color, whiteCatPaw ? RGB(0x9a9db4) : seam, cw);
                         }
                     }
                     *ip = color;
