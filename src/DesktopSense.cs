@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -460,10 +461,21 @@ static class DesktopSense
         return GetGUIThreadInfo(0, ref gt) && (gt.flags & 0x14) != 0;
     }
 
+    static int fullscreenPolling;
+    static volatile bool fullscreenActive;
+
+    // Returns the last known state and refreshes it on a pool thread. Calling SHQueryUserNotificationState repeatedly on
+    // a thread that owns windows makes Windows flag them as hung once the mouse rests ~5s: opaque black ghost + busy cursor.
     public static bool IsFullscreenAppActive()
     {
-        int q;
-        return SHQueryUserNotificationState(out q) == 0 && (q == 2 || q == 3);
+        if (Interlocked.CompareExchange(ref fullscreenPolling, 1, 0) == 0)
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                int q;
+                fullscreenActive = SHQueryUserNotificationState(out q) == 0 && (q == 2 || q == 3);
+                Interlocked.Exchange(ref fullscreenPolling, 0);
+            });
+        return fullscreenActive;
     }
 
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
