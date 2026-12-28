@@ -98,7 +98,7 @@ let sizeScales = [0.46, 0.70, 1.06, 1.42, 1.78]
 
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let store = UserDefaults.standard
-    let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    var status: NSStatusItem!
     var overlays: [Overlay] = [], desktop = CGRect.zero, density = 2.0
     var sounds: [String: NSSound] = [:]
     var activity: NSObjectProtocol?
@@ -123,6 +123,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let icon = NSImage(contentsOf: Bundle.main.url(forResource: "brand_icon", withExtension: "png")!)!
         icon.size = NSSize(width: 18, height: 18)
+        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         status.button!.image = icon
         status.button!.toolTip = "MyCursorPet"
         status.menu = NSMenu()
@@ -267,7 +268,7 @@ if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--test" {
     let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
     if others.contains(where: { $0 != .current }) { exit(0) }
     let delegate = App()
-    NSApplication.shared.delegate = delegate
+    NSApplication.shared.delegate = delegate // a weak reference
     NSApplication.shared.setActivationPolicy(.accessory)
-    NSApplication.shared.run()
+    withExtendedLifetime(delegate) { NSApplication.shared.run() }
 }
