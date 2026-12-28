@@ -1,6 +1,6 @@
 name: Release
 
-# Pushing a tag such as v2.0.0 builds all three editions from that commit and publishes them.
+# Pushing a tag such as v1.0.0 builds all three editions from that commit and publishes them.
 # The tag's message becomes the release notes. A ci/** branch runs the same builds without publishing.
 on:
   push:

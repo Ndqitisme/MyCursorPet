@@ -121,8 +121,8 @@ Mở `/pet/` để xem thử từng nhân vật và sao chép thẻ nhúng. Tran
 Tạo tag có ghi chú rồi đẩy lên. GitHub Actions (`.github/workflows/release.yml`) dựng cả ba bản từ đúng commit đó và đăng lên Releases; nội dung ghi chú của tag là nội dung bản phát hành.
 
 ```powershell
-git tag -a v2.1.0 -F ghi-chu.md --cleanup=verbatim
-git push origin v2.1.0
+git tag -a v1.1.0 -F ghi-chu.md --cleanup=verbatim
+git push origin v1.1.0
 ```
 
 ## Thao tác & Phím tắt
