@@ -42,6 +42,8 @@ sealed class PetStageRenderer : IDisposable
             dt = input.dt,
             x = input.pointer.X - area.X,
             y = input.pointer.Y - area.Y,
+            asideX = input.aside.X,
+            asideY = input.aside.Y,
             width = area.Width,
             height = area.Height,
             unit = unit,

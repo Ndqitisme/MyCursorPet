@@ -20,7 +20,7 @@ sealed class Locale
     public string LookFurLabel, LookEyeLabel, LookResetBtn, ReactionsResetBtn, ShowcaseBtn;
     public string SafeClearanceLabel, MarkerStyleLabel, ToggleHotkeyLabel, HotkeyRecordPrompt, HotkeyConflictMsg, DropPackOverlay;
     public string SettingsPageGeneral, SettingsPageHotkeys, HotkeyZoomLabel;
-    public string YarnLabel, CaptureHideLabel, HideTypingLabel, HideFullscreenLabel, ShrinkMenuLabel, AllowSleepLabel, ReactSystemLabel, StartLoginLabel;
+    public string YarnLabel, CaptureHideLabel, HideTypingLabel, HideFullscreenLabel, ShrinkMenuLabel, AllowSleepLabel, AvoidTextLabel, FindSpaceLabel, ReactSystemLabel, StartLoginLabel;
     public string CursorSection, CursorSafeNote, CursorImport, CursorImportShort, CursorAdvancedBtn, FullCursorPackLabel, LaserTrailLabel, ToyReactionLabel, CursorDialogTitle;
     public string CursorEditorTitle, CursorEditorPickBtn, CursorEditorAutoFill, CursorEditorClearRole, CursorEditorResetAll, CursorEditorHotspotAuto, CursorEditorHotspotHint, CursorEditorApply, CursorEditorCancel;
     public string CursorEditorAutoDesc, CursorEditorErrSize, CursorEditorErrDecode;
@@ -156,6 +156,8 @@ sealed class Locale
             HideFullscreenLabel = "Ẩn khi toàn màn hình",
             ShrinkMenuLabel = "Thu nhỏ khi mở menu",
             AllowSleepLabel = "Tự ngủ khi rảnh",
+            AvoidTextLabel = "Tránh che chữ",
+            FindSpaceLabel = "Đứng vào chỗ trống",
             ReactSystemLabel = "Phản ứng hệ thống",
             StartLoginLabel = "Chạy cùng Windows",
             LanguageSection = "Ngôn ngữ giao diện",
@@ -331,6 +333,8 @@ sealed class Locale
             HideFullscreenLabel = "Hide in fullscreen",
             ShrinkMenuLabel = "Shrink near menus",
             AllowSleepLabel = "Nap when idle",
+            AvoidTextLabel = "Keep off text",
+            FindSpaceLabel = "Stand in clear space",
             ReactSystemLabel = "System reactions",
             StartLoginLabel = "Start with Windows",
             LanguageSection = "Interface Language",
@@ -506,6 +510,8 @@ sealed class Locale
             HideFullscreenLabel = "全屏游戏隐藏",
             ShrinkMenuLabel = "菜单打开缩小",
             AllowSleepLabel = "空闲自动打盹",
+            AvoidTextLabel = "避开文字",
+            FindSpaceLabel = "停在空白处",
             ReactSystemLabel = "系统状态联动",
             StartLoginLabel = "开机自动启动",
             LanguageSection = "界面语言",
@@ -681,6 +687,8 @@ sealed class Locale
             HideFullscreenLabel = "全螢幕自動隱藏",
             ShrinkMenuLabel = "開啟選單縮小",
             AllowSleepLabel = "閒置自動打盹",
+            AvoidTextLabel = "避開文字",
+            FindSpaceLabel = "停在空白處",
             ReactSystemLabel = "系統狀態聯動",
             StartLoginLabel = "開機自動啟動",
             LanguageSection = "介面語言",
@@ -856,6 +864,8 @@ sealed class Locale
             HideFullscreenLabel = "全画面アプリで非表示",
             ShrinkMenuLabel = "メニュー表示で縮小",
             AllowSleepLabel = "待機時にうたた寝",
+            AvoidTextLabel = "文字を隠さない",
+            FindSpaceLabel = "空いた場所で待機",
             ReactSystemLabel = "システム反応",
             StartLoginLabel = "Windows起動時に実行",
             LanguageSection = "表示言語",
@@ -1031,6 +1041,8 @@ sealed class Locale
             HideFullscreenLabel = "전체화면 자동 숨김",
             ShrinkMenuLabel = "메뉴 근처 축소",
             AllowSleepLabel = "대기 시 낮잠 자기",
+            AvoidTextLabel = "글자 가리지 않기",
+            FindSpaceLabel = "빈 곳에 서기",
             ReactSystemLabel = "시스템 상태 반응",
             StartLoginLabel = "Windows 시작 시 실행",
             LanguageSection = "인터페이스 언어",

@@ -117,6 +117,7 @@ partial class DesktopCat : Form
     public class Input
     {
         public Point pointer;
+        public PointF aside;
         public int press, scroll, volume, toy, disabledReactions;
         public bool grab, busy, reset, toyReaction, typed, bongoOnType, wearGlasses, sweatDrop, safeClickClearance;
         public string demo, customBubble;
@@ -218,8 +219,8 @@ partial class DesktopCat : Form
 
     // Shared volatile settings read lock-free on the VSync render thread
     volatile bool paused, hidePet, yarn = true, hideFromCapture = true, laserTrail = true, toyReaction = true;
-    volatile bool hideWhileTyping = true, bongoOnType, hideOnFullscreen = true, shrinkOnMenu = true, showBones;
-    volatile bool allowSleep = true, reactSystem = true;
+    volatile bool hideWhileTyping = true, bongoOnType = true, hideOnFullscreen = true, shrinkOnMenu = true, showBones;
+    volatile bool allowSleep = true, reactSystem = true, avoidText = true, findSpace = true;
     volatile int coat = Characters.Solalion, selected = 2, opacityIdx = 4, lang, cursorToy = CursorToys.Signature;
     volatile int idleToyMode = IdleToys.Any, powerOverride = 0, studioTheme = 0;
     volatile int shadingMode = 0, outlineStyle = 0, customFurRgb = -1, customEyeRgb = -1;
@@ -404,6 +405,8 @@ partial class DesktopCat : Form
             HideOnFullscreen = hideOnFullscreen,
             ShrinkOnMenu = shrinkOnMenu,
             AllowSleep = allowSleep,
+            AvoidText = avoidText,
+            FindSpace = findSpace,
             ReactSystem = reactSystem,
             StartAtLogin = DesktopSense.GetStartAtLogin(),
             ShowBones = showBones,
@@ -842,7 +845,8 @@ partial class DesktopCat : Form
                 captureWithPet ? 1 : 0, squadCount, musicDance ? 1 : 0, contextAware ? 1 : 0,
                 eyeRest20 ? 1 : 0, hydrationRem ? 1 : 0, wearGlassesManual ? 1 : 0, fullCursorPack ? 1 : 0, bongoOnType ? 1 : 0,
                 shadingMode, outlineStyle, customFurRgb, customEyeRgb, reactionMask,
-                Hotkeys.Mods(Hotkeys.Pause), Hotkeys.Key(Hotkeys.Pause), markerRgb, markerSizeStep, safeClickClearance ? 1 : 0
+                Hotkeys.Mods(Hotkeys.Pause), Hotkeys.Key(Hotkeys.Pause), markerRgb, markerSizeStep, safeClickClearance ? 1 : 0,
+                avoidText ? 1 : 0, findSpace ? 1 : 0
             };
             string[] parts = new string[nums.Length];
             for (int i = 0; i < nums.Length; i++)
@@ -954,6 +958,8 @@ partial class DesktopCat : Form
                     if (TryReadInt(parts, 36, out v) && (v == -1 || (v >= 0 && v <= 0xFFFFFF))) markerRgb = v;
                     if (TryReadInt(parts, 37, out v) && v >= 0 && v <= 2) markerSizeStep = v;
                     if (TryReadInt(parts, 38, out v)) safeClickClearance = v != 0;
+                    if (TryReadInt(parts, 39, out v)) avoidText = v != 0;
+                    if (TryReadInt(parts, 40, out v)) findSpace = v != 0;
 
                     for (int li = 3; li < lines.Length; li++)
                         if (!Hotkeys.TryParseLine(lines[li].Trim())) customSuite.TryParseLine(lines[li].Trim());
@@ -1177,6 +1183,8 @@ partial class DesktopCat : Form
         studio.HideFullscreenToggled += delegate { hideOnFullscreen = !hideOnFullscreen; SaveOptions(); SyncStudio(); };
         studio.ShrinkMenuToggled += delegate { shrinkOnMenu = !shrinkOnMenu; SaveOptions(); SyncStudio(); };
         studio.AllowSleepToggled += delegate { allowSleep = !allowSleep; SaveOptions(); SyncStudio(); };
+        studio.AvoidTextToggled += delegate { avoidText = !avoidText; SaveOptions(); SyncStudio(); };
+        studio.FindSpaceToggled += delegate { findSpace = !findSpace; SaveOptions(); SyncStudio(); };
         studio.ReactSystemToggled += delegate
         {
             reactSystem = !reactSystem;
@@ -1917,6 +1925,7 @@ partial class DesktopCat : Form
                 Stopwatch clock = Stopwatch.StartNew();
                 double lastTime = 0, raiseAt = 0, senseAt = 0, audioSenseAt = 0, ctxSenseAt = 0, lastVolKey = -1, lastTypingAt = -100, fireworkUntil = -1;
                 int priorButtons = 0, priorVol = 0, frameCount = 0, highCpuStreak = 0;
+                var guard = new SpaceGuard();
                 Point dragAnchor = Point.Empty, prevStatsPt = Point.Empty;
                 bool dragging = false, ideActive = false, lowBattOrHot = false;
                 float lastRawPeak = 0f, musicPeakSmooth = 0f;
@@ -2322,6 +2331,21 @@ partial class DesktopCat : Form
                                 yarnBallOutFlag = false;
                                 SafeBeginInvoke(new Action(SyncStudio));
                             }
+                        }
+
+                        // A pinned screenshot or the yarn ball already gives the pet a place of its own.
+                        if (input.pointer == cursor.pos && ready && !studioVisibleFlag && !trayMenuVisibleFlag && (avoidText || findSpace))
+                        {
+                            input.aside = guard.Step(now, dt, cursor.pos, curVis ? SpaceGuard.Classify(cursor.cursor) : PointerKind.Arrow,
+                                (edge & 1) != 0, (buttons & 1) != 0, frameVWheel != 0 || frameHWheel != 0, typedThisFrame,
+                                new PointF((float)stage.PetScreenX, (float)stage.PetScreenY), !hideFromCapture || tempExposeForCapture,
+                                sizeScales[Math.Max(0, Math.Min(sizeScales.Length - 1, selected))] * dpi, dpi, avoidText, findSpace);
+                            if (guard.Selecting) input.grab = false;
+                        }
+                        else
+                        {
+                            guard.Reset();
+                            input.aside = PointF.Empty;
                         }
                     }
 
@@ -3123,6 +3147,7 @@ partial class DesktopCat : Form
         if (effects.Volume != 60)
             throw new InvalidDataException("Continuous Volume 60 failed: got " + effects.Volume);
         Hotkeys.RunSelfTest();
+        SpaceGuard.RunSelfTest();
 
         // 10e. Verify fresh default character is Solalion (39, "solalion", Solar Hero, Group 3) without reordering IDs
         if (initialDefaultCoat != Characters.Solalion ||

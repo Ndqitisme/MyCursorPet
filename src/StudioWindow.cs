@@ -36,7 +36,7 @@ sealed class StudioWindow : Form
         public int ShadingMode, OutlineStyle, CustomFurRgb, CustomEyeRgb, ReactionMask;
         public int MarkerRgb, MarkerSizeStep;
         public bool Yarn, HideFromCapture, Paused, LaserTrail, ToyReaction, SafeClickClearance, HidePet, FullCursorPack, HasCustomSuite;
-        public bool HideWhileTyping, BongoOnType, HideOnFullscreen, ShrinkOnMenu, AllowSleep, ReactSystem, StartAtLogin, ShowBones, YarnBallOut;
+        public bool HideWhileTyping, BongoOnType, HideOnFullscreen, ShrinkOnMenu, AllowSleep, AvoidText, FindSpace, ReactSystem, StartAtLogin, ShowBones, YarnBallOut;
         public bool CaptureWithPet, SpotlightOn, MagnifierOn, PresHudOn, MusicDance, EyeRest20, HydrationRem, ContextAware;
         public string CustomCursorPath, PomodoroBadge, StatsSummary;
         public float Dpi;
@@ -78,6 +78,8 @@ sealed class StudioWindow : Form
     public event Action HideFullscreenToggled;
     public event Action ShrinkMenuToggled;
     public event Action AllowSleepToggled;
+    public event Action AvoidTextToggled;
+    public event Action FindSpaceToggled;
     public event Action ReactSystemToggled;
     public event Action StartLoginToggled;
     public event Action<int> LangPicked;
@@ -185,7 +187,7 @@ sealed class StudioWindow : Form
     State current = new State
     {
         Coat = Characters.Solalion, Dpi = 1f, Size = 2, Volume = 35, OpacityIndex = 4, CursorToy = CursorToys.Signature,
-        IdleToyMode = IdleToys.Any, LaserTrail = true, ToyReaction = true, AllowSleep = true, ReactSystem = true,
+        IdleToyMode = IdleToys.Any, LaserTrail = true, ToyReaction = true, AllowSleep = true, AvoidText = true, FindSpace = true, BongoOnType = true, ReactSystem = true,
         CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All,
         MarkerRgb = -1, MarkerSizeStep = 1
     };
@@ -1990,12 +1992,13 @@ sealed class StudioWindow : Form
                     if (recordZones) AddZone(tr, "theme", i);
                 }
 
-                // 2x4 Smart Switches
+                // 2x5 Smart Switches
                 string[] sLabels =
                 {
                     loc.YarnLabel, loc.CaptureHideLabel,
                     loc.HideTypingLabel, loc.HideFullscreenLabel,
                     loc.ShrinkMenuLabel, loc.AllowSleepLabel,
+                    loc.AvoidTextLabel, loc.FindSpaceLabel,
                     loc.ReactSystemLabel, loc.StartLoginLabel
                 };
                 string[] sTags =
@@ -2003,6 +2006,7 @@ sealed class StudioWindow : Form
                     "yarn", "captureHide",
                     "hideTyping", "hideFullscreen",
                     "shrinkMenu", "allowSleep",
+                    "avoidText", "findSpace",
                     "reactSystem", "startLogin"
                 };
                 bool[] sVals =
@@ -2010,11 +2014,12 @@ sealed class StudioWindow : Form
                     current.Yarn, current.HideFromCapture,
                     current.HideWhileTyping, current.HideOnFullscreen,
                     current.ShrinkOnMenu, current.AllowSleep,
+                    current.AvoidText, current.FindSpace,
                     current.ReactSystem, current.StartAtLogin
                 };
                 float sy0 = thCard.Bottom + 7, sColGap = 10f, sRowGap = 6f;
                 float sw2 = (rw - sColGap) / 2f, sh2 = 34f;
-                for (int i = 0; i < 8; i++)
+                for (int i = 0; i < sTags.Length; i++)
                 {
                     int col = i % 2, row = i / 2;
                     var sr = new RectangleF(rx + col * (sw2 + sColGap), sy0 + row * (sh2 + sRowGap), sw2, sh2);
@@ -2029,7 +2034,7 @@ sealed class StudioWindow : Form
                     if (recordZones) AddZone(sr, sTags[i], 0);
                 }
 
-                float langY = sy0 + 4 * sh2 + 3 * sRowGap + 7;
+                float langY = sy0 + 5 * sh2 + 4 * sRowGap + 7;
                 var langCard = new RectangleF(rx, langY, rw, 80);
                 FillRound(g, langCard, 12f, card, border, 1.05f);
                 g.DrawString(loc.LanguageSection, secFont, mutedB, new RectangleF(langCard.X + 14, langCard.Y + 6, 220, 16), fmtL);
@@ -2463,6 +2468,8 @@ sealed class StudioWindow : Form
         if (tag == "hideFullscreen") { if (HideFullscreenToggled != null) HideFullscreenToggled(); return; }
         if (tag == "shrinkMenu") { if (ShrinkMenuToggled != null) ShrinkMenuToggled(); return; }
         if (tag == "allowSleep") { if (AllowSleepToggled != null) AllowSleepToggled(); return; }
+        if (tag == "avoidText") { if (AvoidTextToggled != null) AvoidTextToggled(); return; }
+        if (tag == "findSpace") { if (FindSpaceToggled != null) FindSpaceToggled(); return; }
         if (tag == "reactSystem") { if (ReactSystemToggled != null) ReactSystemToggled(); return; }
         if (tag == "startLogin") { if (StartLoginToggled != null) StartLoginToggled(); return; }
         if (tag == "lang") { if (LangPicked != null) LangPicked(idx); return; }

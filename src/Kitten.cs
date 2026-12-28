@@ -18,6 +18,7 @@ internal static class ReactionFlags
 internal struct FrameInput
 {
     public double time,dt,x,y,width,height,unit,dpi,musicPeak;
+    public double asideX,asideY; // where to stand relative to x,y; zero keeps the usual place beside the pointer
     public int press,scroll,volume,toy,idleToyMode,coat,disabledReactions;
     public bool grab,busy,reset,fastRest,toyReaction,allowSleep,typed,bongoOnType,wearGlasses,sweatDrop,safeClickClearance;
     public string demo,customBubble;
@@ -37,6 +38,7 @@ internal sealed partial class Kitten
     public double x,y;
 
     Posture body,previous;
+    V watch; // from the standing place back to the real pointer, so the eyes stay on it
     V restAnchor,centerOfPlay,jumpFrom,jumpTo,jumpSlideVel,driftSlideVel;
     double rest,age,blend,stride,fast,slow,look,blink,pause,lookX,lookY;
     double busyAge,hold,heldTime,releaseTime,quietWheel,rollSpeed,rollPhase,scrollEnergy,step;
@@ -56,6 +58,7 @@ internal sealed partial class Kitten
     double duration;
     bool initialized,standing,fastWake,pouncePreview,jumpLaunched,quickRest,petWasSitting,driftPreview;
     bool approachActive,approachWillPounce,idleQuirkTried,idleQuirkPlaying;
+    const double AsideRadius=12;
     public double CalmTime { get { return calmTime; } }
     public double StillTime { get { return stillTime; } }
 
@@ -348,7 +351,7 @@ internal sealed partial class Kitten
 
     void Aim(ref Posture p,double dt,double weight)
     {
-        V aim=path.cursor+path.velocity*.12-path.center;
+        V aim=path.cursor+watch+path.velocity*.12-path.center;
         double yaw=Ease.Delta(Math.Atan2(aim.x,aim.z)-path.yaw);
         double gaze=Ease.Bound(yaw,-.85,.85);
         double attention=Ease.Follow(18,dt);
@@ -400,9 +403,12 @@ internal sealed partial class Kitten
         if(!allowVol)f.volume=0;
         if(!allowBusy)f.busy=false;
 
+        bool stepAside=f.asideX!=0||f.asideY!=0;
+        bool clearance=f.safeClickClearance&&!stepAside;
         if(f.fastRest)path.RestRadius=Pursuit.Radius;
-        else if(f.safeClickClearance)path.RestRadius=Pursuit.Radius*1.62;
-        else if(path.RestRadius>55.0)path.RestRadius=Pursuit.Radius;
+        else if(stepAside)path.RestRadius=AsideRadius;
+        else if(clearance)path.RestRadius=Pursuit.Radius*1.62;
+        else if(path.RestRadius>55.0||path.RestRadius==AsideRadius)path.RestRadius=Pursuit.Radius;
 
         double unit=f.unit>0?f.unit:1;
         double curCatX=path.center.x*unit;
@@ -414,6 +420,7 @@ internal sealed partial class Kitten
         bool inPetZone=(hoverX*hoverX)/(46.0*46.0)+(hoverY*hoverY)/(40.0*40.0)<=1.0;
         bool inPetExit=(hoverX*hoverX)/(60.0*60.0)+(hoverY*hoverY)/(52.0*52.0)<=1.0;
         double visibleGap=Pursuit.Visible(point-path.center);
+        if(stepAside&&visibleGap>path.RestRadius+8)inPetZone=inPetExit=false; // still on its way: do not settle under the pointer
         double restMove=Pursuit.Visible(point-restAnchor);
 
         bool eventNow=f.grab||f.press!=0||f.scroll!=0||f.volume!=0;
@@ -422,13 +429,13 @@ internal sealed partial class Kitten
         // immediate space (e.g. reaching over to pet its head), hold the body still and track
         // with eyes/head instead of dodging or backing away, while still letting a walking cat
         // finish approaching a distant stopped cursor!
-        double safeExtra=(!f.fastRest&&f.safeClickClearance)?(path.RestRadius-Pursuit.Radius):0;
-        bool tooCloseForSafe=!f.fastRest&&f.safeClickClearance&&(point-path.center).Length<path.RestRadius-1.5&&!inPetZone;
-        bool inDeadzone=!f.fastRest&&!eventNow&&!idleQuirkPlaying&&!tooCloseForSafe&&(
+        double safeExtra=(!f.fastRest&&clearance)?(path.RestRadius-Pursuit.Radius):0;
+        bool tooCloseForSafe=!f.fastRest&&clearance&&(point-path.center).Length<path.RestRadius-1.5&&!inPetZone;
+        bool inDeadzone=!f.fastRest&&!eventNow&&!path.pivoting&&!idleQuirkPlaying&&!tooCloseForSafe&&(
             (inPetZone&&path.screenSpeed<560)||
-            ((action=="idle"||action=="sit")&&visibleGap<path.RestRadius+28&&path.screenSpeed<480)||
+            ((action=="idle"||action=="sit")&&visibleGap<path.RestRadius+(stepAside?8:28)&&path.screenSpeed<480)||
             (action=="walk"&&visibleGap<=path.RestRadius+2&&path.screenSpeed<480));
-        bool sitWatch=!f.fastRest&&action=="sit"&&!eventNow&&!idleQuirkPlaying&&!tooCloseForSafe&&visibleGap<108+safeExtra;
+        bool sitWatch=!f.fastRest&&action=="sit"&&!eventNow&&!idleQuirkPlaying&&!tooCloseForSafe&&visibleGap<(stepAside?path.RestRadius+8:108+safeExtra);
         bool moved=f.fastRest?restMove>2.5:(restingSleep?(!inPetZone&&restMove>34):(!sitWatch&&!inDeadzone&&restMove>2.5));
         // Tiny accidental mouse nudge while sleeping triggers a lazy ear-twitch & eye-slit peek without yanking awake!
         if(!f.fastRest&&restingSleep&&!eventNow&&restMove>2.5&&restMove<=34&&path.screenSpeed>12)
@@ -630,7 +637,7 @@ internal sealed partial class Kitten
                 if(!pouncePreview)
                 {
                     double rem=Pursuit.Visible(point-path.center);
-                    double keepRunDist=(!f.fastRest&&f.safeClickClearance)?(path.RestRadius+38.0):80.0;
+                    double keepRunDist=(!f.fastRest&&clearance)?(path.RestRadius+38.0):80.0;
                     keepRunning=rem>keepRunDist;
                     V exitVel=Pursuit.Forward(jumpYaw)*(keepRunning?Math.Min(680,rem*2.2):35);
                     path.LandAt(path.center,jumpYaw,exitVel);
@@ -780,7 +787,7 @@ internal sealed partial class Kitten
             if(age>=.72)
             {
                 double rem=Pursuit.Visible(point-path.center);
-                double keepRunDist=(!f.fastRest&&f.safeClickClearance)?(path.RestRadius+38.0):80.0;
+                double keepRunDist=(!f.fastRest&&clearance)?(path.RestRadius+38.0):80.0;
                 bool keepRunning=rem>keepRunDist;
                 V exitVel=Pursuit.Forward(path.yaw)*(keepRunning?Math.Min(420,rem*1.8):25);
                 path.LandAt(path.center,path.yaw,exitVel);
@@ -846,7 +853,7 @@ internal sealed partial class Kitten
             bool preyToy=activeToy==CursorToys.Laser||activeToy==CursorToys.Mouse||activeToy==CursorToys.Sword;
             bool playToy=activeToy==CursorToys.Yarn||activeToy==CursorToys.Feather||activeToy==CursorToys.Book||activeToy==CursorToys.Signature;
             double pounceGap=preyToy?375:playToy?410:440;
-            if(!f.safeClickClearance&&visibleGap>145&&!approachActive&&action!="run")
+            if(!clearance&&!stepAside&&visibleGap>145&&!approachActive&&action!="run")
                 path.RestRadius=35+rng.NextDouble()*19;
             if(allowPounce)
             {
@@ -892,7 +899,8 @@ internal sealed partial class Kitten
             runApproachTime=0;
         }
         if(f.fastRest)path.RestRadius=Pursuit.Radius;
-        else if(f.safeClickClearance)path.RestRadius=Pursuit.Radius*1.62;
+        else if(stepAside)path.RestRadius=AsideRadius;
+        else if(clearance)path.RestRadius=Pursuit.Radius*1.62;
         V pursuer=point;
         if(willHold)pursuer+=new V(0,0,7.5/Axes.Below);
         bool brake=shakes.Count>=2||action=="purr360";
@@ -1574,7 +1582,9 @@ internal sealed partial class Kitten
         double dt=Ease.Bound(f.dt,.001,.06);
         double unit=f.unit>0?f.unit:1;
         V pixels=new V(f.x,0,f.y);
-        V point=Plane(pixels,unit);
+        V aside=Plane(new V(f.asideX,0,f.asideY),unit);
+        V point=Plane(pixels,unit)+aside;
+        watch=new V()-aside;
         if(!initialized||f.reset)
         {
             Reset(point,pixels,f.time);
