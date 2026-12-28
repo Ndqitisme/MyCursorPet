@@ -14,50 +14,31 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 // Testable Tray Click State Router:
-// - Single left-click (after double-click debounce) -> Open Cat-Eared Popover Menu
-// - Right-click -> Open Cat-Eared Popover Menu immediately
-// - Double left-click -> Cancel pending menu open & open/focus StudioWindow (NEVER quits the app!)
+// - Single click (left or right) -> Open Cat-Eared Popover Menu immediately
+// - Double left-click -> Replace the menu with StudioWindow (NEVER quits the app!)
 internal sealed class TrayClickRouter
 {
-    bool pendingMenu;
-    Point pendingPos;
     DateTime suppressLeftUntilUtc = DateTime.MinValue;
     public Action<Point> OpenMenu;
     public Action OpenStudio;
 
-    public bool HasPendingMenu { get { return pendingMenu; } }
-
     public void OnLeftClick(Point pt, bool menuVisibleOrJustClosed, DateTime nowUtc)
     {
-        if (menuVisibleOrJustClosed || nowUtc < suppressLeftUntilUtc)
-        {
-            pendingMenu = false;
-            return;
-        }
-        pendingPos = pt;
-        pendingMenu = true;
+        if (menuVisibleOrJustClosed || nowUtc < suppressLeftUntilUtc) return;
+        if (OpenMenu != null) OpenMenu(pt);
     }
 
     public void OnRightClick(Point pt, bool menuVisibleOrJustClosed)
     {
-        pendingMenu = false;
         if (menuVisibleOrJustClosed) return;
         if (OpenMenu != null) OpenMenu(pt);
     }
 
     public void OnDoubleClick(DateTime nowUtc, int doubleClickMs)
     {
-        pendingMenu = false;
         // Suppress trailing WM_LBUTTONUP / MouseClick after a double-click so TrayCatMenu NEVER pops over Studio!
         suppressLeftUntilUtc = nowUtc.AddMilliseconds(Math.Max(360, doubleClickMs + 140));
         if (OpenStudio != null) OpenStudio();
-    }
-
-    public void OnDebounceTick()
-    {
-        if (!pendingMenu) return;
-        pendingMenu = false;
-        if (OpenMenu != null) OpenMenu(pendingPos);
     }
 }
 
@@ -1011,7 +992,7 @@ partial class DesktopCat : Form
         // - Single click (left or right) -> Cat-Eared Popover Menu (with Quit button inside)
         // - Double left-click -> Open/Focus StudioWindow (NEVER quit, NEVER pop menu on trailing MouseUp!)
         trayClickTimer.Interval = Math.Max(220, Math.Min(340, SystemInformation.DoubleClickTime));
-        trayClickTimer.Tick += delegate { trayClickTimer.Stop(); trayRouter.OnDebounceTick(); };
+        trayClickTimer.Tick += delegate { trayClickTimer.Stop(); trayCatMenu.TakeFocus(); };
         trayRouter.OpenMenu = OpenTrayCatMenuAt;
         trayRouter.OpenStudio = OpenOrFocusStudio;
 
@@ -1045,12 +1026,14 @@ partial class DesktopCat : Form
                 trayClickTimer.Stop();
                 if (trayCatMenu.Visible) trayCatMenu.CloseMenu();
                 trayRouter.OnRightClick(Cursor.Position, skip);
+                trayCatMenu.TakeFocus();
             }
             else if (e.Button == MouseButtons.Left)
             {
                 if (trayCatMenu.Visible) trayCatMenu.CloseMenu();
                 trayRouter.OnLeftClick(Cursor.Position, skip, DateTime.UtcNow);
-                if (trayRouter.HasPendingMenu) { trayClickTimer.Stop(); trayClickTimer.Start(); }
+                trayClickTimer.Stop();
+                trayClickTimer.Start();
             }
         };
         tray.MouseDoubleClick += delegate(object s, MouseEventArgs e)
@@ -1290,6 +1273,9 @@ partial class DesktopCat : Form
                     catch (Exception) { }
                 }
                 DesktopSense.OverlayCloseRequested = delegate { SafeBeginInvoke(new Action(Close)); };
+                var warmUp = new System.Windows.Forms.Timer { Interval = 2500 }; // after the pet has settled on screen
+                warmUp.Tick += delegate { warmUp.Dispose(); if (!desktopDisposed && !IsDisposed) trayCatMenu.Prepare(BuildMenuState(GetMonitorDpi(Cursor.Position))); };
+                warmUp.Start();
                 CursorToys.ForceRestoreSystemCursors(); // cursors left behind by a killed session
                 ApplyCursorToy();
                 if (showSignal != null)
@@ -2642,18 +2628,16 @@ partial class DesktopCat : Form
         var router = new TrayClickRouter { OpenMenu = pt => menuOpens++, OpenStudio = delegate { studioOpens++; } };
         DateTime t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         router.OnLeftClick(new Point(100, 100), false, t0);
-        router.OnDebounceTick();
         if (menuOpens != 1 || studioOpens != 0) throw new InvalidDataException("Tray single-click failed to open menu");
         router.OnLeftClick(new Point(100, 100), false, t0.AddSeconds(2));
         router.OnDoubleClick(t0.AddSeconds(2).AddMilliseconds(120), 500);
         // Simulate WinForms trailing 2nd WM_LBUTTONUP 40ms after MouseDoubleClick -> MUST be suppressed!
         router.OnLeftClick(new Point(100, 100), false, t0.AddSeconds(2).AddMilliseconds(160));
-        router.OnDebounceTick();
-        if (menuOpens != 1 || studioOpens != 1) throw new InvalidDataException("Tray double-click leaked trailing menu open! menuOpens=" + menuOpens);
+        if (menuOpens != 2 || studioOpens != 1) throw new InvalidDataException("Tray double-click leaked trailing menu open! menuOpens=" + menuOpens);
         router.OnRightClick(new Point(100, 100), false);
-        if (menuOpens != 2) throw new InvalidDataException("Tray right-click failed to open menu");
+        if (menuOpens != 3) throw new InvalidDataException("Tray right-click failed to open menu");
         router.OnRightClick(new Point(100, 100), true);
-        if (menuOpens != 2) throw new InvalidDataException("Tray right-click failed to suppress toggle while already open");
+        if (menuOpens != 3) throw new InvalidDataException("Tray right-click failed to suppress toggle while already open");
 
         // 2. Verify Kitten DPI/unit rescale produces smooth continuity (< 2px jump!)
         var rk = new Kitten();

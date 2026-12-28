@@ -28,6 +28,7 @@ sealed class TrayCatMenu : Form
     [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
     [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref Point at, ref Size size, IntPtr src, ref Point from, uint key, ref Blend b, uint flags);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
 
     const float LogicalW = 332f;
     const float EarUp = 22f;
@@ -81,6 +82,7 @@ sealed class TrayCatMenu : Form
     int hoverIdx = -1;
     Point lastAnchorScreen;
     DateTime lastHiddenAt = DateTime.MinValue;
+    bool awaitingFocus;
 
     IntPtr dc, dib, bits, prevObj;
     Bitmap surfaceBmp;
@@ -100,18 +102,19 @@ sealed class TrayCatMenu : Form
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
-        TopMost = true;
         AutoScaleMode = AutoScaleMode.None;
         KeyPreview = true;
         Text = "MyCursorPet Menu";
     }
+
+    protected override bool ShowWithoutActivation { get { return true; } }
 
     protected override CreateParams CreateParams
     {
         get
         {
             var cp = base.CreateParams;
-            cp.ExStyle |= 0x80000 | 0x80 | 0x8; // WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST
+            cp.ExStyle |= 0x80000 | 0x80 | 0x8; // WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST (the TopMost property would take focus on Show)
             return cp;
         }
     }
@@ -303,7 +306,34 @@ sealed class TrayCatMenu : Form
         Bounds = new Rectangle(x, y, w, h);
     }
 
+    // Shows the menu without focus, so that the second press of a double-click still reaches the tray icon: taking focus
+    // would close the flyout of hidden icons. TakeFocus follows once a double-click is ruled out.
     public void OpenAt(Point anchorScreen, MenuState s)
+    {
+        if (!Arrange(anchorScreen, s)) return;
+        awaitingFocus = true;
+        if (!Visible) Show();
+        const uint noSize = 1, noMove = 2, noActivate = 0x10;
+        SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, noSize | noMove | noActivate); // above the taskbar and its flyout
+        if (RequestPetOverlayRaise != null) RequestPetOverlayRaise();
+    }
+
+    public void TakeFocus()
+    {
+        if (!Visible || !awaitingFocus) return;
+        awaitingFocus = false;
+        SetForegroundWindow(Handle);
+        Activate();
+        if (RequestPetOverlayRaise != null) RequestPetOverlayRaise();
+    }
+
+    // Loads the fonts and portraits ahead of the first click.
+    public void Prepare(MenuState s)
+    {
+        if (surfaceBmp == null) Arrange(Point.Empty, s);
+    }
+
+    bool Arrange(Point anchorScreen, MenuState s)
     {
         state = s;
         activeGroup = Characters.GroupOf(s.Coat);
@@ -315,11 +345,7 @@ sealed class TrayCatMenu : Form
         hoverIdx = -1;
         // CRITICAL (R1-03): ensure HWND exists BEFORE UpdateLayeredWindow so first open is never 0% alpha!
         if (!IsHandleCreated) CreateHandle();
-        if (!RedrawCore()) return;
-        if (!Visible) Show();
-        SetForegroundWindow(Handle);
-        Activate();
-        if (RequestPetOverlayRaise != null) RequestPetOverlayRaise();
+        return RedrawCore();
     }
 
     public void RefreshTheme()
@@ -341,6 +367,7 @@ sealed class TrayCatMenu : Form
     {
         if (Visible)
         {
+            awaitingFocus = false;
             Hide();
             lastHiddenAt = DateTime.UtcNow;
         }
@@ -742,6 +769,17 @@ sealed class TrayCatMenu : Form
     {
         base.OnMouseLeave(e);
         if (hoverTag != "") { hoverTag = ""; hoverIdx = -1; Redraw(); }
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        // The shadow can cover the icon and catch the second press of a double-click.
+        Point at = PointToScreen(e.Location);
+        Size near = SystemInformation.DoubleClickSize;
+        if (!awaitingFocus || e.Button != MouseButtons.Left || Math.Abs(at.X - lastAnchorScreen.X) > near.Width || Math.Abs(at.Y - lastAnchorScreen.Y) > near.Height) return;
+        CloseMenu();
+        if (OpenStudioRequested != null) OpenStudioRequested();
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
