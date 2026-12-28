@@ -42,7 +42,7 @@ internal sealed partial class Kitten
 
     Posture body,previous;
     V watch; // from the standing place back to the real pointer, so the eyes stay on it
-    V restAnchor,centerOfPlay,jumpFrom,jumpTo,jumpSlideVel,driftSlideVel;
+    V restAnchor,centerOfPlay,jumpFrom,jumpTo,jumpSlideVel,driftSlideVel,spinSlideVel;
     double rest,age,blend,stride,fast,slow,look,blink,pause,lookX,lookY;
     double busyAge,hold,heldTime,releaseTime,quietWheel,rollSpeed,rollPhase,scrollEnergy,step;
     double swatTime,tapDelay,calling=-1,queued,volume,stillTime;
@@ -63,7 +63,7 @@ internal sealed partial class Kitten
     int driftSign=1,bongoSide=1;
     string action,manual;
     double duration;
-    bool initialized,standing,fastWake,pouncePreview,jumpLaunched,quickRest,petWasSitting,driftPreview;
+    bool initialized,standing,fastWake,clockwise,pouncePreview,jumpLaunched,quickRest,petWasSitting,driftPreview;
     bool approachActive,approachWillPounce,idleQuirkTried,idleQuirkPlaying;
     const double AsideRadius=12;
     public double CalmTime { get { return calmTime; } }
@@ -81,7 +81,7 @@ internal sealed partial class Kitten
         busyAge=hold=heldTime=releaseTime=quietWheel=rollSpeed=rollPhase=scrollEnergy=step=0;
         swatTime=tapDelay=queued=volume=duration=stillTime=0;calling=-1;
         earSpring=earVel=prevSpeed=peakCursorSpeed=gaitMix=0;
-        jumpFrom=jumpTo=point;jumpSlideVel=new V();driftSlideVel=new V();jumpDuration=.58;jumpHeight=44;jumpYaw=path.yaw;pounceCooldown=0;
+        jumpFrom=jumpTo=point;jumpSlideVel=new V();driftSlideVel=spinSlideVel=new V();jumpDuration=.58;jumpHeight=44;jumpYaw=path.yaw;pounceCooldown=0;
         driftCooldown=0;driftSign=1;driftPreview=false;bongoHoldTime=bongoTapAge=0;bongoSide=1;pointerStill=placeStill=1;pointerAnchor=new V(double.NaN,0,0);desk.Reset();
         runApproachTime=0;idleQuirkCooldown=6;idleQuirkAt=0;
         petCharge=petPhase=petLean=startleCooldown=sleepPeek=pupilSmooth=0;energy=.85;
@@ -200,6 +200,8 @@ internal sealed partial class Kitten
         if(name=="purr360"||name=="spinFall")
         {
             centerOfPlay=point;
+            clockwise=false;
+            spinSlideVel=new V();
             demoLock=name=="spinFall"?3.6:2.4;
             Change(name,.12);
             age=0;
@@ -568,6 +570,9 @@ internal sealed partial class Kitten
             petCharge=0;
             Change(shake==2?"spinFall":"purr360",.14);
             centerOfPlay=Plane(shakes.Middle,unit);
+            clockwise=shakes.Turn>0;
+            spinSlideVel=path.ChaseVelocity;
+            if(spinSlideVel.Length>300)spinSlideVel=spinSlideVel.Unit(V.Z)*300;
             path.pivoting=false;
             playing=true;
             petting=false;
@@ -871,7 +876,7 @@ internal sealed partial class Kitten
         }
         if(action=="spinFall")
         {
-            double target=-Math.PI/4;
+            double target=clockwise?Math.PI/4:-Math.PI/4;
             if(age>.37&&age<1.48)
                 path.yaw+=Ease.Delta(target-path.yaw)*Math.Min(1,dt/Math.Max(dt,1.44-age));
         }
@@ -938,12 +943,12 @@ internal sealed partial class Kitten
         if(action=="purr360")pursuer=centerOfPlay;
         else if(brake)pursuer=Plane(shakes.Middle,unit);
         releaseTime=Math.Max(0,releaseTime-dt);
-        bool holdStill=action=="spinFall"||pouncing||petting||startling||adv||sitWatch||inDeadzone||demoLock>0||(!f.fastRest&&petCharge>.08)||action=="playToy";
-        if((action=="spinFall"||action=="purr360")&&visibleGap>95&&!f.fastRest)
+        bool holdStill=action=="spinFall"||action=="purr360"&&!f.fastRest||pouncing||petting||startling||adv||sitWatch||inDeadzone||demoLock>0||(!f.fastRest&&petCharge>.08)||action=="playToy";
+        if(playing&&!f.fastRest)
         {
-            double pull=Ease.Limit(1.0-95.0/Math.Max(1.0,visibleGap));
-            V delta=(point-Pursuit.Forward(path.yaw)*path.RestRadius)-path.center;
-            path.center+=delta*(Ease.Follow(8.5,dt)*pull);
+            // Skids to a halt, then spins on the spot however far the pointer goes.
+            path.center+=spinSlideVel*dt;
+            spinSlideVel*=Math.Exp(-12*dt);
         }
         path.Follow(pursuer,brake?new V():path.velocity,dt,holdStill,brake,releaseTime>0);
         if(playing||pouncing||petting||startling||adv||action=="roll"||manual!=""&&manual!="stretch")return;
@@ -1044,6 +1049,9 @@ internal sealed partial class Kitten
         else TrackGait(dt);
     }
 
+    // The moves turn anticlockwise as drawn; the pet spins the way the pointer was circled.
+    Posture Spin(Posture p){return clockwise?p.Mirrored():p;}
+
     Posture BasePose(double dt)
     {
         switch(action)
@@ -1078,8 +1086,8 @@ internal sealed partial class Kitten
             case "wake":
                 return Moves.Wake(Ease.Limit(fastWake?age/.88:age/2.8));
             case "roll": return Moves.Roll(rollPhase);
-            case "purr360": return Moves.Purr(Ease.Limit(age/2.6));
-            case "spinFall": return Moves.Stumble(Ease.Limit(age/3.6));
+            case "purr360": return Spin(Moves.Purr(Ease.Limit(age/2.6)));
+            case "spinFall": return Spin(Moves.Stumble(Ease.Limit(age/3.6)));
             case "wash": return activeCoat==Characters.Snowball?Moves.SnowballCarrotChomp(Ease.Limit(age/2.45)):Moves.Wash(Ease.Limit(age/2.45));
             case "knead": return activeCoat==Characters.Snowball?Moves.SnowballBossThump(Ease.Limit(age/2.65)):Moves.Knead(Ease.Limit(age/2.65));
             case "pounce": return Moves.Pounce(Ease.Limit(age/Math.Max(.1,jumpDuration)),jumpHeight);

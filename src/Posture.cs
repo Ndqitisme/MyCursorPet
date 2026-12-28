@@ -110,6 +110,24 @@ internal struct Posture
         return p;
     }
 
+    static V Flip(V v) { return new V(-v.x,v.y,v.z); }
+    static void Swap(ref double a,ref double b) { double t=a;a=b;b=t; }
+
+    // The same pose seen in a mirror: left and right trade places and every turn runs the other way.
+    public Posture Mirrored()
+    {
+        Posture p=this;
+        p.offset=Flip(offset);p.hips=Flip(hips);p.chest=Flip(chest);p.head=Flip(head);
+        p.fl=Flip(fr);p.fr=Flip(fl);p.bl=Flip(br);p.br=Flip(bl);
+        p.look=new V(-look.x,look.y,-look.z);
+        p.yaw=-yaw;p.roll=-roll;p.hipTilt=-hipTilt;p.chestTilt=-chestTilt;
+        p.tailSide=-tailSide;p.hook=-hook;p.ripple=-ripple;p.tiltTip=-tiltTip;
+        p.gazeX=-gazeX;p.phase=-phase;
+        Swap(ref p.curlFL,ref p.curlFR);Swap(ref p.curlBL,ref p.curlBR);
+        Swap(ref p.earL,ref p.earR);Swap(ref p.spreadL,ref p.spreadR);Swap(ref p.slapL,ref p.slapR);
+        return p;
+    }
+
     public static Posture Mix(Posture a,Posture b,double t,double tail=-1)
     {
         if(tail<0)tail=t;

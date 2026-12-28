@@ -128,6 +128,9 @@ internal sealed class ShakeDetector
     public int Count {get;private set;}
     public V Middle {get;private set;}
     public double Width {get;private set;}
+    // Which way the pointer has been circling: 1 clockwise on screen, -1 the other way, 0 when it only went to and fro.
+    public int Turn {get{return Math.Abs(swirlAngle)<Math.PI?lastTurn:Math.Sign(swirlAngle);}}
+    int lastTurn;
 
     public void Clear(V v,double t,double lockout=0)
     {
@@ -139,7 +142,7 @@ internal sealed class ShakeDetector
     void ResetSwirl(V v,double t)
     {
         swirlPrev=v;swirlVel=new V();
-        swirlAngle=0;swirlDist=0;swirlStart=swirlLast=t;
+        lastTurn=0;swirlAngle=0;swirlDist=0;swirlStart=swirlLast=t;
         swirlAvgX=v.x;swirlAvgZ=v.z;swirlSamples=0;
     }
 
@@ -196,7 +199,9 @@ internal sealed class ShakeDetector
             {
                 Middle=new V(swirlAvgX/Math.Max(1,swirlSamples),0,swirlAvgZ/Math.Max(1,swirlSamples));
                 Width=Math.Min(180*sc,swirlDist/(Math.Max(1,absTurns)*Math.PI));
+                int turn=Math.Sign(swirlAngle);
                 ResetSwirl(v,t);
+                lastTurn=turn;
                 return 2;
             }
         }
