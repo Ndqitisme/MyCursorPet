@@ -186,41 +186,47 @@ internal static partial class Moves
         return new V((leg%2==0?1:-1)*width,y,z);
     }
 
-    // Authentic Illumination Snowball bipedal bunny hop & Captain Snowball rocket dash!
-    // Both hind feet push off and land together in bouncy rabbit arcs while tiny paws stay tucked
-    // on his chest and long bunny ears sweep streamlined backward during launch & sprint.
+    // Authentic Illumination Snowball bipedal upright bunny hop (00:02.0-00:03.6 & 00:31.5-00:32.3):
+    // True Squash & Stretch (coil -> stretched takeoff -> aerodynamic air tuck -> squash landing),
+    // dramatic ear sweep follow-through, synchronized hind-foot kick, fluffy dust puffs & 0px top clip!
     public static Posture SnowballHop(double gallop,double phase)
     {
         double g=Ease.Smooth(Ease.Limit(gallop));
         double t=Ease.Fraction(phase);
         Posture p=Posture.Stand();
-        double coil=Bump(t,.12,.14);
-        double air=Lift(Ease.Limit((t-.14)/.64));
-        double land=Bump(t,.86,.14);
-        double hopH=L(11.0,22.5,g);
-        p.offset.y=hopH*Math.Pow(air,.82);
-        p.pitch=L(.06,.28,g)*air-L(.06,.12,g)*coil;
-        p.hips=new V(0,22.0-3.2*coil+3.5*air-2.4*land,-6.0-3.5*g*air);
-        p.chest=new V(0,28.5-2.8*coil+4.2*air-2.2*land,2.0+4.0*g*air);
-        p.head=new V(0,48.0-3.8*coil+3.6*air-3.0*land,5.0+5.5*g*air);
-        p.scale=1+.065*air-.065*(coil+land*.8);
-        p.look=new V(0,L(.04,.16,g)*air+.06*coil,0);
-        // Tiny front paws tucked tightly up against chest during flight, reaching forward slightly on landing!
-        p.fl=new V(6.2,6.0+5.5*air,14.5+3.5*air);
-        p.fr=new V(-6.2,6.0+5.5*air,14.5+3.5*air);
-        // Synchronized long rabbit hind feet kicking clearly back together in mid-hop!
-        double hindY=L(5.5,8.5,g)*air;
-        double hindZ=L(-6.0,-20.0,g)*air+4.0*coil;
-        p.bl=new V(10.5,hindY,hindZ);
-        p.br=new V(-10.5,hindY,hindZ);
-        p.curlBL=p.curlBR=.45*air;
-        // Ears sweep sleekly backward (~45°) on takeoff & rocket sprint, bounce forward on landing!
-        double earPin=L(.16,.58,g)+L(.24,.22,g)*air-.14*land;
-        p.earL=earPin;
-        p.earR=earPin+.05*S(t);
-        p.spreadL=p.spreadR=L(.08,.26,g)*air;
-        p.snowPsycho=Ease.Ramp(g,.46,.88);
-        p.spark=Ease.Limit(.35+.65*g);
+        double coil=Bump(t,.10,.12);
+        double launch=Bump(t,.22,.13);
+        double air=Lift(Ease.Limit((t-.14)/.60));
+        double land=Bump(t,.84,.14);
+        double hopH=L(11.5,19.5,g);
+        p.offset.y=hopH*Math.Pow(air,.84);
+        // Energetic forward launch lean -> upright apex -> cushioned squash landing!
+        p.pitch=L(.14,.28,g)*launch+L(.06,.16,g)*air-L(.08,.12,g)*coil;
+        p.hips=new V(0,21.0-4.2*coil+4.2*air-4.0*land,-4.5-4.5*air);
+        p.chest=new V(0,28.5-4.4*coil+5.4*air-4.4*land,1.5+4.2*air);
+        p.head=new V(0,47.0-6.2*coil+4.6*air-6.6*land,3.5+5.0*air);
+        // Dramatic squash on coil/land + energetic stretch on launch/peak!
+        p.scale=1+.085*launch+.050*air-.095*coil-.105*land;
+        p.look=new V(0,L(-.06,.06,g)*air+.10*coil+.12*land,0);
+        // Tiny paws tuck close on launch, bounce slightly open on landing for balance
+        p.fl=new V(5.2+3.5*land,9.5+5.5*air-2.0*coil,11.5+3.5*air);
+        p.fr=new V(-5.2-3.5*land,9.5+5.5*air-2.0*coil,11.5+3.5*air);
+        // Synchronized hind feet push off diagonally like springs on Launch/Air, flatten cleanly to absorb Landing!
+        double kickBack=Math.Sin(Ease.Limit((t-.12)/.58)*Math.PI);
+        double hindY=L(4.5,8.0,g)*launch+L(6.5,11.0,g)*air;
+        double hindZ=L(-9.0,-16.0,g)*launch+L(-11.0,-22.0,g)*Math.Max(0,kickBack)+5.5*coil+5.5*land;
+        p.bl=new V(7.2,hindY,hindZ);
+        p.br=new V(-7.2,hindY,hindZ);
+        p.curlBL=p.curlBR=Ease.Limit(.92*launch+.68*air);
+        // Dramatic aerodynamic ear follow-through (REF 00:02.3!): pin sleekly back on Launch/Air, whip forward & splay on Land!
+        double earBack=L(.52,.82,g)*launch+L(.66,.92,g)*air-.24*land+.10*coil;
+        p.earL=earBack;
+        p.earR=earBack+.06*S(t);
+        p.spreadL=p.spreadR=-.16*launch-.12*air+.34*land;
+        p.snowPsycho=Ease.Ramp(g,.68,.95);
+        p.snowDust=Ease.Limit(Math.Max(Bump(t,.14,.11)*.92,Bump(t,.84,.14)*(0.88+0.12*g)));
+        p.spark=Ease.Limit(.45+.55*g);
+        p.phase=t;
         return p;
     }
 }

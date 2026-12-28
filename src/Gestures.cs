@@ -650,76 +650,106 @@ internal static partial class Moves
         return p;
     }
 
-    // Snowball signature #2: Furious Flushed-Pets Boss Rant + impatient HIND-FOOT THUMP-THUMP-THUMP!
+    // Snowball signature #2: Full Sewer-Scene Password Rant -> Instant Angelic Switch (00:18.6 - 00:31.3)!
+    // 1) Heavy-lidded sarcastic eye-roll -> 2) Head-sink Squeezed-shut scream with wide arms & foot thump ->
+    // 3) True 28-deg forward Lunge-Scream with Kubrick stare & sonic ripples -> 4) Split-second head-tilted "Follow me!" grin!
     public static Posture SnowballBossThump(double t)
     {
         Posture p=Posture.Stand();
-        double boss=Hold(t,.02,.10,.86,.98);
-        double thump=Math.Max(0,S(t*12.0))*Hold(t,.18,.26,.76,.86);
-        double jitter=S(t*26.0)*boss;
-        p.hips=new V(.5*jitter,21.5-2.0*thump,-5.0);
-        p.chest=new V(-.5*jitter,30.5+2.4*boss-1.6*thump,1.5);
-        p.head=new V(.8*jitter,49.5+1.8*boss-2.2*thump,4.5);
-        p.look=new V(.06*jitter,-.06*boss,.08*S(t*6.0)*boss);
-        // Little white fists puffed aggressively at chest/hips!
-        p.fl=new V(7.5+2.5*thump,12.0+4.0*thump,16.0);
-        p.fr=new V(-7.5-2.5*thump,12.0+4.0*thump,16.0);
-        p.bl=new V(10.5,0,-2.0);
-        // Right hind foot stamps repeatedly off the ground ("THUMP! THUMP! THUMP!")
-        p.br=new V(-11.2,11.5*thump,2.5*thump);
-        p.earL=.14*boss; p.earR=.26*boss;
-        p.spreadL=.12*boss; p.spreadR=.24*boss;
-        p.scale=1+.045*boss-.05*(1-thump)*Hold(t,.22,.26,.74,.78);
-        p.snowPsycho=boss;
-        p.mouth=.75*boss;
-        p.snowNose=S(t*22.0)*boss;
-        p.spark=boss;
+        double heavyPh=Hold(t,.02,.08,.24,.30);
+        double sqzPh=Hold(t,.28,.34,.50,.55);
+        double lungePh=Hold(t,.52,.57,.74,.78);
+        double angelPh=Hold(t,.77,.81,.95,1.0);
+        double thump=Math.Max(0,S(t*14.0))*Hold(t,.30,.34,.54,.58);
+        double jitter=S(t*30.0)*(sqzPh*.9+lungePh*.6);
+        double lungeHop=Lift(Ease.Limit((t-.52)/.16))*8.5;
+        p.offset.y=lungeHop;
+        // True aggressive 28-deg forward body lean during Lunge Scream!
+        p.pitch=.34*lungePh-.06*sqzPh;
+        p.hips=new V(.5*jitter,20.5-2.0*thump-1.2*sqzPh,-4.5-2.5*lungePh);
+        p.chest=new V(-.5*jitter,29.0-2.0*sqzPh+1.4*lungePh-1.5*thump,1.5+5.5*lungePh);
+        // Head sinks tightly into shoulders during Squeeze Scream (00:25.2) and thrusts forward on Lunge (00:28.1)!
+        p.head=new V(.9*jitter,47.5-5.2*sqzPh+1.2*lungePh-1.8*thump,3.8+9.5*lungePh);
+        // Kubrick downward head pitch on Psycho Lunge + sweet ~9-deg innocent head tilt on Angelic Switch!
+        p.look=new V(.12*S(t*6.5)*heavyPh+.08*jitter,
+            .15*heavyPh+.14*sqzPh+.16*lungePh-.08*angelPh,
+            .10*S(t*5.0)*heavyPh-.16*angelPh);
+        // Arms spread clearly outside silhouette during Squeeze Scream & Lunge; tucked sweetly under chin on Angelic Switch!
+        double wave=S(t*12.0)*heavyPh;
+        p.fl=new V(5.0+14.5*sqzPh+12.5*lungePh+5.5*heavyPh+2.5*wave,10.0+6.5*sqzPh+9.0*lungePh+4.5*heavyPh,11.0+7.5*lungePh+4.0*sqzPh);
+        p.fr=new V(-5.0-14.5*sqzPh-12.5*lungePh-5.5*heavyPh+2.5*wave,10.0+6.5*sqzPh+9.0*lungePh+4.5*heavyPh,11.0+7.5*lungePh+4.0*sqzPh);
+        p.bl=new V(7.4,0,-2.0-7.5*lungePh);
+        p.br=new V(-7.8,10.5*thump,2.5*thump+3.5*lungePh);
+        p.earL=.10*heavyPh+.30*sqzPh+.40*lungePh-.06*angelPh;
+        p.earR=.18*heavyPh+.38*sqzPh+.48*lungePh+.06*angelPh;
+        p.spreadL=.18*sqzPh+.22*lungePh;
+        p.spreadR=.24*sqzPh+.28*lungePh+.10*angelPh;
+        p.scale=1+.05*lungePh-.06*sqzPh+.035*angelPh;
+        p.snowHeavyLids=heavyPh;
+        p.snowSqueeze=sqzPh;
+        p.snowPsycho=lungePh;
+        p.snowManic=angelPh;
+        p.mouth=Ease.Limit(.55*heavyPh+.90*sqzPh+.95*lungePh+.85*angelPh);
+        p.snowAngerFx=Ease.Limit(sqzPh*.55+lungePh);
+        p.snowDust=Ease.Limit(Math.Max(thump*.85,Bump(t,.68,.09)));
+        p.snowSparkle=angelPh;
+        p.snowNose=S(t*22.0)*(sqzPh+lungePh+angelPh*.5);
+        p.spark=Ease.Limit(lungePh+angelPh);
+        p.phase=t;
         return p;
     }
 
-    // Snowball signature #3: Psycho Karate Chop & Flying Double Bunny Kick overlay!
+    // Snowball signature #3: Sewer-Scene "Look at me!" Silhouette-Breaking Point + Fierce Chomp-Shake (single click)
+    // and Explosive Forward Lunge-Scream Hop (double click) with fluffy dust & soft sonic waves!
     public static void SnowballKarateSwat(ref Posture p,int paw,double t,double facing,double moving)
     {
         bool pair=paw==3;
         int sign=paw==2?-1:1;
         int hand=sign==1?0:1;
-        double up=Fade(t,0,.22);
-        double strike=Ease.Limit((t-.22)/.14);
+        double up=Fade(t,0,.20);
+        double strike=Ease.Limit((t-.20)/.14);
         strike*=strike;
         double high=up*(1-strike);
-        double impact=strike*(1-Fade(t,.56,.82));
-        double flare=t<.34?0:Math.Pow(Ease.Limit(1-(t-.34)/.36),1.2);
+        double impact=strike*(1-Fade(t,.58,.84));
+        double flare=t<.30?0:Math.Pow(Ease.Limit(1-(t-.30)/.40),1.15);
         double active=Ease.Limit(high+impact);
         p.snowPsycho=Math.Max(p.snowPsycho,active);
-        p.mouth=Math.Max(p.mouth,.82*active);
+        p.snowAngerFx=Math.Max(p.snowAngerFx,impact*.95);
+        p.mouth=Math.Max(p.mouth,.90*active);
         p.spark=Math.Max(p.spark,active);
-        p.earL+=.38*high+.52*impact;
-        p.earR+=.55*high+.45*impact;
-        p.spreadL+=.24*active;
-        p.spreadR+=.32*active;
-        p.scale*=1+.07*high-.06*Bump(t,.40,.08);
+        p.earL+=.32*high+.48*impact;
+        p.earR+=.44*high+.42*impact;
+        p.spreadL+=.18*active;
+        p.spreadR+=.26*active;
+        p.scale*=1+.06*high-.055*Bump(t,.38,.08);
         if(pair)
         {
-            // Flying Captain Snowball double karate bunny kick!
-            double air=Lift(Ease.Limit((t-.08)/.68));
-            p.offset.y+=24.0*air;
-            p.pitch-=.38*air;
-            p.fl=new V(16.0,22.0*air+8.0,18.0);
-            p.fr=new V(-16.0,22.0*air+8.0,18.0);
-            p.bl=new V(11.0,16.0*air,22.0*air);
-            p.br=new V(-11.0,16.0*air,22.0*air);
+            // Explosive forward Lunge-Scream bunny hop (00:26.6 - 00:28.1) with shockwaves & landing dust!
+            double air=Lift(Ease.Limit((t-.06)/.62));
+            p.offset.y+=18.0*air;
+            p.pitch+=.28*air+.12*impact;
+            p.head+=new V(0,1.5*air,8.5*active);
+            p.look+=new V(0,.16*active,0);
+            p.fl=new V(19.5,16.5*air+12.5,17.5);
+            p.fr=new V(-19.5,16.5*air+12.5,17.5);
+            p.bl=new V(8.0,9.5*air,-12.0*air);
+            p.br=new V(-8.0,9.5*air,-12.0*air);
+            p.snowDust=Math.Max(p.snowDust,Math.Max(Bump(t,.10,.09)*.85,Bump(t,.70,.11)));
             p.slapL=p.slapR=flare;
         }
         else
         {
-            // Snappy single-arm martial-arts karate chop with opposite fist chambered at hip!
-            p.yaw+=sign*.32*high-sign*.24*impact;
-            p.look+=new V(-sign*.16*active,-.06*active,sign*.14*active);
-            V chopRaise=new V(sign*23.5,33.0,15.0);
-            V chopHit=new V(sign*20.5,16.0,26.0);
-            V curPaw=V.Mix(p.Foot(hand),V.Mix(chopRaise,chopHit,strike),active);
+            // Snappy "Look at me!" arm raised horizontally OUTSIDE silhouette -> fierce lunge-chomp head shake (00:14.1 - 00:16.6)!
+            double shake=S(t*28.0)*impact;
+            p.pitch+=.18*impact;
+            p.yaw+=sign*.22*high-sign*.18*impact+.10*shake;
+            p.head+=new V(1.6*shake,-1.2*impact,6.5*impact);
+            p.look+=new V(-sign*.12*active+.16*shake,.14*impact,sign*.12*active+.18*shake);
+            V pointPose=new V(sign*23.0,26.0,16.5);
+            V chompPose=new V(sign*21.0,22.5,19.5);
+            V curPaw=V.Mix(p.Foot(hand),V.Mix(pointPose,chompPose,strike),active);
             p.Put(hand,curPaw);
-            p.Put(1-hand,new V(-sign*8.5,13.0,15.0));
+            p.Put(1-hand,new V(-sign*8.5,14.5,13.5));
             if(hand==0)p.slapL=flare; else p.slapR=flare;
         }
     }
@@ -1408,9 +1438,21 @@ internal static partial class Moves
                 p.phase=t*3;
                 if(coat==Characters.Snowball)
                 {
-                    p.snowManic=.85*hops;
-                    p.snowCarrot=Hold(t,.48,.58,.88,.96);
-                    p.mouth=Math.Max(p.mouth,.65*hops);
+                    // Snowball movie signature: furious Boss Lunge-Scream -> split-second angelic "Follow me!" hop with sparkles!
+                    double rage=Hold(t,.06,.14,.44,.50);
+                    double angel=Hold(t,.50,.56,.92,.99);
+                    p.offset.y=12.0*hops;
+                    p.pitch=.24*rage;
+                    p.look=new V(.10*S(t*7)*bow,.14*rage-.06*angel,-.14*angel);
+                    p.snowPsycho=rage;
+                    p.snowAngerFx=rage;
+                    p.snowManic=angel;
+                    p.snowSparkle=angel;
+                    p.snowDust=Math.Max(Bump(t,.70,.05),Bump(t,.92,.05));
+                    p.snowCarrot=Hold(t,.54,.62,.88,.96);
+                    p.mouth=Math.Max(p.mouth,Math.Max(.88*rage,.85*angel));
+                    p.stars=0; // Never put a yellow star on Snowball's forehead!
+                    p.blush=0;
                 }
                 return p;
             }

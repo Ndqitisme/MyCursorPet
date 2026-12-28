@@ -80,8 +80,9 @@ internal struct Posture
     // Autonomous idle toy overlay parameters (from cat-cursor v1.4 Toys)
     public int idleToyKind;
     public double idleToyTime, idleToyShow;
-    // Dedicated Illumination Snowball behavior & expression channels (0 for all other 29 chars)
+    // Dedicated Illumination Snowball behavior & expression channels (0 for all other 35 chars)
     public double snowPsycho, snowManic, snowCarrot, snowNose;
+    public double snowHeavyLids, snowSqueeze, snowAngerFx, snowDust, snowSparkle;
     // Dedicated Secret Life of Pets (Max..Norman, IDs 17..23) signature micro-expression channels (0 for all other chars)
     public double slopExpr, slopPant, slopWiggle;
     // Dedicated Chiikawa (IDs 8..15) signature micro-expression channels (0 for all other chars)
@@ -175,6 +176,11 @@ internal struct Posture
         a.snowManic = Ease.Mix(a.snowManic, b.snowManic, t);
         a.snowCarrot = Ease.Mix(a.snowCarrot, b.snowCarrot, t);
         a.snowNose = Ease.Mix(a.snowNose, b.snowNose, t);
+        a.snowHeavyLids = Ease.Mix(a.snowHeavyLids, b.snowHeavyLids, t);
+        a.snowSqueeze = Ease.Mix(a.snowSqueeze, b.snowSqueeze, t);
+        a.snowAngerFx = Ease.Mix(a.snowAngerFx, b.snowAngerFx, t);
+        a.snowDust = Ease.Mix(a.snowDust, b.snowDust, t);
+        a.snowSparkle = Ease.Mix(a.snowSparkle, b.snowSparkle, t);
         a.slopExpr = Ease.Mix(a.slopExpr, b.slopExpr, t);
         a.slopPant = Ease.Mix(a.slopPant, b.slopPant, t);
         a.slopWiggle = Ease.Mix(a.slopWiggle, b.slopWiggle, t);

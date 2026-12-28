@@ -36,7 +36,7 @@ internal sealed partial class Cat
         accCol = RGB(spec.AccColor != 0 ? spec.AccColor : spec.Mark);
         accCol2 = RGB(spec.AccColor2 != 0 ? spec.AccColor2 : 0xfbbf24);
         accCol3 = RGB(coat == Characters.Rakko ? 0x6b4528
-                    : coat == Characters.Snowball ? 0xf6a6b8
+                    : coat == Characters.Snowball ? 0xe596a6
                     : (spec.AccColor2 != 0 ? spec.AccColor2 : spec.Mark));
 
         muzzle = RGB(coat == Characters.PawSilver ? 0xf3f4f5
@@ -94,8 +94,8 @@ internal sealed partial class Cat
         }
         else if (isSnowball)
         {
-            // Authentic Illumination eye proportion (compact expressive eyes framed by plush wide white cheeks!)
-            eyeSize = 6.05 + .14 * p.spark;
+            // Authentic Illumination big vertical egg-oval eyes (large gleaming sclera + sky-blue iris!)
+            eyeSize = 7.60 + .14 * p.spark;
         }
         else if (spec.Face == FaceKind.MaxTerrier)
         {
@@ -167,7 +167,7 @@ internal sealed partial class Cat
 
         double turn = p.gazeX * .12;
         double baseEyeY = isChiikawa ? 2.35
-                        : isSnowball ? 4.35
+                        : isSnowball ? 4.45
                         : spec.Face == FaceKind.MaxTerrier ? 7.60
                         : spec.Face == FaceKind.DukeShaggy ? 10.20
                         : spec.Face == FaceKind.GidgetPom ? 8.80
@@ -183,7 +183,7 @@ internal sealed partial class Cat
         double headRx, headRy, headRz;
         HeadDims(out headRx, out headRy, out headRz);
         double eyeSpread = isChiikawa ? (coat == Characters.Usagi ? .345 : coat == Characters.Momonga ? .405 : .375)
-                         : isSnowball ? .345
+                         : isSnowball ? .335
                          : spec.Face == FaceKind.MaxTerrier ? .395
                          : spec.Face == FaceKind.DukeShaggy ? .235
                          : spec.Face == FaceKind.GidgetPom ? .258
@@ -476,28 +476,28 @@ internal sealed partial class Cat
 
         if (coat == Characters.Snowball)
         {
-            // Volumetric CGI contact ambient-occlusion shadow on Snowball's white belly directly under/behind both tucked front arms (PETS_SNOWBALL_CA_04!)
+            // Subtle volumetric CGI contact ambient-occlusion shadow on Snowball's white belly behind his tiny front arms
             double occ = 0;
             for (int a = 0; a < 2; a++)
             {
-                V pa = paws[a] - body.up * 2.2 - body.nose * 2.6;
+                V pa = paws[a] - body.up * 1.6 - body.nose * 2.0;
                 double dxA = qx - pa.x, dyA = qy - pa.y, dzA = qz - pa.z;
                 double d2A = dxA * dxA + dyA * dyA + dzA * dzA;
-                if (d2A < 85.0)
+                if (d2A < 48.0)
                 {
-                    double wA = 1.0 - d2A / 85.0;
+                    double wA = 1.0 - d2A / 48.0;
                     if (wA > occ) occ = wA;
                 }
-                V ka = knees[a] - body.up * 1.8 - body.nose * 2.0;
+                V ka = knees[a] - body.up * 1.4 - body.nose * 1.6;
                 double dxK = qx - ka.x, dyK = qy - ka.y, dzK = qz - ka.z;
                 double d2K = dxK * dxK + dyK * dyK + dzK * dzK;
-                if (d2K < 64.0)
+                if (d2K < 36.0)
                 {
-                    double wK = (1.0 - d2K / 64.0) * 0.72;
+                    double wK = (1.0 - d2K / 36.0) * 0.60;
                     if (wK > occ) occ = wK;
                 }
             }
-            return occ > 0 ? Blend(fur, RGB(0xb8c7dc), occ * 0.78) : fur;
+            return occ > 0 ? Blend(fur, RGB(0xb8c8de), occ * 0.56) : fur;
         }
 
         if (coat == Characters.Gidget)
@@ -808,6 +808,13 @@ internal sealed partial class Cat
         }
         if (id == Acc)
         {
+            if (coat == Characters.Snowball)
+            {
+                // 3D beveled Carrot Key shading: glossy warm highlights + deeper carrot ridges!
+                double ridge = Math.Sin(qy * 0.85);
+                int cCol = ridge > 0.55 ? Blend(accCol, RGB(0xc24c10), (ridge - 0.55) * 0.65) : accCol;
+                return shade > 0 ? Blend(cCol, RGB(0xffd08a), shade * 0.45) : Blend(cCol, RGB(0xa83b08), -shade * 0.52);
+            }
             if (coat == Characters.Capybara)
             {
                 // 3D Golden Yuzu citrus fruit: subtle citrus peel dimple texture + warm sunny top highlight!
@@ -877,7 +884,18 @@ internal sealed partial class Cat
             }
             return Velvet(accCol2, shade);
         }
-        if (id == Acc3) return Velvet(accCol3, shade);
+        if (id == Acc3)
+        {
+            if (coat == Characters.Snowball)
+            {
+                // Concave warm dusty-rose inner ear depth gradient (deeper cozy rose in center/base, soft blush toward rim!)
+                double dy = ((qx - head.x) * face.up.x + (qy - head.y) * face.up.y + (qz - head.z) * face.up.z) * invHead;
+                double depthMix = Ease.Ramp(dy, 48.0, 22.0);
+                int earPink = Blend(RGB(0xeca4b2), RGB(0xb86a78), depthMix * 0.72);
+                return Velvet(earPink, shade * 0.85);
+            }
+            return Velvet(accCol3, shade);
+        }
         if (id == Yarn) return YarnPigment(qx, qy, qz, shade);
 
         if (id == Skull)
@@ -1185,18 +1203,17 @@ internal sealed partial class Cat
         }
         else if (coat == Characters.Snowball && leg < 2)
         {
-            // Volumetric Illumination CGI shading + subtle toe-division ticks on Snowball's cute tucked front paws!
+            // Soft Illumination CGI shading + delicate finger separation on Snowball's tiny white bunny hands
             V pc = pawCenters[leg];
             Axes pa = pawAxes[leg];
             double pdx = qx - pc.x, pdy = qy - pc.y, pdz = qz - pc.z;
             double down = pdx * body.up.x + pdy * body.up.y + pdz * body.up.z;
             double fwd = pdx * pa.nose.x + pdy * pa.nose.y + pdz * pa.nose.z;
             double sideP = pdx * pa.side.x + pdy * pa.side.y + pdz * pa.side.z;
-            if (down < -0.4)
-                lcol = Blend(fur, RGB(0xb4c4db), Ease.Ramp(-down, 0.4, 3.8) * 0.78);
-            // Tiny crisp cute bunny toe crease lines on the rounded front paw tip!
-            if (fwd > 2.2 && down > -2.4 && down < 2.2 && (Math.Abs(sideP - 1.35) < 0.34 || Math.Abs(sideP + 1.35) < 0.34))
-                lcol = Blend(lcol, RGB(0x7c8ea8), 0.72);
+            if (down < -0.3)
+                lcol = Blend(fur, RGB(0xb8c8df), Ease.Ramp(-down, 0.3, 3.2) * 0.58);
+            if (fwd > 1.5 && down > -1.8 && down < 1.8 && (Math.Abs(sideP - 0.95) < 0.26 || Math.Abs(sideP + 0.95) < 0.26))
+                lcol = Blend(lcol, RGB(0x8e9fb6), 0.52);
         }
         else if (coat == Characters.Chloe)
         {
@@ -1629,47 +1646,76 @@ internal sealed partial class Cat
         return baseColor;
     }
 
-    // 1:1 Illumination Snowball ("Thỏ Đại Ca" — The Secret Life of Pets) CGI face shader:
-    // Calibrated pixel-for-pixel at 400% zoom directly against official Illumination renders & movie stills:
-    // - Compact expressive eyes with real white fur bridge, soft CGI eyelid shading (NO heavy owl-goggle outlines!)
-    // - Genuine cheek push-up lower eyelids for EVERY emotion (sharp almond Psycho glare, raised-cheek joyful Laugh!)
-    // - Plump coral-pink rounded triangle bunny nose clearly readable in all modes + rapid bunny nose twitch
-    // - Pure soft-shaded velvet muzzle in Cute mode (NO cartoon 'w' ink lines!) + clean bright white buck teeth
-    // - Asymmetric bean-shaped Psycho Boss snarl (EXACT PETS_SNOWBALL_CA_04) + upward-smiling Manic Carrot Laugh!
+    // 1:1 Illumination Snowball ("Thỏ Đại Ca" — The Secret Life of Pets 2016) CGI face shader:
+    // Rebuilt directly against sewer-scene movie frames & independent 3D critique:
+    // - Big close-set vertical egg-oval eyes with crisp nose bridge, upper-lid sclera shadow & sky-blue iris
+    // - All 6 movie expressions with genuine 3D soft-fur folds (ZERO flat 2D stick lines, ZERO Cyclops sleep fusion!)
+    // - Dainty vivid coral-pink button nose with warm SSS tint + twin plush bunny whisker-pad shading
+    // - Clean closed velvet bunny muzzle at rest; deep maroon interior + wide close-set white buck teeth when grinning/snarling!
     int MaskSnowball(double tx, double ty, double tz, double shade)
     {
         int baseColor = Velvet(fur, shade);
-        if (tz < 6.0) return baseColor;
+        if (tz < 5.5) return baseColor;
         double ax = Math.Abs(tx);
 
         double psycho = Ease.Limit(Math.Max(p.snowPsycho, (p.slapL + p.slapR) > .04 ? 1.0 : 0.0));
+        double heavy = Ease.Limit(p.snowHeavyLids);
+        double squeeze = Ease.Limit(p.snowSqueeze);
         double manic = Ease.Limit(p.snowManic);
-        bool isPsycho = psycho > 0.25;
-        bool isManic = !isPsycho && manic > 0.25;
-        double noseLift = p.snowNose * 0.62;
+        bool isSqueeze = squeeze > 0.30;
+        bool isHeavy = !isSqueeze && heavy > 0.20;
+        bool isPsycho = !isSqueeze && !isHeavy && psycho > 0.25;
+        bool isManic = !isSqueeze && !isHeavy && !isPsycho && manic > 0.25;
+        double noseLift = p.snowNose * 0.55;
 
-        // Soft volumetric CGI shading under lower cheeks & subtle muzzle puff contour
-        if (ty < -8.0 && ty > -18.5)
-            baseColor = Blend(baseColor, RGB(0xcad6e8), Ease.Ramp(-ty, 8.0, 17.0) * 0.36);
-
-        // Soft volumetric CGI brow-furrow shadow & angry pinch right between eyes in Psycho Boss mode!
-        if (isPsycho && tz > 13.0 && ax < 5.6 && ty > 2.2 && ty < 9.5)
+        // Soft volumetric Illumination CGI shading under plush lower cheek-jowls & sculpted side-cheek volume (90° depth!)
+        if (ty < -8.0 && ty > -22.0)
+            baseColor = Blend(baseColor, RGB(0xbccce2), Ease.Ramp(-ty, 8.0, 20.5) * 0.36);
+        if (ax > 11.5 && ty > -12.0 && ty < 2.0 && tz > 4.0 && tz < 16.5)
         {
-            double fd = (tx * tx) / 18.0 + (ty - 5.2) * (ty - 5.2) / 14.0;
-            if (fd < 1.0)
-                baseColor = Blend(baseColor, RGB(0x9eb0c9), (1.0 - fd) * 0.68 * psycho);
-            // Crisp subtle center V-scowl crease right over bridge of nose
-            double scowlV = Math.Abs(ty - (3.6 + ax * 0.62));
-            if (ax < 3.6 && scowlV < 0.48)
-                baseColor = Blend(baseColor, RGB(0x6d7f99), 0.55 * psycho);
+            double ckC = ((ax - 16.5) * (ax - 16.5)) / 42.0 + ((ty + 4.5) * (ty + 4.5)) / 48.0;
+            if (ckC < 1.0)
+                baseColor = Blend(baseColor, RGB(0xffffff), (1.0 - ckC) * 0.22);
+            else if (ckC < 1.65 && ty < -5.5)
+                baseColor = Blend(baseColor, RGB(0xb8c8de), (1.65 - ckC) * 0.24);
         }
 
-        // 1. EXPRESSIVE ILLUMINATION CGI EYES (tx < 0 = viewer's LEFT eye, tx > 0 = viewer's RIGHT eye!)
+        // Subtle warm SSS rosy skin glow around nose bridge & lower eye crease
+        if (tz > 14.0 && ax < 4.5 && ty > -3.5 && ty < 2.5)
+        {
+            double sss = 1.0 - Math.Min(1.0, (tx * tx / 20.0 + (ty + 0.5) * (ty + 0.5) / 9.0));
+            if (sss > 0) baseColor = Blend(baseColor, RGB(0xffebe9), sss * 0.16);
+        }
+
+        // Soft volumetric 3D brow-furrow shadow & sculpted bridge pinch during Psycho / Squeeze Scream
+        double furrowAmt = Math.Max(psycho, squeeze);
+        if (furrowAmt > 0.20 && tz > 12.5 && ax < 6.8 && ty > 1.5 && ty < 14.2)
+        {
+            double fd = (tx * tx) / 26.0 + (ty - 5.6) * (ty - 5.6) / 22.0;
+            if (fd < 1.0)
+                baseColor = Blend(baseColor, RGB(0x96aac6), (1.0 - fd) * 0.62 * furrowAmt);
+            double scowlV = Math.Abs(ty - (3.5 + ax * 0.65));
+            if (ax < 3.6 && scowlV < 0.52)
+                baseColor = Blend(baseColor, RGB(0x6d7f9a), (1.0 - scowlV / 0.52) * 0.48 * furrowAmt);
+            // Extra soft V-strain forehead creases when squeezing eyes tightly shut to yell (00:25.2)!
+            if (squeeze > 0.25 && ax > 0.8 && ax < 5.6 && ty > 7.8 && ty < 13.4)
+            {
+                double strV = Math.Abs(ty - (8.4 + ax * 0.72));
+                if (strV < 0.95)
+                    baseColor = Blend(baseColor, RGB(0x8da0bc), (1.0 - strV / 0.95) * 0.44 * squeeze);
+            }
+        }
+
+        // 1. BIG VERTICAL EGG-OVAL ILLUMINATION EYES (tx < 0 = viewer's LEFT eye, tx > 0 = viewer's RIGHT eye)
         V eye = tx > 0 ? leftEye : rightEye;
         bool viewerRightEye = tx > 0;
-        double u = (tx - eye.x) * 1.00, v = ty - eye.y;
-        double rLim = eyeSize + 1.8;
-        if (Math.Abs(u) < rLim && Math.Abs(v) < rLim)
+        double rawU = tx - eye.x;
+        double rawV = ty - eye.y;
+        double eggTop = rawV > 0 ? (1.0 + 0.08 * Ease.Limit(rawV / eyeSize)) : 1.0;
+        double u = rawU * 1.15 * eggTop;
+        double v = rawV * 0.88;
+        double rLim = eyeSize + 2.4;
+        if (Math.Abs(rawU) < rLim && Math.Abs(rawV) < rLim * 1.22)
         {
             if (p.dizzy > .12)
             {
@@ -1680,246 +1726,267 @@ internal sealed partial class Cat
                     if (Math.Cos(Math.Atan2(v, u) - d * 3.05 + p.phase * Ease.Tau) > .05) return RGB(0x1f2b3d);
                 }
             }
-            else if (!isPsycho && !isManic && (p.open < .19 || p.happy > .67))
+            else if (isSqueeze)
             {
-                // Adorable pinched-shut curved eye crease (Secret Life of Pets 2 squished cheek sleep & blissful pet!)
-                if (Math.Abs(u) < eyeSize * .92)
+                // Soft sculpted 3D furry squeezed-shut scream folds (00:25.2 — ZERO harsh straight "> <" stick lines!)
+                if (Math.Abs(rawU) < eyeSize * 0.68 && ax > 1.45)
                 {
+                    double su = viewerRightEye ? -rawU : rawU; // + toward nose bridge
+                    double norm = su / (eyeSize * 0.68);       // [-1 .. +1]
+                    // Gentle curved fur pinch crease dipping slightly toward inner bridge
+                    double creaseY = -0.55 - 1.35 * norm + 0.85 * norm * norm;
+                    double dyC = rawV - creaseY;
+                    double ady = Math.Abs(dyC);
+                    if (ady < 0.45)
+                        return Blend(baseColor, RGB(0x5c6d87), (1.0 - ady / 0.45) * 0.82);
+                    if (ady < 2.6)
+                    {
+                        // Soft pillowed upper brow & lower cheek fur folds pushing into the crease!
+                        double foldAO = (1.0 - ady / 2.6);
+                        return Blend(baseColor, RGB(0x9fb2cc), foldAO * foldAO * 0.62);
+                    }
+                }
+            }
+            else if (!isPsycho && !isHeavy && !isManic && (p.open < .19 || p.happy > .67))
+            {
+                // Strictly separated cute sleeping / blissful closed eyes (guaranteed crisp white nose bridge, ZERO Cyclops fusion!)
+                if (Math.Abs(rawU) < eyeSize * 0.58 && ax > 1.65)
+                {
+                    double nu = rawU / (eyeSize * 0.58);
                     double k = p.happy > .5 ? 1.0 : -0.82;
-                    double arc = (1.10 - 1.95 * u * u / eyeRSq) * k;
-                    if (Math.Abs(v - arc) < .88) return RGB(0x475569);
-                    if (Math.Abs(v - arc + .85) < 1.15) return Blend(baseColor, RGB(0xc2cee0), .42);
+                    double arc = (1.15 - 1.85 * nu * nu) * k;
+                    double dArc = Math.Abs(rawV - arc);
+                    if (dArc < 0.62) return RGB(0x55525f);
+                    if (dArc < 1.85) return Blend(baseColor, RGB(0xb8c6db), (1.0 - dArc / 1.85) * 0.48);
                 }
             }
             else
             {
-                double effInvOpen = (isPsycho || isManic) ? 1.0 : invEyeOpen;
-                double effOpen = (isPsycho || isManic) ? 1.0 : eyeOpen;
+                double effInvOpen = (isPsycho || isHeavy || isManic) ? 1.0 : invEyeOpen;
+                double effOpen = (isPsycho || isHeavy || isManic) ? 1.0 : eyeOpen;
                 double y = v * effInvOpen;
                 double d = u * u + y * y;
 
-                // Expression-driven sculpted 3D white-fur upper & lower eyelids (CHEEK PUSH-UP IS KEY!)
-                double upperLidY = eyeSize + 1.2;
-                double lowerLidY = -eyeSize - 1.2;
-                if (isPsycho)
+                // Expression-driven sculpted 3D white-fur eyelids
+                double upperLidY = eyeSize + 1.6;
+                double lowerLidY = -eyeSize - 1.6;
+                if (isHeavy)
                 {
-                    if (viewerRightEye)
-                    {
-                        // Viewer's right eye (EXACT PETS_SNOWBALL_CA_04): RAZOR-THIN fierce horizontal squint slit!
-                        upperLidY = Ease.Mix(eyeSize + 1.0, 0.45 + u * 0.10, psycho);
-                        lowerLidY = Ease.Mix(-eyeSize - 1.0, -2.35 + u * 0.08, psycho);
-                    }
-                    else
-                    {
-                        // Viewer's left eye (EXACT PETS_SNOWBALL_CA_04): SHARP SLEEK ANGLED ALMOND GLARE!
-                        // Steep angry brow cut on top + lifted sleek cheek lid pushing up from below!
-                        upperLidY = Ease.Mix(eyeSize + 1.0, 2.35 - u * 0.52, psycho);
-                        lowerLidY = Ease.Mix(-eyeSize - 1.0, -3.25 - u * 0.14, psycho);
-                    }
+                    // Heavy-lidded sarcastic curved eyelid (00:20.8: curved over eye dome + subtle asymmetry, NEVER ruler-flat!)
+                    double domeCurve = 1.65 - 0.045 * rawU * rawU + (viewerRightEye ? -rawU * 0.14 : rawU * 0.06);
+                    upperLidY = Ease.Mix(eyeSize + 1.2, domeCurve, heavy);
+                    lowerLidY = -eyeSize * 0.84 + 0.02 * rawU * rawU;
+                }
+                else if (isPsycho)
+                {
+                    // Curved 3D overhanging Illumination brow ridge + fierce asymmetric snarl squint (00:22.2, 00:24.1, 00:28.1)!
+                    double inward = viewerRightEye ? -rawU : rawU; // + toward bridge, - toward outer temple
+                    double asym = (p.snowAngerFx > 0.30 || p.mouth > 0.72) && viewerRightEye ? -1.15 : 0.0;
+                    double arch = 1.65 - inward * 0.58 - 0.025 * rawU * rawU + asym;
+                    upperLidY = Ease.Mix(eyeSize + 1.2, arch, psycho);
+                    // Cheek push-up lower lid squeezing up sharply when snarling!
+                    double cheekPush = -3.15 + inward * 0.16 - asym * 0.45 - 0.02 * rawU * rawU;
+                    lowerLidY = Ease.Mix(-eyeSize - 1.2, cheekPush, psycho);
                 }
                 else if (isManic)
                 {
-                    // Manic Carrot-Key Laugh (EXACT yt_3LG9qua79MQ): happy raised cheeks push up a joyful curve
-                    // across the lower 28% of BOTH eyes ("smiling with his eyes"!)
-                    lowerLidY = -eyeSize * 0.36 + (viewerRightEye ? -u * 0.18 : u * 0.22) - 0.04 * u * u;
-                    upperLidY = eyeSize + 1.2;
+                    // Joyful "Follow me!" bright eyes + happy smiling cheek push-up curve (00:31.3)!
+                    upperLidY = eyeSize + 1.5;
+                    lowerLidY = -eyeSize * 0.56 - 0.025 * rawU * rawU + (viewerRightEye ? -rawU * 0.10 : rawU * 0.10);
                 }
                 else
                 {
-                    // Cute Innocent (EXACT yt_z3QFePqF0Ek): tiny soft plush cheek curve cradling bottom of eyes!
-                    lowerLidY = -eyeSize * 0.78 - 0.02 * u * u;
+                    // Cute innocent tall vertical glossy oval (00:00.2, 00:30.7)
+                    upperLidY = eyeSize + 1.5;
+                    lowerLidY = -eyeSize * 0.90;
                 }
 
-                // Sculpted velvety white fur upper & lower eyelids with soft CGI crease (NO cartoon box outline!)
-                if (d < (eyeSize + 1.4) * (eyeSize + 1.4))
+                // Sculpted velvety white-fur eyelids with volumetric shadow ridge
+                if (d < (eyeSize + 1.8) * (eyeSize + 1.8))
                 {
                     if (v > upperLidY)
                     {
-                        if (v < upperLidY + 0.58 && d < (eyeSize + 0.35) * (eyeSize + 0.35))
-                            return RGB(0x3a475c); // crisp upper lash line!
-                        if (v < upperLidY + 1.85 && d < (eyeSize + 1.2) * (eyeSize + 1.2))
-                            return Blend(baseColor, RGB(0x9fb0c8), (1.0 - (v - upperLidY) / 1.85) * 0.56);
+                        if (v < upperLidY + 0.50 && d < (eyeSize + 0.32) * (eyeSize + 0.32))
+                            return RGB(0x3a485e);
+                        if (v < upperLidY + 2.45 && d < (eyeSize + 1.6) * (eyeSize + 1.6))
+                            return Blend(baseColor, RGB(0x96a9c4), (1.0 - (v - upperLidY) / 2.45) * (isPsycho ? 0.68 : isHeavy ? 0.62 : 0.48));
                         return baseColor;
                     }
                     if (v < lowerLidY)
                     {
-                        if (v > lowerLidY - 0.45 && d < (eyeSize + 0.30) * (eyeSize + 0.30))
-                            return Blend(baseColor, RGB(0x7c8ea8), isPsycho ? 0.78 : 0.58);
-                        if (v > lowerLidY - 1.75 && d < (eyeSize + 1.1) * (eyeSize + 1.1))
-                            return Blend(baseColor, RGB(0xb8c6da), (1.0 - (lowerLidY - v) / 1.75) * 0.48);
+                        if (v > lowerLidY - 0.40 && d < (eyeSize + 0.28) * (eyeSize + 0.28))
+                            return Blend(baseColor, RGB(0x889ab2), isPsycho ? 0.66 : 0.46);
+                        if (v > lowerLidY - 1.85 && d < (eyeSize + 1.25) * (eyeSize + 1.25))
+                            return Blend(baseColor, RGB(0xb6c5dc), (1.0 - (lowerLidY - v) / 1.85) * 0.46);
                         return baseColor;
                     }
                 }
 
-                // Ultra-soft volumetric CGI eye-socket rim (NO harsh dark owl-goggle circle!)
-                if (d >= eyeRSq && d < (eyeSize + .52) * (eyeSize + .52))
+                // Delicate upper lash rim + soft socket crease (no heavy dark circle around bottom!)
+                if (d >= eyeRSq && d < (eyeSize + .46) * (eyeSize + .46))
                 {
-                    double rimAlpha = v > 1.2 ? 0.68 : v > -1.0 ? 0.38 : 0.24;
-                    return Blend(baseColor, RGB(0x4b5c75), rimAlpha);
+                    double rimAlpha = v > 1.8 ? 0.58 : v > -0.5 ? 0.26 : 0.14;
+                    return Blend(baseColor, RGB(0x4a5b74), rimAlpha);
                 }
 
                 if (d < eyeRSq)
                 {
-                    // LOCKED CONVERGED GAZE (BOTH eyes look together at the EXACT same target!):
-                    // - Cute: sweet forward gaze with tiny cute convergence right at viewer
-                    // - Psycho Boss (PETS_SNOWBALL_CA_04): BOTH eyes lock intensely slightly toward viewer's right-center!
-                    // - Manic Carrot Laugh (yt_3LG9qua79MQ): BOTH eyes glance joyfully together toward the Carrot Key (tx > 0)!
-                    double shiftX = isPsycho
-                        ? (viewerRightEye ? 1.55 : -1.15)
-                        : isManic
-                            ? (viewerRightEye ? -1.45 : -2.15)
-                            : (viewerRightEye ? 0.60 : -0.60);
-                    double shiftY = isPsycho
-                        ? (viewerRightEye ? 0.65 : -0.65)
-                        : isManic
-                            ? -0.35
-                            : 0.25;
-                    double iu = u + shiftX;
-                    double iv = v + shiftY;
+                    // Parallel converged Illumination eye gaze (NEVER cross-eyed!)
+                    double gShiftX = Ease.Bound(p.gazeX * 1.40, -1.85, 1.85);
+                    double gShiftY = Ease.Bound(p.gazeY * 1.15, -1.45, 1.45);
+                    double shiftX = isHeavy
+                        ? (viewerRightEye ? 0.85 : 0.55)       // glancing sideways-down sarcastically (00:20.8)
+                        : isPsycho
+                            ? (viewerRightEye ? 1.15 : -0.65) - gShiftX * 0.45
+                            : isManic
+                                ? (viewerRightEye ? 1.95 : 1.35) // playful side-up glance like 00:31.3!
+                                : -gShiftX * 0.72;               // clean straight/parallel natural gaze!
+                    double shiftY = isHeavy
+                        ? 1.15  // looking gently down under curved heavy lids!
+                        : isPsycho
+                            ? -0.25 - gShiftY * 0.35 // Kubrick stare glancing UP from under furrowed brow!
+                            : isManic
+                                ? -0.45
+                                : 0.15 - gShiftY * 0.65;
+
+                    double iu = (rawU + shiftX) * 1.05;
+                    double iv = (rawV + shiftY) * 1.00;
                     double id2 = iu * iu + iv * iv;
 
-                    // Authentic Illumination iris & pupil sizes:
-                    // - Cute: huge melting innocent glossy dark pupil + rich sapphire-blue iris ring
-                    // - Psycho Boss: piercing medium-small cobalt-blue iris + sharp black pupil framed in crisp white sclera
-                    // - Manic Laugh: sparkling bright excited ocean-blue iris + big dark pupil glancing at Carrot Key
-                    double irisR = eyeSize * (isPsycho ? 0.44 : isManic ? 0.54 : 0.64);
-                    double pupR  = eyeSize * (isPsycho ? 0.26 : isManic ? 0.38 : (0.49 + 0.03 * Math.Max(0, p.pupil)));
+                    // Authentic Illumination proportion: ~58-66% luminous white sclera + vibrant sky-blue iris!
+                    double irisR = eyeSize * (isPsycho ? 0.43 : isHeavy ? 0.45 : isManic ? 0.48 : 0.47);
+                    double pupR  = irisR * (isPsycho ? 0.54 : isHeavy ? 0.58 : (0.61 + 0.04 * Math.Max(0, p.pupil)));
 
-                    // Clean crisp Illumination specular catchlight (placed cleanly on upper-left of iris/pupil, never muddying pupil!)
-                    double g1 = (iu + irisR * .36) * (iu + irisR * .36) + (iv - irisR * .38) * (iv - irisR * .38);
-                    double g2 = (iu - irisR * .34) * (iu - irisR * .34) + (iv + irisR * .30) * (iv + irisR * .30);
-                    double g1R = isPsycho ? 0.78 : 1.35;
-                    if (g1 < g1R * effOpen || (!isPsycho && g2 < .26 * effOpen)) return RGB(0xffffff);
+                    // Crisp glossy catchlights
+                    double g1 = (iu + irisR * .34) * (iu + irisR * .34) + (iv - irisR * .36) * (iv - irisR * .36);
+                    double g2 = (iu - irisR * .32) * (iu - irisR * .32) + (iv + irisR * .32) * (iv + irisR * .32);
+                    double g1R = isPsycho ? 0.72 : 1.20;
+                    if (g1 < g1R * effOpen || (!isPsycho && !isHeavy && g2 < .24 * effOpen)) return RGB(0xffffff);
 
-                    if (id2 < pupR * pupR) return RGB(0x090e18);
+                    if (id2 < pupR * pupR) return RGB(0x090f1a);
                     if (id2 < irisR * irisR)
                     {
                         double rad = Math.Sqrt(id2) / irisR;
-                        double rimDark = Ease.Ramp(rad, .70, 1.0);
-                        int loCol = look.HasCustomEye ? Blend(iris, RGB(0xffffff), 0.25)
-                                  : isPsycho ? RGB(0x4ebeff) : isManic ? RGB(0x46b8ff) : RGB(0x3a94e8);
-                        int hiCol = look.HasCustomEye ? Blend(iris, pupil, 0.42)
-                                  : isPsycho ? RGB(0x1368cf) : isManic ? RGB(0x166ad4) : RGB(0x1c4f94);
-                        int irisCol = Blend(loCol, hiCol, Ease.Limit(.28 + (iv / irisR) * .55));
-                        return Blend(irisCol, RGB(0x0c2c5c), rimDark * .82);
+                        double rimDark = Ease.Ramp(rad, .72, 1.0);
+                        int loCol = look.HasCustomEye ? Blend(iris, RGB(0xffffff), 0.28) : RGB(0x62bcff);
+                        int hiCol = look.HasCustomEye ? Blend(iris, pupil, 0.40) : RGB(0x1b62c8);
+                        int irisCol = Blend(loCol, hiCol, Ease.Limit(.22 + (iv / irisR) * .62));
+                        return Blend(irisCol, RGB(0x0d2d62), rimDark * .84);
                     }
-                    // Luminous white sclera with natural CGI spherical upper-eyelid ambient occlusion!
-                    double lidShadow = isPsycho
-                        ? Ease.Ramp(v - (upperLidY - 1.6), 0.0, 1.6)
-                        : Ease.Ramp(v, eyeSize * .35, eyeSize * .95);
-                    double rimShadow = Ease.Ramp(Math.Sqrt(d) / eyeSize, .76, 1.0);
-                    return Blend(RGB(0xffffff), RGB(0xc2d0e4), Math.Max(lidShadow * .72, rimShadow * .42));
+                    // Luminous white sclera with REAL volumetric upper-eyelid cast shadow (Kubrick depth + spherical shading!)
+                    double lidShadow = (isPsycho || isHeavy)
+                        ? Ease.Ramp(v - (upperLidY - 2.65), 0.0, 2.65)
+                        : Ease.Ramp(v, eyeSize * .32, eyeSize * .98);
+                    double rimShadow = Ease.Ramp(Math.Sqrt(d) / eyeSize, .78, 1.0);
+                    return Blend(RGB(0xffffff), RGB(0xb4c4dc), Math.Max(lidShadow * (isPsycho ? .84 : isHeavy ? .78 : .52), rimShadow * .34));
                 }
             }
         }
 
-        // 2. PLUMP CORAL-PINK ROUNDED TRIANGLE BUNNY NOSE (clearly visible in ALL expressions + rabbit nose twitch!)
+        // 2. DAINTY VIVID CORAL-PINK BUTTON NOSE (clearly readable at BOTH 2x zoom AND 1x desktop & Sleep!)
         double nty = ty - noseLift;
-        if (tz > 13.5 && ax < 3.8 && nty > -2.0 && nty < 1.55)
+        if (tz > 13.5 && ax < 3.0 && nty > -1.95 && nty < 1.15)
         {
-            // Rounded plump inverted triangle: wide cute top arc around y=+0.9, tapering softly to rounded tip at y=-1.8
-            double ny = nty + 1.90;
-            double topArc = nty > 0.45 ? Math.Sqrt(Math.Max(0, 1.0 - ((nty - 0.45) / 1.05) * ((nty - 0.45) / 1.05))) : 1.0;
-            double maxHalf = Math.Min(3.45, ny * 1.42) * topArc;
+            double ny = nty + 1.85;
+            double topArc = nty > 0.20 ? Math.Sqrt(Math.Max(0, 1.0 - ((nty - 0.20) / 0.95) * ((nty - 0.20) / 0.95))) : 1.0;
+            double maxHalf = Math.Min(2.70, ny * 1.24) * topArc;
             if (ny > 0 && ax < maxHalf)
             {
-                if (nty > 0.05 && ax < 1.55) return RGB(0xffc0d2); // glossy pink top highlight!
-                if (ny < 0.48) return RGB(0xd05875); // soft underside nostril shading
-                return RGB(0xf77898);
+                if (nty > -0.15 && ax < 1.25) return RGB(0xffc6d2);
+                if (ny < 0.46) return RGB(0xc2586c);
+                return RGB(0xf07c90);
             }
         }
 
-        // 3. THREE AUTHENTIC ILLUMINATION MOUTH & BUCK-TEETH MODES (seated cleanly above plush white chin!)
-        if (isPsycho && (p.mouth > .14 || psycho > .45) && ax < 12.2 && ty < -1.8 && ty > -13.5)
+        // 3. AUTHENTIC ILLUMINATION MOUTH & WIDE CLOSE-SET BUCK TEETH (ZERO LIPSTICK OUTLINE!)
+        bool openAngry = (isPsycho || isSqueeze) && (p.mouth > .14 || psycho > .45 || isSqueeze);
+        bool openHappy = !openAngry && (isManic || p.mouth > .18 || (isHeavy && p.mouth > .12));
+
+        if (openAngry && ax < 11.4 && ty < -1.6 && ty > -14.2)
         {
-            // Mode A — BEAN-SHAPED ASYMMETRIC PSYCHO BOSS SNARL (EXACT PETS_SNOWBALL_CA_04!):
-            // High fierce arch on viewer's left (tx < 0), lower sneer on right, BROAD rounded bottom lip (NEVER pointy V!)
-            double uX = tx / 9.8; // [-1 .. +1]
-            if (Math.Abs(uX) < 1.0)
-            {
-                double archL = Math.Exp(-((tx + 4.0) * (tx + 4.0)) / 24.0) * 2.4;
-                double archR = Math.Exp(-((tx - 4.4) * (tx - 4.4)) / 18.0) * 0.9;
-                double topLim = -4.2 + archL + archR - uX * uX * 1.8;
-                // Broad, flatter, slightly wavy lower lip curving up smoothly at left/right corners!
-                double botLim = -10.8 + Math.Pow(Math.Abs(uX), 2.8) * 3.8 + (tx > 0 ? tx * 0.14 : 0.0);
-                if (ty < topLim && ty > botLim)
-                {
-                    // Soft rosy pink inner lip cushion framing the dark snarling mouth!
-                    bool lipRim = ty > topLim - 0.55 || ty < botLim + 0.78 || Math.Abs(uX) > 0.90;
-                    if (lipRim) return RGB(0xd46078);
-                    // TWO BIG PROMINENT SQUARE WHITE BUCK TEETH boldly gleaming at center-top!
-                    if (ty > topLim - 3.65 && ty < topLim - 0.15 && tx > -2.35 && tx < 3.15)
-                    {
-                        if (Math.Abs(tx - 0.40) < 0.24) return RGB(0x420a14); // crisp divider between 2 buck teeth
-                        if (tx < -2.10 || tx > 2.90 || ty < topLim - 3.30) return RGB(0xd2dce8);
-                        return RGB(0xffffff);
-                    }
-                    // Subtle lower white incisors peeking up right beneath the buck teeth!
-                    if (ty < botLim + 1.95 && tx > -1.8 && tx < 2.4 && Math.Abs(tx - 0.35) > 0.18)
-                        return RGB(0xf1f5f9);
-                    // Lush rosy pink tongue resting on the left-bottom floor of dark crimson mouth!
-                    double td = (tx + 2.8) * (tx + 2.8) / 22.0 + (ty + 9.8) * (ty + 9.8) / 4.8;
-                    if (td < 1.0) return RGB(0xdf647b);
-                    return RGB(0x2e060e);
-                }
-            }
-        }
-        else if ((isManic || p.mouth > .18) && ax < 12.0 && ty < -1.2 && ty > -14.2)
-        {
-            // Mode B — UPWARD-SMILING JOYFUL MANIC CARROT-KEY LAUGH (EXACT yt_3LG9qua79MQ!):
-            // Corners curve UP cheerfully into his lifted happy cheeks!
-            double mOpen = Math.Max(isManic ? 1.0 : 0.0, p.mouth);
-            double halfW = 9.8 * (0.68 + 0.32 * mOpen);
+            // Mode A — FIERCE BOSS SNARL / SCREAM (00:13.3, 00:22.2, 00:24.1, 00:25.2, 00:28.1)
+            // Placed cleanly on the forward-facing muzzle/chin plane so mouth + dark throat + tongue NEVER tuck away!
+            double halfW = isSqueeze ? 8.2 : 8.6;
             double uX = tx / halfW;
             if (Math.Abs(uX) < 1.0)
             {
-                // Happy upward-curved upper lip ("smile curve" rising cleanly at left/right corners!)
-                double topLip = -3.4 + 2.2 * uX * uX;
-                // Deep joyful rounded bottom laugh arc!
-                double botLip = -3.4 - 9.4 * mOpen + 8.6 * uX * uX;
-                if (ty < topLip && ty > botLip)
+                double archL = Math.Exp(-((tx + 3.0) * (tx + 3.0)) / 18.0) * (isSqueeze ? 1.5 : 2.3);
+                double archR = Math.Exp(-((tx - 3.6) * (tx - 3.6)) / 18.0) * 0.7;
+                double topLim = -3.7 + archL + archR - uX * uX * 1.9;
+                double botLim = (isSqueeze ? -11.4 : -10.8) + Math.Pow(Math.Abs(uX), 2.4) * 4.2 + (tx > 0 ? tx * 0.12 : 0.0);
+                if (ty < topLim + 0.75 && ty > botLim - 0.75)
                 {
-                    if (ty < botLip + 0.72 || Math.Abs(uX) > 0.92) return RGB(0xd8667e);
-                    // TWO BIG SQUARE WHITE BUCK TEETH boldly centered under happy upper lip!
-                    if (ty > topLip - 3.45 && ty < topLip - 0.10 && ax < 2.95)
+                    if (ty >= topLim || ty <= botLim)
                     {
-                        if (ax < 0.24) return RGB(0x450916);
-                        if (ax > 2.68 || ty < topLip - 3.12) return RGB(0xd8e0ec);
-                        return RGB(0xffffff);
+                        double edgeD = ty >= topLim ? (ty - topLim) : (botLim - ty);
+                        return Blend(baseColor, RGB(0x9aaac2), (1.0 - edgeD / 0.75) * 0.56);
                     }
-                    // Tiny cute lower teeth peeking at bottom front
-                    if (ty < botLip + 1.65 && ax < 1.85 && ax > 0.16) return RGB(0xf1f5f9);
-                    // Big cheerful rounded pink tongue!
-                    double td = (tx - 0.4) * (tx - 0.4) / 20.0 + (ty - (botLip + 2.3)) * (ty - (botLip + 2.3)) / 6.2;
-                    if (td < 1.0) return RGB(0xef768d);
-                    return RGB(0x450916);
+                    // Wide close-set rounded-square bunny buck teeth with subtle upper-lip shadow!
+                    if (ty > topLim - 2.95 && ty < topLim - 0.05 && tx > -2.45 && tx < 2.75)
+                    {
+                        if (Math.Abs(tx - 0.15) < 0.16) return RGB(0x522028);
+                        double rootSh = Ease.Ramp(ty, topLim - 1.0, topLim - 0.05) * 0.22;
+                        if (tx < -2.22 || tx > 2.52 || ty < topLim - 2.65) return RGB(0xd6dfec);
+                        return Blend(RGB(0xffffff), RGB(0xcad4e4), rootSh);
+                    }
+                    // Subtle lower incisors peeking up at bottom center
+                    if (ty < botLim + 1.45 && tx > -1.45 && tx < 1.75 && Math.Abs(tx - 0.15) > 0.14)
+                        return RGB(0xf1f5f9);
+                    // Natural rosy-coral tongue clearly visible inside deep dark maroon mouth cavity!
+                    double td = (tx + 1.2) * (tx + 1.2) / 18.0 + (ty - (botLim + 1.7)) * (ty - (botLim + 1.7)) / 4.8;
+                    if (td < 1.0) return RGB(0xd66b77);
+                    return RGB(0x2a080e);
                 }
             }
         }
-        else if (tz > 13.5 && ax < 7.8 && ty < -1.5 && ty > -10.5)
+        else if (openHappy && ax < 10.2 && ty < -1.6 && ty > -13.8)
         {
-            // Mode C — PURE VELVET CGI INNOCENT CUTE MUZZLE + TWO CRISP WHITE BUCK TEETH (EXACT yt_z3QFePqF0Ek!)
-            // ZERO harsh dark cartoon 'w'/'Y' ink lines — sculpted softly with delicate cool-lavender CGI shading!
-            double philtrum = Math.Abs(tx) / 0.55;
-            if (philtrum < 1.0 && ty > -4.3 && ty <= -1.7 + noseLift)
-                baseColor = Blend(baseColor, RGB(0xb8c3d4), (1.0 - philtrum) * 0.55);
-
-            // Soft 3D muzzle-puff underside crease shading
-            double lipY = -4.25 + 0.11 * (ax - 2.0) * (ax - 2.0) - p.smile * 0.22;
-            if (ax < 5.6 && Math.Abs(ty - lipY) < 0.65)
-                baseColor = Blend(baseColor, RGB(0xadb8ca), (1.0 - Math.Abs(ty - lipY) / 0.65) * 0.62);
-
-            // TWO CLEAN, CRISP, BRIGHT WHITE SQUARE BUCK TEETH peeking right beneath the soft velvet upper lip!
-            double toothBot = -7.35;
-            if (ax < 2.55 && ty < lipY - 0.05 && ty > toothBot)
+            // Mode B — COMPACT HAPPY D-GRIN ("Follow me!", 00:31.3) or Asymmetric Heavy-Lid Smirk/Mumble (00:20.8)!
+            double mOpen = isHeavy ? Math.Max(0.65, p.mouth) : Math.Max(isManic ? 0.96 : 0.0, p.mouth);
+            double mx = isHeavy ? (tx + 1.55) : tx;
+            double halfW = (isHeavy ? 4.9 : 6.4) * (0.78 + 0.22 * mOpen);
+            double uX = mx / halfW;
+            if (Math.Abs(uX) < 1.0)
             {
-                if (ax < 0.20) return RGB(0xadb8ca); // soft subtle divider between the 2 cute buck teeth
-                if (ax > 2.28 || ty < toothBot + 0.38) return RGB(0xb8c4d6); // soft CGI tooth edge shadow
-                return RGB(0xffffff);
+                double topLip = isHeavy ? (-3.8 - 0.5 * uX * uX + mx * 0.08) : (-3.3 + 1.2 * uX * uX);
+                double botLip = topLip - (isHeavy ? 5.6 : 7.8) * mOpen + (isHeavy ? 3.8 : 6.2) * uX * uX;
+                if (ty < topLip + 0.65 && ty > botLip - 0.65)
+                {
+                    if (ty >= topLip || ty <= botLip)
+                    {
+                        double edgeD = ty >= topLip ? (ty - topLip) : (botLip - ty);
+                        return Blend(baseColor, RGB(0xa4b4cb), (1.0 - edgeD / 0.65) * 0.52);
+                    }
+                    // Adorable clearly readable close-set bright white buck teeth popping against deep dark maroon throat!
+                    double mAx = Math.Abs(mx);
+                    if (ty > topLip - 3.35 && ty < topLip - 0.05 && mAx < 2.45)
+                    {
+                        if (mAx < 0.16) return RGB(0x4c1a22);
+                        double rootSh = Ease.Ramp(ty, topLip - 1.0, topLip - 0.05) * 0.20;
+                        if (mAx > 2.22 || ty < topLip - 3.05) return RGB(0xd8e0ec);
+                        return Blend(RGB(0xffffff), RGB(0xcad4e4), rootSh);
+                    }
+                    // Warm rosy tongue sitting visibly in lower D-grin!
+                    double td = mx * mx / 13.0 + (ty - (botLip + 1.8)) * (ty - (botLip + 1.8)) / 4.2;
+                    if (td < 1.0) return RGB(0xdc727e);
+                    return RGB(0x300a11);
+                }
             }
-            // Tiny soft cast shadow right beneath the two buck teeth on the snowy chin
-            if (ax < 2.8 && ty <= toothBot && ty > toothBot - 0.95)
-                baseColor = Blend(baseColor, RGB(0xc2cee0), (1.0 - (toothBot - ty) / 0.95) * 0.42);
+        }
+        else if (tz > 13.5 && ax < 7.2 && ty < -1.5 && ty > -10.5)
+        {
+            // Mode C — CLEAN VELVET CLOSED BUNNY MUZZLE ("ω" plush whisker pads, ZERO boxy floating teeth at rest!)
+            double philtrum = ax / 0.45;
+            if (philtrum < 1.0 && ty > -4.2 && ty <= -1.7 + noseLift)
+                baseColor = Blend(baseColor, RGB(0xb4c2d6), (1.0 - philtrum) * 0.48);
+
+            // Soft sculpted bunny ω lip curve with subtle shaded underside
+            double lipY = -4.25 + 0.14 * (ax - 2.1) * (ax - 2.1) - p.smile * 0.28;
+            if (ax < 5.2 && Math.Abs(ty - lipY) < 0.55)
+                baseColor = Blend(baseColor, RGB(0x96a6be), (1.0 - Math.Abs(ty - lipY) / 0.55) * 0.58);
+            // Soft subtle dimple shadow beneath the center bunny lip
+            if (ax < 2.4 && ty < lipY && ty > lipY - 1.45)
+                baseColor = Blend(baseColor, RGB(0xbdcade), (1.0 - (lipY - ty) / 1.45) * (1.0 - ax / 2.4) * 0.42);
         }
         return baseColor;
     }

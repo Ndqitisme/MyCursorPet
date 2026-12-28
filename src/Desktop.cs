@@ -3095,7 +3095,7 @@ partial class DesktopCat : Form
                     Posture pose = Moves.Idle(0.15);
                     bool bones = false;
                     if (i == 0) { pose.yaw = 0; pose.smile = 0.65; }
-                    else if (i == 1) { pose = Moves.SnowballBossThump(0.14); pose.yaw = 0.06; }
+                    else if (i == 1) { pose = Moves.SnowballBossThump(0.62); pose.yaw = 0.06; }
                     else if (i == 2) { pose = Moves.SnowballCarrotChomp(0.28); pose.yaw = -0.14; pose.call = 0; }
                     else if (i == 3) { pose = Moves.SnowballHop(0.75, 0.42); pose.yaw = -Math.PI * 0.5; }
                     else if (i == 4) { pose.yaw = Math.PI; }

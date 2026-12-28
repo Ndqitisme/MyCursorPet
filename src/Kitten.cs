@@ -48,6 +48,7 @@ internal sealed partial class Kitten
     double blinkTimer,nextBlink,blinkDur,earTwitchTimer,earTwitchNext,demoLock,sleepAtCur=12.5;
     double prevUnit,windSmooth,calmTime,playFrom,playFor,idleToyClock,idleToyFade;
     double snowPsychoClock,snowPsychoNext,snowPsychoDur,snowNoseClock,snowNoseNext;
+    int snowMoodVariant;
     double driftCooldown,bongoHoldTime,bongoTapAge;
     int paw,pending,wheelSign,blinkKind,earTwitchSide,activeToy,activeIdleToy,activeCoat;
     int driftSign=1,bongoSide=1;
@@ -1208,45 +1209,80 @@ internal sealed partial class Kitten
                 double nu=(snowNoseClock-snowNoseNext)/.32;
                 p.snowNose=Math.Sin(nu*Ease.Tau*2.0)*Math.Sin(nu*Math.PI);
             }
-            // 2) Iconic "Cute <-> Psycho Boss" whiplash switch while idling or sitting!
+            // 2) Iconic Sewer-Scene "Cute <-> Boss Rant <-> Instant Angelic Switch" whiplash while idling/sitting!
             if((action=="idle"||action=="sit")&&paw==0&&calling<0&&!busy)
             {
                 snowPsychoClock+=dt;
                 if(snowPsychoClock>=snowPsychoNext+snowPsychoDur)
                 {
                     snowPsychoClock=0;
-                    snowPsychoNext=quickRest?5.0:(4.8+rng.NextDouble()*3.8);
-                    snowPsychoDur=1.8+rng.NextDouble()*0.9;
+                    snowPsychoNext=quickRest?5.0:(5.0+rng.NextDouble()*4.0);
+                    snowMoodVariant=(snowMoodVariant+1)%3;
+                    snowPsychoDur=snowMoodVariant==0?2.6:(1.9+rng.NextDouble()*0.7);
                 }
                 if(snowPsychoClock>=snowPsychoNext)
                 {
                     double pu=Ease.Limit((snowPsychoClock-snowPsychoNext)/Math.Max(.2,snowPsychoDur));
-                    // Ultra-snappy 0.08s comic switch from angelic bunny -> evil Flushed Pets boss -> back to innocent!
-                    double whiplash=Ease.Window(pu,0,.05,.92,1.0);
-                    p.snowPsycho=Math.Max(p.snowPsycho,whiplash);
-                    p.mouth=Math.Max(p.mouth,.68*whiplash);
-                    double vib=Math.Sin(step*32.0)*whiplash;
-                    p.head.x+=.65*vib;
-                    p.earL+=.16*whiplash;
-                    p.earR+=.28*whiplash;
-                    // Quick impatient foot thump midway through the psycho glare!
-                    double thump=Math.Max(0,Math.Sin(pu*Ease.Tau*4.0))*Ease.Window(pu,.22,.30,.72,.82);
-                    p.br.y=Math.Max(p.br.y,9.5*thump);
+                    if(snowMoodVariant==0)
+                    {
+                        // Full iconic whiplash: sharp Boss Glare -> Squeeze-Scream -> split-second angelic "Follow me!" grin!
+                        double glare=Ease.Window(pu,0,.06,.34,.40);
+                        double sqz=Ease.Window(pu,.36,.42,.60,.65);
+                        double angel=Ease.Window(pu,.65,.70,.93,1.0);
+                        p.snowPsycho=Math.Max(p.snowPsycho,glare);
+                        p.snowSqueeze=Math.Max(p.snowSqueeze,sqz);
+                        p.snowManic=Math.Max(p.snowManic,angel);
+                        p.snowAngerFx=Math.Max(p.snowAngerFx,glare*.7+sqz);
+                        p.snowSparkle=Math.Max(p.snowSparkle,angel);
+                        p.mouth=Math.Max(p.mouth,Math.Max(.72*glare,Math.Max(.88*sqz,.80*angel)));
+                        double vib=Math.Sin(step*30.0)*(glare*.45+sqz*.95);
+                        p.head.x+=.65*vib;
+                        p.earL+=.18*glare+.30*sqz;
+                        p.earR+=.28*glare+.38*sqz;
+                        double thump=Math.Max(0,Math.Sin(pu*Ease.Tau*5.0))*Ease.Window(pu,.34,.40,.60,.64);
+                        p.br.y=Math.Max(p.br.y,8.5*thump);
+                        p.snowDust=Math.Max(p.snowDust,thump*.75);
+                    }
+                    else if(snowMoodVariant==1)
+                    {
+                        // Heavy-lidded sarcastic eye-roll (00:20.8: "The leader makes up the password, idiots!")
+                        double hv=Ease.Window(pu,0,.08,.86,1.0);
+                        p.snowHeavyLids=Math.Max(p.snowHeavyLids,hv);
+                        p.mouth=Math.Max(p.mouth,.46*hv*(.5+.5*Math.Sin(step*11.0)));
+                        p.look.z+=.10*hv;
+                    }
+                    else
+                    {
+                        // Quick suspicious side-eye glare + impatient hind-foot thump -> snap back to innocent!
+                        double whiplash=Ease.Window(pu,0,.05,.90,1.0);
+                        p.snowPsycho=Math.Max(p.snowPsycho,whiplash);
+                        p.snowAngerFx=Math.Max(p.snowAngerFx,.65*whiplash);
+                        p.mouth=Math.Max(p.mouth,.68*whiplash);
+                        double vib=Math.Sin(step*30.0)*whiplash;
+                        p.head.x+=.55*vib;
+                        p.earL+=.14*whiplash;
+                        p.earR+=.26*whiplash;
+                        double thump=Math.Max(0,Math.Sin(pu*Ease.Tau*4.0))*Ease.Window(pu,.22,.30,.72,.82);
+                        p.br.y=Math.Max(p.br.y,9.0*thump);
+                        p.snowDust=Math.Max(p.snowDust,thump*.8);
+                    }
                 }
             }
             else if(action=="pounce"||action=="startle")
             {
                 p.snowPsycho=Math.Max(p.snowPsycho,1.0);
-                p.earL+=.55; p.earR+=.55;
+                p.snowAngerFx=Math.Max(p.snowAngerFx,0.85);
+                p.earL+=.42; p.earR+=.48;
             }
-            // When Snowball shouts/calls, brandish his 3D Orange Carrot Key with manic grin!
+            // When Snowball shouts/calls, brandish his 3D Orange Carrot Key with joyful grin + sparkle!
             if(calling>=0)
             {
                 double ct=Ease.Limit(calling/1.1);
                 double cw=Ease.Window(ct,.04,.16,.80,.96);
                 p.snowCarrot=Math.Max(p.snowCarrot,cw);
                 p.snowManic=Math.Max(p.snowManic,cw);
-                p.fl=V.Mix(p.fl,new V(14.0,26.5,14.5),cw);
+                p.snowSparkle=Math.Max(p.snowSparkle,cw*.85);
+                p.fl=V.Mix(p.fl,new V(14.0,26.0,14.0),cw);
             }
             // Snowball never gets anime pink blush
             p.blush=0;

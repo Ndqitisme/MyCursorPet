@@ -255,7 +255,7 @@ internal static class Characters
 
         // --- Group 2: 8 The Secret Life of Pets ("Dang Cap Thu Cung") 3D Characters (16..23) ---
         new CharacterSpec(Snowball,   2, "snowball",    BodyArchetype.Snowball,      EarKind.SnowballEars, TailKind.PomPom,        FaceKind.Snowball,       AccKind.SnowballFluff,    PropKind.Carrot,
-            0xfefeff, 0xf6a2b5, 0x2a8ce8, 0x7a8ca6, 0x7e8ea4, 0x080e18, 0xc6d3e6, 0xffffff, 0xf97316, 0x22c55e, "voice-bunny", "BOSS!"),
+            0xffffff, 0xe898a6, 0x2e82eb, 0x9aaac0, 0x9eb0c6, 0x0b1220, 0xb0c2da, 0xffffff, 0xf97316, 0x22c55e, "voice-bunny", "BOSS!"),
         new CharacterSpec(Max,        2, "max",         BodyArchetype.Terrier,       EarKind.TerrierFold,  TailKind.ShortWag,      FaceKind.MaxTerrier,     AccKind.MaxCollar,        PropKind.TennisBall,
             0xfcf9f4, 0xb85c22, 0x944a18, 0x6b5c52, 0x584a42, 0x140d09, 0xd2cbc2, 0xffffff, 0x1b80e6, 0xf4c034, "voice-dog", "WOOF!"),
         new CharacterSpec(Duke,       2, "duke",        BodyArchetype.ShaggyGiant,   EarKind.ShaggyDrop,   TailKind.ShaggyBush,    FaceKind.DukeShaggy,     AccKind.DukeShaggyCollar, PropKind.Bone,

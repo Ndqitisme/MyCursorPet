@@ -443,7 +443,8 @@ internal sealed partial class Cat
 
         bool hasAccents = showBones || p.slapL > .02 || p.slapR > .02 || p.spinner > .02 || p.snooze > .02 ||
             p.hearts > .02 || p.stars > .02 || p.call > .02 || yarnRadius >= 3 || p.idleToyShow > .02 ||
-            p.wearGlasses || p.sweatDrop || p.musicPeak > .05 || !string.IsNullOrEmpty(p.customBubble);
+            p.wearGlasses || p.sweatDrop || p.musicPeak > .05 || !string.IsNullOrEmpty(p.customBubble) ||
+            p.snowDust > .02 || p.snowAngerFx > .02 || p.snowSparkle > .02;
         if (hasAccents && g != null)
         {
             accentUnit = unit;
@@ -484,6 +485,16 @@ internal sealed partial class Cat
             bool thinCgi = spec != null && spec.Group == 2;
             rLim = thinCgi ? radiusThin : radius;
             rTab = thinCgi ? rimThin : rim;
+            if (coat == Characters.Snowball)
+            {
+                // Soft semi-translucent feathery rim for Snowball (zero chunky vinyl-sticker shell, still legible on white desktop!)
+                rLim = Math.Max(1, radiusThin - 1);
+                const int aRim = 152;
+                int cr = (((color >> 16) & 255) * aRim + 127) / 255;
+                int cg = (((color >> 8) & 255) * aRim + 127) / 255;
+                int cb = ((color & 255) * aRim + 127) / 255;
+                color = (aRim << 24) | (cr << 16) | (cg << 8) | cb;
+            }
         }
         fixed (byte* pParts = parts)
         fixed (int* pPix = pixels)
@@ -574,7 +585,7 @@ internal sealed partial class Cat
     {
         if (j == 0 || i == j || j == Ear || i == Ear || (i >= Tail && j >= Tail)) return 0;
         if (i >= Leg && i < Acc && j >= Leg && j < Acc && ((i - Leg) & 3) == ((j - Leg) & 3)) return 0;
-        if (snowFrontArm) return Ease.Ramp(dz, 0.7, 3.6) * .90;
+        if (snowFrontArm) return Ease.Ramp(dz, 1.4, 4.8) * .42;
         if (gidgetFrontPaw) return Ease.Ramp(dz, 1.4, 5.2) * .74;
         if (chibiFrontArm) return Ease.Ramp(dz, 0.20, 2.8) * .94;
         if (heroLimb && j == Trunk) return (i >= Tip ? Ease.Ramp(dz, 1.8, 5.8) * .80 : Ease.Ramp(dz, 3.2, 8.0) * .72);
@@ -633,7 +644,15 @@ internal sealed partial class Cat
                         {
                             // Subtle Illumination CGI fur rim-scattering & plush velvet depth strictly on Group 2!
                             double rim = 1.0 - nz * inv;
-                            if (rim > 0.42)
+                            if (coat == Characters.Snowball)
+                            {
+                                // Fuzzy backlit snow-white fur halo + soft cool ambient core depth (matching movie lighting!)
+                                if (rim > 0.50)
+                                    color = Blend(color, RGB(0xffffff), Ease.Ramp(rim, 0.50, 0.94) * 0.42);
+                                else if (rim > 0.24)
+                                    color = Blend(color, RGB(0xc0d0e6), Ease.Window(rim, 0.24, 0.38, 0.44, 0.54) * 0.20);
+                            }
+                            else if (rim > 0.42)
                             {
                                 int lumC = ((color >> 16) & 255) * 3 + ((color >> 8) & 255) * 6 + (color & 255);
                                 if (lumC < 1900)

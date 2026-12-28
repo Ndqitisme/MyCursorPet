@@ -104,7 +104,9 @@ internal sealed partial class Cat
         double spread = 1 - power;
         double baseAngle = Math.Atan2(body.nose.y * .45 + .2, body.nose.x);
         int alpha = (int)Math.Round(235 * Ease.Limit(power * 1.25));
-        Color ink = coat == Siamese ? Color.FromArgb(alpha, 78, 52, 55) : Color.FromArgb(alpha, 32, 26, 30);
+        Color ink = coat == Siamese ? Color.FromArgb(alpha, 78, 52, 55)
+                  : coat == Characters.Snowball ? Color.FromArgb(alpha, 232, 240, 252)
+                  : Color.FromArgb(alpha, 32, 26, 30);
         using (var pen = new Pen(ink, 2.05f))
         {
             pen.StartCap = LineCap.Round;
@@ -257,8 +259,24 @@ internal sealed partial class Cat
                     snoozeFonts[si] = new Font("Arial", 7.5f + si, FontStyle.Bold, GraphicsUnit.Pixel);
             }
             int a = (int)Math.Round(195 * fade);
-            using (var ink = new SolidBrush(Color.FromArgb(a, 94, 90, 98)))
-                g.DrawString("Z", snoozeFonts[szIdx], ink, x, y);
+            if (coat == Characters.Snowball)
+            {
+                // Clean anti-aliased vector Zzz with soft cool-slate rim & snowy-blue core (zero dark GDI+ text fringe!)
+                float zs = 5.2f + (float)(u * 4.6);
+                float zw = zs * 0.78f;
+                using (var zRim = new Pen(Color.FromArgb((int)(a * 0.72), 110, 127, 153), 2.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                using (var zCore = new Pen(Color.FromArgb(a, 236, 244, 255), 1.45f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                {
+                    PointF[] zPts = { new PointF(x, y), new PointF(x + zw, y), new PointF(x, y + zs), new PointF(x + zw, y + zs) };
+                    for (int seg = 0; seg < 3; seg++) g.DrawLine(zRim, zPts[seg], zPts[seg + 1]);
+                    for (int seg = 0; seg < 3; seg++) g.DrawLine(zCore, zPts[seg], zPts[seg + 1]);
+                }
+            }
+            else
+            {
+                using (var ink = new SolidBrush(Color.FromArgb(a, 94, 90, 98)))
+                    g.DrawString("Z", snoozeFonts[szIdx], ink, x, y);
+            }
         }
     }
 
@@ -466,6 +484,100 @@ internal sealed partial class Cat
         }
     }
 
+    void DrawSnowballEffects(Graphics g)
+    {
+        if (coat != Characters.Snowball) return;
+
+        // 1) Fluffy warm-ivory multi-lobe bunny hop & stomp dust clouds drifting OUTWARD behind his feet!
+        if (p.snowDust > 0.04)
+        {
+            double d = Ease.Limit(p.snowDust);
+            float gx = (float)((paws[2].x + paws[3].x) * 0.5);
+            float gy = (float)(Axes.Below * ((paws[2].Dot(Axes.Camera.nose) + paws[3].Dot(Axes.Camera.nose)) * 0.5) + 0.5);
+            int aHalo = (int)Math.Round(135 * d);
+            int aMain = (int)Math.Round(215 * d);
+            int aHi = (int)Math.Round(240 * d);
+            using (var puffHalo = new SolidBrush(Color.FromArgb(aHalo, 198, 212, 230)))
+            using (var puffMain = new SolidBrush(Color.FromArgb(aMain, 240, 246, 254)))
+            using (var puffHi = new SolidBrush(Color.FromArgb(aHi, 255, 255, 255)))
+            {
+                // Spread clearly OUTSIDE the hind feet (15..29u) and billow slightly upward!
+                float spread = (float)(16.5 + (1.0 - d) * 12.5);
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    float bx = gx + s * spread;
+                    float by = gy - (float)(2.2 + (1.0 - d) * 7.5);
+                    float r0 = (float)(5.2 + 2.4 * d);
+                    float r1 = r0 * 0.76f;
+                    float r2 = r0 * 0.54f;
+                    // Outer soft cloud lobe
+                    g.FillEllipse(puffHalo, bx - r0 - 1f, by - r0 * 0.72f, (r0 + 1f) * 2f, r0 * 1.48f);
+                    g.FillEllipse(puffMain, bx - r0, by - r0 * 0.76f, r0 * 2f, r0 * 1.42f);
+                    // Secondary upper-outer puff
+                    g.FillEllipse(puffMain, bx + s * 4.5f - r1, by - 2.8f - r1 * 0.78f, r1 * 2f, r1 * 1.44f);
+                    // Bright crisp snowy top highlight
+                    g.FillEllipse(puffHi, bx - s * 1.2f - r2, by - 1.4f - r2 * 0.75f, r2 * 2f, r2 * 1.35f);
+                }
+            }
+        }
+
+        // 2) Clean 3D-cohesive curved Sonic Scream Ripples clearly OUTSIDE the mouth/cheek silhouette!
+        if (p.snowAngerFx > 0.06)
+        {
+            double fx = Ease.Limit(p.snowAngerFx);
+            double pulse = 0.90 + 0.10 * Math.Sin(beat * 24.0);
+            float dirX = Math.Abs(face.nose.x) > 0.14 ? (face.nose.x > 0 ? 1f : -1f) : 1f;
+            float mx = (float)(head.x + dirX * 26.5 + face.nose.x * 6.5);
+            float my = (float)(head.y + 6.5);
+            float baseAng = dirX > 0 ? -34f : 146f;
+            for (int ring = 0; ring < 2; ring++)
+            {
+                float r = (float)((8.5 + ring * 6.0 + (1.0 - fx) * 3.5) * pulse);
+                int a = (int)Math.Round((ring == 0 ? 220 : 150) * fx);
+                using (var glowPen = new Pen(Color.FromArgb((int)(a * 0.45), 148, 198, 252), ring == 0 ? 3.2f : 2.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                using (var corePen = new Pen(Color.FromArgb(a, 255, 253, 248), ring == 0 ? 1.65f : 1.15f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                {
+                    g.DrawArc(glowPen, mx - r, my - r * 0.85f, r * 2f, r * 1.70f, baseAng, 68f);
+                    g.DrawArc(corePen, mx - r, my - r * 0.85f, r * 2f, r * 1.70f, baseAng, 68f);
+                }
+            }
+        }
+
+        // 3) Luminous Pure-White & Warm-Gold Angelic Sparkles outside head on "Follow me!" whiplash switch!
+        if (p.snowSparkle > 0.06)
+        {
+            double sp = Ease.Limit(p.snowSparkle);
+            float[] ox = { -30f, 31f, -24f };
+            float[] oy = { -16f, -12f, 6f };
+            float[] sz = { 6.2f, 5.2f, 4.0f };
+            for (int k = 0; k < 3; k++)
+            {
+                double tw = 0.62 + 0.38 * Math.Sin(beat * 9.0 + k * 2.1);
+                int a = (int)Math.Round(245 * sp * tw);
+                if (a < 20) continue;
+                float sx = (float)head.x + ox[k];
+                float sy = (float)head.y + oy[k] - (float)(Math.Sin(beat * 4.5 + k) * 2.0);
+                float r = sz[k] * (float)(0.80 + 0.28 * tw);
+                float ri = r * 0.24f;
+                PointF[] pts =
+                {
+                    new PointF(sx, sy - r), new PointF(sx + ri, sy - ri),
+                    new PointF(sx + r, sy), new PointF(sx + ri, sy + ri),
+                    new PointF(sx, sy + r), new PointF(sx - ri, sy + ri),
+                    new PointF(sx - r, sy), new PointF(sx - ri, sy - ri)
+                };
+                using (var halo = new SolidBrush(Color.FromArgb((int)(a * 0.48), 255, 236, 152)))
+                    g.FillEllipse(halo, sx - r * 0.72f, sy - r * 0.72f, r * 1.44f, r * 1.44f);
+                using (var br = new SolidBrush(Color.FromArgb(a, 255, 255, 255)))
+                using (var pen = new Pen(Color.FromArgb((int)(a * 0.75), 255, 224, 120), 0.9f))
+                {
+                    g.FillPolygon(br, pts);
+                    g.DrawPolygon(pen, pts);
+                }
+            }
+        }
+    }
+
     void Accents(Graphics g)
     {
         DrawYarnThread(g);
@@ -477,6 +589,7 @@ internal sealed partial class Cat
         DrawScholarGlasses(g);
         DrawSweatDrop(g);
         DrawMusicNotes(g);
+        DrawSnowballEffects(g);
         if (p.slapL > .02 && p.slapR > .02) DrawSlap(g, (paws[0] + paws[1]) * .5, Math.Max(p.slapL, p.slapR), true);
         else
         {

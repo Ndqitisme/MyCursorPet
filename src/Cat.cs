@@ -42,8 +42,8 @@ internal sealed partial class Cat : IDisposable
                 else { rx = 25.0; ry = 19.8; rz = 19.8; }
                 return;
             case BodyArchetype.Snowball:
-                // Authentic Illumination Snowball full smooth velvety onion cranium (no pointy cheek horns!)
-                rx = 22.0; ry = 18.6; rz = 19.2; return;
+                // Authentic Illumination Snowball soft squashed-pear mochi cranium: smooth continuous temple curve into plush cheeks!
+                rx = 21.4; ry = 21.4; rz = 19.8; return;
             case BodyArchetype.Terrier:
                 // Max: Eric Guillon's iconic LONG VERTICAL PILL/RECTANGULAR Jack Russell Terrier head (taller than wide, 1:1 Max.png!)
                 rx = 13.6; ry = 21.8; rz = 16.0; return;
@@ -105,10 +105,10 @@ internal sealed partial class Cat : IDisposable
                 mHead  = new V(p.head.x * .82, Math.Max(26.6, p.head.y * .93), p.head.z * .08 + 0.8);
                 return;
             case BodyArchetype.Snowball:
-                // Authentic upright bipedal Illumination Snowball stance: tiny compact pear body under huge onion head!
-                mHips  = new V(p.hips.x * .62, Math.Max(9.6, p.hips.y * .48), p.hips.z * .14 - 1.6);
-                mChest = new V(p.chest.x * .68, Math.Max(18.2, p.chest.y * .78), p.chest.z * .12 + 0.4);
-                mHead  = new V(p.head.x * .82, Math.Max(31.2, p.head.y * .84), p.head.z * .10 + 1.2);
+                // Authentic upright bipedal Illumination Snowball stance: slim compact pear torso under giant round snowball head!
+                mHips  = new V(p.hips.x * .56, Math.Max(9.8, p.hips.y * .46), p.hips.z * .14 - 1.2);
+                mChest = new V(p.chest.x * .62, Math.Max(19.0, p.chest.y * .78), p.chest.z * .12 + 0.4);
+                mHead  = new V(p.head.x * .82, Math.Max(34.8, p.head.y * .85), p.head.z * .10 + 1.0);
                 return;
             case BodyArchetype.Terrier:
                 // Max: TALL, LEAN, LANKY Jack Russell Terrier with proud level topline on tall sleek legs (1:1 Max.png!)
@@ -233,7 +233,7 @@ internal sealed partial class Cat : IDisposable
             : body.Turn(p.look.x, p.look.y, p.look.z);
 
         double baseHeadScale = isChibi ? 1.15
-                             : isSnowball ? 1.16
+                             : isSnowball ? 1.11
                              : spec.Body == BodyArchetype.FatCat ? 0.84
                              : isDachshund ? 0.98
                              : isGuinea ? 1.06
@@ -319,32 +319,32 @@ internal sealed partial class Cat : IDisposable
             V raw = p.Foot(i);
             if (front)
             {
-                // Tiny stubby Illumination white bunny arms tucked visibly forward on belly,
-                // shooting out for karate chops or reaching CLEARLY OUTSIDE the wide cheek to brandish the 3D Carrot Key!
+                // Authentic Illumination pendant bunny arms hanging softly vertically from under cheeks down slim chest,
+                // extending clearly OUTSIDE silhouette when pointing/swatting/screaming or brandishing Carrot Key!
                 bool holdingKey = i == 0 && p.snowCarrot > .08;
-                bool activeArm = raw.y > 9.5 || p.stretch > .10 || p.slapL > .02 || p.slapR > .02 || holdingKey;
-                V shoulder = mChest + across * (sign * 11.4) + V.Y * (-2.6) + flat * 6.0;
-                V restPaw = new V(sign * 5.6, Math.Max(9.6, mChest.y - 6.8), mChest.z + 15.8);
+                bool activeArm = raw.y > 11.5 || Math.Abs(raw.x) > 13.5 || p.stretch > .10 || p.slapL > .02 || p.slapR > .02 || holdingKey;
+                V shoulder = mChest + across * (sign * 8.4) + V.Y * 0.6 + flat * 4.4;
+                V restPaw = new V(sign * 4.8, Math.Max(8.6, mChest.y - 7.8), mChest.z + 10.2);
                 V activePaw = holdingKey
-                    ? new V(29.0, mChest.y + 8.5, mChest.z + 14.8)
-                    : new V(raw.x * .96, Math.Max(8.5, raw.y * .92), raw.z * .88);
+                    ? new V(27.5, mChest.y + 8.5, mChest.z + 13.5)
+                    : new V(Ease.Bound(raw.x * .98, -28.0, 28.0), Ease.Bound(raw.y * .92, 9.5, 32.0), Ease.Bound(raw.z * .88, 8.0, 24.0));
                 double reachMix = activeArm
-                    ? Math.Max(holdingKey ? p.snowCarrot : 0.0, Ease.Ramp(raw.y + p.stretch * 22 + (p.slapL + p.slapR) * 20, 7.5, 16.0))
+                    ? Math.Max(holdingKey ? p.snowCarrot : 0.0, Ease.Ramp(Math.Max(raw.y, Math.Abs(raw.x)) + p.stretch * 20 + (p.slapL + p.slapR) * 18, 11.0, 18.0))
                     : 0.0;
                 V tgt = V.Mix(restPaw, activePaw, reachMix);
-                V mid = (shoulder + tgt) * .5 + across * (sign * 3.8) + flat * 3.4;
+                V mid = (shoulder + tgt) * .5 + across * (sign * 1.8) - V.Y * (1.2 * (1.0 - reachMix)) + flat * 2.4;
                 mounts[i] = Place(shoulder);
                 knees[i] = Place(mid);
                 paws[i] = Place(tgt);
             }
             else
             {
-                // Wide flat long Illumination rabbit feet splayed outward clearly at ±35° beneath tiny pear torso!
-                V hipJoint = mHips + across * (sign * 9.4) + V.Y * (-2.6) + flat * 0.2;
-                double footY = Math.Max(2.5, raw.y * .85 + 2.5);
-                double footZ = Ease.Bound(raw.z * .55, -13.5, 12.0) + 2.2;
-                V tgt = new V(sign * 11.4 + (raw.x - sign * 10.0) * .25, footY, footZ);
-                V mid = (hipJoint + tgt) * .5 + flat * 2.0 + across * (sign * 1.4);
+                // Sleek flat elongated Illumination rabbit feet angled cleanly forward-outward (~18 deg) under plush bell torso!
+                V hipJoint = mHips + across * (sign * 6.8) + V.Y * (-2.0) + flat * 0.4;
+                double footY = Math.Max(2.2, raw.y * .85 + 2.2);
+                double footZ = Ease.Bound(raw.z * .60, -14.5, 13.5) + 2.8;
+                V tgt = new V(sign * 6.6 + (raw.x - sign * 10.0) * .20, footY, footZ);
+                V mid = (hipJoint + tgt) * .5 + flat * 1.6 + across * (sign * 0.8);
                 mounts[i] = Place(hipJoint);
                 knees[i] = Place(mid);
                 paws[i] = Place(tgt);
@@ -756,14 +756,19 @@ internal sealed partial class Cat : IDisposable
 
         if (spec.Body == BodyArchetype.Snowball)
         {
-            // Authentic grounded plush triangular-pear body beneath Snowball's giant wide onion head:
-            // Lower pear belly rests low & solid between his flat splayed feet (ZERO bow-legged thigh gap — exact PETS_SNOWBALL_CA_04!)
-            V torsoCenter = V.Mix(hips, chest, .46);
-            Oval(torsoCenter, body, 15.2, 12.6, 13.8, Trunk);
-            Oval(hips - body.up * 3.8, body, 17.6, 10.2, 13.8, Trunk);
-            Oval(V.Mix(chest, head, .48), body, 11.6, 9.6, 11.0, Trunk);
-            // Soft bunny chest fluff puff
-            Oval(chest + body.Project(0, 1.0, 11.2), body, 6.2, 5.2, 4.6, Trunk);
+            // Authentic Illumination Bell/Pear bunny torso: slim shoulders under wide cheeks -> full low plush haunches
+            // resting solidly down between the hind feet (~0.62x head width in Back 180°, ZERO hollow U-arch cutout!)
+            V torsoUpper = V.Mix(hips, chest, .72);
+            V torsoMid = V.Mix(hips, chest, .30);
+            V torsoLower = hips - body.up * 3.0;
+            Oval(V.Mix(chest, head, .44), body, 9.0, 8.2, 8.6, Trunk);
+            Oval(torsoUpper, body, 11.4, 9.8, 10.6, Trunk);
+            Oval(torsoMid, body, 14.6, 10.4, 12.6, Trunk);
+            Oval(torsoLower, body, 16.4, 10.0, 13.4, Trunk);
+            // Low soft plush tummy-drop sealing the inner leg gap smoothly down to the heels!
+            Oval(hips - body.up * 5.4 + body.nose * 1.2, body, 12.8, 7.0, 11.4, Trunk);
+            // Subtle soft bunny chest fluff puff
+            Oval(chest + body.Project(0, 0.8, 8.4), body, 5.0, 4.2, 3.8, Trunk);
             return;
         }
 
@@ -1052,35 +1057,37 @@ internal sealed partial class Cat : IDisposable
         if (isSnowball)
         {
             V anchorS = front ? chest : hips;
-            V saS = V.Mix(mounts[i], anchorS, front ? .18 : .22), sbS = paws[i];
-            V hingeS = V.Mix(saS, sbS, .5) + (knees[i] - V.Mix(saS, sbS, .5)) * 1.38;
-            double r0 = front ? 5.5 : 7.8;
-            double r1 = front ? 4.7 : 5.4;
-            double r2 = front ? 4.2 : 3.8;
+            V saS = V.Mix(mounts[i], anchorS, front ? .16 : .22), sbS = paws[i];
+            V hingeS = V.Mix(saS, sbS, .5) + (knees[i] - V.Mix(saS, sbS, .5)) * (front ? 1.18 : 1.32);
+            double r0 = front ? 3.5 : 5.4;
+            double r1 = front ? 2.9 : 3.8;
+            double r2 = front ? 2.5 : 2.7;
             int stS = 9;
             for (int j = 0; j <= stS; j++)
             {
                 double t = (double)j / stS;
                 double r = Ease.Mix(Ease.Mix(r0, r1, t), Ease.Mix(r1, r2, t), t);
-                // Keep front forearm & tucked paw crisp (Tip + i from t > .24) so it NEVER blurs flat into the white belly!
-                int pId = t <= .15 ? Trunk : (front && t > .24) ? Tip + i : Leg + i;
+                int pId = t <= .16 ? Trunk : (front && t > .28) ? Tip + i : Leg + i;
                 Round(V.Quad(saS, hingeS, sbS, t), r, pId);
             }
             V aheadS = body.Transform(across.Cross(V.Y));
             double splaySign = (i % 2 == 0) ? 1.0 : -1.0;
-            V hopperDir = (aheadS + body.side * (splaySign * 0.62)).Unit(aheadS);
-            V dirS = front ? (sbS - knees[i]).Unit(aheadS) : hopperDir;
+            V hopperDir = (aheadS + body.side * (splaySign * 0.30)).Unit(aheadS);
+            // Dynamic spring push-off toe tilt during Hop Launch & Air (~38 deg downward-back) vs flat landing!
+            V pushOffDir = (aheadS * 0.62 - body.up * 0.76 + body.side * (splaySign * 0.18)).Unit(hopperDir);
+            V hindDir = V.Mix(hopperDir, pushOffDir, Ease.Limit(p.Curl(i))).Unit(hopperDir);
+            V dirS = front ? (sbS - knees[i]).Unit(aheadS) : hindDir;
             V xS = body.up.Cross(dirS).Unit(body.side);
             V yS = dirS.Cross(xS).Unit(body.up);
             Axes pfS = new Axes(xS, yS, dirS);
-            V pcS = front ? (sbS + dirS * 1.4) : (sbS + dirS * 5.2 - body.up * .4);
+            V pcS = front ? (sbS + dirS * 0.9) : (sbS + dirS * (5.0 - 1.4 * Ease.Limit(p.Curl(i))) - body.up * .35);
             pawCenters[i] = pcS;
             pawAxes[i] = pfS;
             if (front)
-                Oval(pcS, pfS, 4.7, 4.0, 5.3, Tip + i);
+                Oval(pcS, pfS, 3.1, 2.7, 3.5, Tip + i);
             else
-                // Authentic Illumination wide flat long bunny feet jutting cleanly outward from tiny pear base!
-                Oval(pcS, pfS, 5.2, 2.8, 11.4, Tip + i);
+                // Sleek flat elongated bunny feet pointing cleanly forward-outward (~17 deg) from plush bell base!
+                Oval(pcS, pfS, 3.9, 2.2, 10.6, Tip + i);
             return;
         }
 
@@ -1540,41 +1547,73 @@ internal sealed partial class Cat : IDisposable
             }
             case EarKind.SnowballEars:
             {
-                // Authentic Illumination Snowball articulated 3D bunny ears:
-                // - Close-set root at narrow crown top, tall V-flare in Cute mode
-                // - Iconic asymmetric drooping-hook tips in Psycho Boss mode (EXACT PETS_SNOWBALL_CA_04!)
-                // - Flush 3D pastel salmon-pink inner-ear ribbon (Acc3 -> zero crease seam, follows 3D bends!)
-                double psycho = Ease.Limit(Math.Max(p.snowPsycho, (p.slapL + p.slapR) > .04 ? 1.0 : 0.0));
+                // Authentic Illumination Snowball tall spoon-shaped 3D bunny ears:
+                // - Verified left-handed twist-free tangent frame (ZERO self-intersection at 90°!)
+                // - Close-set slim roots flaring smoothly into plump velvety upper spoon blades (~1.05x head height)
+                // - Subtle organic asymmetry in Idle, dramatic aerodynamic sweep during Hop, symmetric cozy flop in Sleep!
                 double sleepDrop = Ease.Limit(p.snooze);
-                bool heavySide = sign == 1; // viewer's right ear arches up then flops gracefully DOWN-OUTWARD!
-                double splayBase = heavySide ? Ease.Mix(11.4, 16.5, psycho) : Ease.Mix(11.2, 9.5, psycho);
-                double tipStart = heavySide ? 0.54 : 0.68;
-                double tipCurlOut = (heavySide ? 11.5 : 8.2) * psycho + 1.4 * (1.0 - psycho);
-                double tipCurlDrop = (heavySide ? 22.5 : 13.5) * psycho + 0.4 * (1.0 - psycho);
-                double tipCurlFwd = (heavySide ? 6.0 : 3.5) * psycho;
-                double earLen = 42.0;
-                for (int n = 0; n <= 24; n++)
+                double awake = 1.0 - sleepDrop;
+                double psycho = Ease.Limit(Math.Max(p.snowPsycho, (p.slapL + p.slapR) > .04 ? 1.0 : 0.0)) * awake;
+                double heavy = Ease.Limit(p.snowHeavyLids) * awake;
+                double squeeze = Ease.Limit(p.snowSqueeze) * awake;
+                double happyTilt = Ease.Limit(p.snowManic) * (1.0 - psycho) * awake;
+                bool rightSide = sign == 1;
+
+                double earLen = 39.5;
+                // Natural ~3 deg organic asymmetry at rest + lively subtle breathing sway
+                double idleAsym = (rightSide ? 1.4 : -0.6) * awake * (1.0 - psycho);
+                double splayBase = (rightSide
+                    ? Ease.Mix(9.6, 14.2, psycho) + happyTilt * 6.0 + heavy * 3.8
+                    : Ease.Mix(9.2, 10.4, psycho) - happyTilt * 1.5 + heavy * 3.8) * awake + sleepDrop * 11.5 + idleAsym;
+                double backSweep = (0.12 + fold * 1.02 + psycho * (rightSide ? 0.34 : 0.24) + heavy * 0.46 + squeeze * 0.36) * awake + sleepDrop * 0.96;
+                double curlOut = ((rightSide ? 6.0 : 3.4) * psycho + (rightSide ? 6.2 : 1.0) * happyTilt + 1.4 * (1.0 - psycho)) * awake + sleepDrop * 5.0;
+                double curlDrop = ((rightSide ? 9.2 : 5.0) * psycho + (rightSide ? 6.6 : 1.0) * happyTilt + heavy * 9.2 + squeeze * 5.0) * awake + sleepDrop * 16.5;
+                double curlBack = ((rightSide ? 6.0 : 3.8) * psycho + heavy * 7.0 + squeeze * 4.5) * awake + sleepDrop * 10.5;
+
+                // Fixed lateral reference axis perpendicular to bending plane -> 100% twist-free cross-sections at EVERY camera yaw!
+                V latRef = (face.side - face.nose * (sign * 0.14)).Unit(face.side);
+                const int steps = 26;
+                V prevPt = new V();
+                for (int n = 0; n <= steps; n++)
                 {
-                    double u = n / 24.0;
+                    double u = n / (double)steps;
+                    double u2 = u * u;
+                    double u3 = u2 * u;
                     double h = u * earLen;
-                    double tu = u > tipStart ? (u - tipStart) / (1.0 - tipStart) : 0.0;
-                    double tu2 = tu * tu;
-                    double x = 3.3 + u * splayBase + Math.Sin(tu * Math.PI * .72) * tipCurlOut + Math.Sin(outwards) * h * .34 + sleepDrop * u * 11.0;
-                    double y = 16.0 + h * Math.Cos(fold) - tu2 * tipCurlDrop - sleepDrop * u * 16.0;
-                    double z = -0.5 - h * Math.Sin(fold) * .60 + tu2 * tipCurlFwd;
-                    double blade = Math.Sin(Math.Pow(u, .78) * Math.PI * .90);
-                    double rSide = size * (2.65 + 2.35 * blade);
-                    double rDepth = size * (2.3 + 1.00 * blade);
-                    Axes eAx = face.Turn(0, -fold * .72 + tu * .72 * psycho, (-0.20 - u * .28 - tu * 1.15 * psycho - outwards * .35 - sleepDrop * .65) * sign);
-                    V origin = head + face.Project(x * sign, y, z) * size;
-                    Oval(origin, eAx, rSide, rSide * 1.10, rDepth, Ear);
-                    // Flush 3D soft salmon-pink inner-ear channel along front face only (never bleeds to Back 180°!)
-                    if (u >= 0.14 && u <= (heavySide ? 0.68 : 0.78))
+                    double sweepU = backSweep * (0.62 + 0.38 * u);
+                    double lx = (2.6 + u * splayBase + u2 * curlOut + Math.Sin(outwards) * h * .34 * awake) * sign;
+                    double ly = 18.2 + h * Math.Cos(sweepU) - u3 * curlDrop;
+                    double lz = -0.8 - h * Math.Sin(sweepU) * 0.82 - u2 * curlBack;
+                    V curPt = head + face.Project(lx, ly, lz) * size;
+
+                    double nu = Math.Min(1.0, u + 0.035);
+                    double nu2 = nu * nu, nu3 = nu2 * nu, nh = nu * earLen;
+                    double nsweepU = backSweep * (0.62 + 0.38 * nu);
+                    double nlx = (2.6 + nu * splayBase + nu2 * curlOut + Math.Sin(outwards) * nh * .34 * awake) * sign;
+                    double nly = 18.2 + nh * Math.Cos(nsweepU) - nu3 * curlDrop;
+                    double nlz = -0.8 - nh * Math.Sin(nsweepU) * 0.82 - nu2 * curlBack;
+                    V nextPt = head + face.Project(nlx, nly, nlz) * size;
+                    V upAx = (n < steps ? (nextPt - curPt) : (curPt - prevPt)).Unit(face.up);
+                    // Left-handed Axes.Camera: up x side = +nose, nose x up = +side!
+                    V noseAx = upAx.Cross(latRef).Unit(face.nose);
+                    V sideAx = noseAx.Cross(upAx).Unit(face.side);
+                    Axes eAx = new Axes(sideAx, upAx, noseAx);
+                    prevPt = curPt;
+
+                    // Classic Illumination spoon-ear: slender root flaring into plump plush mid-upper blade + soft rounded tip!
+                    double blade = Math.Sin(Math.Pow(u, 0.78) * Math.PI * 0.94);
+                    double tipRound = u > 0.85 ? Math.Sqrt(Math.Max(0.20, 1.0 - ((u - 0.85) / 0.15) * ((u - 0.85) / 0.15) * 0.68)) : 1.0;
+                    double rSide = size * (2.45 + 3.25 * blade) * tipRound;
+                    double rDepth = size * (2.35 + 1.20 * blade) * tipRound;
+                    Oval(curPt, eAx, rSide, rSide * 1.05, rDepth, Ear);
+
+                    // Recessed warm dusty-rose inner ear cleanly inside thick rolled white outer rim (strictly front face!)
+                    if (u >= 0.15 && u <= 0.82)
                     {
-                        double iu = (u - 0.14) / ((heavySide ? 0.68 : 0.78) - 0.14);
+                        double iu = (u - 0.15) / 0.67;
                         double iShape = Math.Sin(iu * Math.PI);
-                        V innerPos = origin + eAx.nose * (rDepth * 0.76);
-                        Oval(innerPos, eAx, rSide * (0.44 + 0.22 * iShape), rSide * 0.92, rDepth * 0.42, Acc3);
+                        V innerPos = curPt + eAx.nose * (rDepth * 0.74);
+                        Oval(innerPos, eAx, rSide * (0.36 + 0.22 * iShape), rSide * 0.85, rDepth * 0.36, Acc3);
                     }
                 }
                 break;
@@ -1830,11 +1869,11 @@ internal sealed partial class Cat : IDisposable
                 bool isSnow = coat == Characters.Snowball;
                 bool isUsagi = coat == Characters.Usagi;
                 bool isHeroPom = coat == Characters.Frostbun || coat == Characters.Bouldor;
-                V tpos = isSnow ? (hips - body.nose * 15.8 + body.up * 1.6)
+                V tpos = isSnow ? (hips - body.nose * 11.4 - body.up * 2.4)
                        : isUsagi ? (hips - body.nose * 19.0 - body.up * 0.4)
                        : isHeroPom ? (hips - body.nose * 15.8 - body.up * 1.0)
                        : tail[6];
-                double r = isSnow ? 8.8 : coat == Characters.Frostbun ? 7.6 : 6.8;
+                double r = isSnow ? 6.8 : coat == Characters.Frostbun ? 7.6 : 6.8;
                 Round(tpos, r, Tail + 10);
                 for (int k = 0; k < 6; k++)
                 {
@@ -2276,17 +2315,21 @@ internal sealed partial class Cat : IDisposable
             }
             case AccKind.SnowballFluff:
             {
-                // Authentic Illumination Snowball silky rounded velvet onion/snowball head (zero pointy corners!)
-                double sq = Ease.Limit(p.snooze);
-                // Smooth wide plush cheek belt blending seamlessly into full round cranium!
-                Oval(head + face.Project(0, -2.8, 1.0) * size, face, (24.6 + 2.6 * sq) * size, (14.2 - 1.2 * sq) * size, 19.0 * size, Skull);
+                // Authentic Illumination Snowball squashed-pear mochi head with seamless temple curve, plush lower cheek-jowls
+                // AND clean forward-facing 3D protruding muzzle + chin cushion so open mouths read crisply at 0°, 3/4 & 90°!
+                double sq = Ease.Limit(Math.Max(p.snooze, p.snowDust * 0.55));
+                // Silky continuous cheek fullness blending seamlessly from upper temples into plump lower cheeks
+                Oval(head + face.Project(0, -3.2, 1.2) * size, face, (23.6 + 2.2 * sq) * size, (14.8 - 0.8 * sq) * size, 20.0 * size, Skull);
+                // Protruding 3D muzzle + forward-facing lower chin volume so mouth & teeth NEVER tuck underneath!
+                Oval(head + face.Project(0, -3.6, 17.8) * size, face, 7.6 * size, 4.4 * size, 4.4 * size, Skull);
+                Oval(head + face.Project(0, -9.6, 16.4) * size, face, 8.8 * size, 6.2 * size, 5.4 * size, Skull);
                 for (int sign = -1; sign <= 1; sign += 2)
                 {
-                    V cheek = head + face.Project((12.6 + 1.4 * sq) * sign, -4.0, 3.0) * size;
-                    Oval(cheek, face.Turn(0, 0, sign * -.08), 12.2 * size, 10.6 * size, 12.2 * size, Skull);
-                    // Plump twin 3D bunny upper-lip muzzle pads directly below tiny pink nose!
-                    V pad = head + face.Project(3.8 * sign, -5.2, 16.0) * size;
-                    Oval(pad, face, 5.2 * size, 4.0 * size, 4.6 * size, Skull);
+                    V cheek = head + face.Project((10.8 + 1.4 * sq) * sign, -3.8, 3.6) * size;
+                    Oval(cheek, face.Turn(0, 0, sign * -.07), 12.2 * size, 11.0 * size, 12.6 * size, Skull);
+                    // Twin plump 3D upper-lip bunny whisker pads cleanly protruding beneath tiny coral nose!
+                    V pad = head + face.Project(3.5 * sign, -3.4, 19.2) * size;
+                    Oval(pad, face, 4.4 * size, 3.2 * size, 3.6 * size, Skull);
                 }
                 // Iconic 3D ORANGE CARROT KEY held cleanly OUT TO THE SIDE of his giant fluffy cheek (EXACT yt_3LG9qua79MQ!)
                 if (p.snowCarrot > .05)
@@ -2571,7 +2614,7 @@ internal sealed partial class Cat : IDisposable
 
         double headRx, headRy, headRz;
         HeadDims(out headRx, out headRy, out headRz);
-        V skullCenter = spec.Body == BodyArchetype.Snowball ? (head + face.up * (1.2 * headSize)) : head;
+        V skullCenter = spec.Body == BodyArchetype.Snowball ? (head + face.up * (1.8 * headSize)) : head;
         Oval(skullCenter, face, headRx * headSize, headRy * headSize, headRz * headSize, Skull);
         BuildHeadSculpt();
         Ears(-1);
