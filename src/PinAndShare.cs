@@ -1413,7 +1413,7 @@ sealed class CaptureHistoryForm : Form
         {
             flow.Controls.Add(new Label
             {
-                Text = vi ? "Chưa có ảnh chụp nào. Nhấn Alt+Shift+S để chụp màn hình đầu tiên!" : "No captures yet. Press Alt+Shift+S to take your first screenshot!",
+                Text = string.Format(vi ? "Chụp màn hình bằng {0} để hiển thị ảnh tại đây." : "Take a screenshot with {0} to show it here.", Hotkeys.Text(Hotkeys.Snip)),
                 AutoSize = true, Font = fEmpty,
                 ForeColor = Color.FromArgb(110, 102, 95), Margin = new Padding(12)
             });

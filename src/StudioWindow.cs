@@ -34,7 +34,7 @@ sealed class StudioWindow : Form
         public int Coat = Characters.Solalion, Size, Volume, OpacityIndex, Lang, CursorToy;
         public int PowerOverride, IdleToyMode, Theme, SquadCount;
         public int ShadingMode, OutlineStyle, CustomFurRgb, CustomEyeRgb, ReactionMask;
-        public int ToggleHkMods, ToggleHkVk, MarkerRgb, MarkerSizeStep;
+        public int MarkerRgb, MarkerSizeStep;
         public bool Yarn, HideFromCapture, Paused, LaserTrail, ToyReaction, SafeClickClearance, HidePet, FullCursorPack, HasCustomSuite;
         public bool HideWhileTyping, BongoOnType, HideOnFullscreen, ShrinkOnMenu, AllowSleep, ReactSystem, StartAtLogin, ShowBones, YarnBallOut;
         public bool CaptureWithPet, SpotlightOn, MagnifierOn, PresHudOn, MusicDance, EyeRest20, HydrationRem, ContextAware;
@@ -67,7 +67,7 @@ sealed class StudioWindow : Form
     public event Action<int> VolumeLiveChanged;
     public event Action<int> VolumeChanged;
     public event Action VolumeMuteToggled;
-    public event Action<int, int> ToggleHotkeyChanged;
+    public event Action<int, int, int> HotkeyChanged;
     public event Action<int> MarkerRgbChanged;
     public event Action<int> MarkerSizeChanged;
     public event Action<int> OpacityPicked;
@@ -187,7 +187,7 @@ sealed class StudioWindow : Form
         Coat = Characters.Solalion, Dpi = 1f, Size = 2, Volume = 35, OpacityIndex = 4, CursorToy = CursorToys.Signature,
         IdleToyMode = IdleToys.Any, LaserTrail = true, ToyReaction = true, AllowSleep = true, ReactSystem = true,
         CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All,
-        ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1
+        MarkerRgb = -1, MarkerSizeStep = 1
     };
 
     string cachedFontFamily = "";
@@ -216,7 +216,8 @@ sealed class StudioWindow : Form
     float stageDragOriginX, stageDragLastX;
     bool volDragging;
     RectangleF volSliderRect;
-    bool recordingHotkey;
+    int recordingHotkey; // Hotkeys id, 0 = not recording
+    int activeSettingsPage; // 0 = General, 1 = Hotkeys
     string hotkeyWarning = "";
     bool showcaseActive;
     int showcaseIdx;
@@ -576,23 +577,23 @@ sealed class StudioWindow : Form
     protected override void OnDeactivate(EventArgs e)
     {
         base.OnDeactivate(e);
-        if (recordingHotkey)
+        if (recordingHotkey != 0)
         {
-            recordingHotkey = false;
+            recordingHotkey = 0;
             hotkeyWarning = "";
             MarkStaticDirty();
         }
     }
 
-    public bool IsRecordingHotkey
+    public int RecordingHotkey
     {
-        get { return recordingHotkey && Visible; }
+        get { return Visible ? recordingHotkey : 0; }
     }
 
     public void FinishHotkeyRecordingNoChange()
     {
         if (IsDisposed) return;
-        recordingHotkey = false;
+        recordingHotkey = 0;
         hotkeyWarning = "";
         MarkStaticDirty();
     }
@@ -600,7 +601,7 @@ sealed class StudioWindow : Form
     public void ShowHotkeyConflictWarning()
     {
         if (IsDisposed) return;
-        recordingHotkey = false;
+        recordingHotkey = 0;
         hotkeyWarning = Locale.Get(current.Lang).HotkeyConflictMsg;
         MarkStaticDirty();
     }
@@ -725,7 +726,7 @@ sealed class StudioWindow : Form
     {
         stageTimer.Stop();
         showcaseActive = false;
-        recordingHotkey = false;
+        recordingHotkey = 0;
         hotkeyWarning = "";
         volDragging = false;
         dragDropHover = false;
@@ -756,19 +757,6 @@ sealed class StudioWindow : Form
                k == Keys.LWin || k == Keys.RWin;
     }
 
-    internal static string FormatHotkey(int mods, int vk)
-    {
-        var sb = new System.Text.StringBuilder();
-        if ((mods & 2) != 0) sb.Append("Ctrl + ");
-        if ((mods & 1) != 0) sb.Append("Alt + ");
-        if ((mods & 4) != 0) sb.Append("Shift + ");
-        if (vk >= 0x41 && vk <= 0x5A) sb.Append((char)vk);
-        else if (vk >= 0x30 && vk <= 0x39) sb.Append((char)vk);
-        else if (vk >= 0x70 && vk <= 0x7B) sb.Append("F").Append(vk - 0x6F);
-        else sb.Append(((Keys)vk).ToString());
-        return sb.ToString();
-    }
-
     void TriggerShowcaseStep(int step)
     {
         string act = ShowcaseActions[step % ShowcaseActions.Length];
@@ -780,13 +768,13 @@ sealed class StudioWindow : Form
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (recordingHotkey)
+        if (recordingHotkey != 0)
         {
             e.Handled = true;
             e.SuppressKeyPress = true;
             if (e.KeyCode == Keys.Escape)
             {
-                recordingHotkey = false;
+                recordingHotkey = 0;
                 hotkeyWarning = "";
                 MarkStaticDirty();
                 return;
@@ -794,15 +782,16 @@ sealed class StudioWindow : Form
             if (IsModifierKey(e.KeyCode)) return;
             int mods = (e.Alt ? 1 : 0) | (e.Control ? 2 : 0) | (e.Shift ? 4 : 0);
             int vk = (int)e.KeyCode;
-            if (!DesktopCat.IsValidToggleHotkey(mods, vk))
+            if (!Hotkeys.CanAssign(recordingHotkey, mods, vk))
             {
                 hotkeyWarning = Locale.Get(current.Lang).HotkeyConflictMsg;
                 MarkStaticDirty();
                 return;
             }
-            recordingHotkey = false;
+            int id = recordingHotkey;
+            recordingHotkey = 0;
             hotkeyWarning = "";
-            if (ToggleHotkeyChanged != null) ToggleHotkeyChanged(mods, vk);
+            if (HotkeyChanged != null) HotkeyChanged(id, mods, vk);
             MarkStaticDirty();
             return;
         }
@@ -1195,9 +1184,10 @@ sealed class StudioWindow : Form
             g.DrawString(loc.StudioTitle, titleFont, inkB, new RectangleF(50, 0, titleSz.Width + 8, TitleH), fmtL);
 
             float badgeX = 50 + titleSz.Width + 8;
-            var badgeR = new RectangleF(badgeX, (TitleH - 22) * .5f, 52, 22);
+            string studioKey = Hotkeys.Text(Hotkeys.Studio).Replace(" ", "");
+            var badgeR = new RectangleF(badgeX, (TitleH - 22) * .5f, Math.Max(52, g.MeasureString(studioKey, badgeFont).Width + 12), 22);
             FillRound(g, badgeR, 7f, stagePane, border, 1f);
-            g.DrawString("Alt+P", badgeFont, mutedB, badgeR, fmtC);
+            g.DrawString(studioKey, badgeFont, mutedB, badgeR, fmtC);
 
             // 3 compact Theme Switcher dots right in the title bar
             float dotStartX = badgeR.Right + 14f;
@@ -1341,6 +1331,24 @@ sealed class StudioWindow : Form
             }
 
             float contentY = tabBarR.Bottom + 12;
+            if (activeTab == 3)
+            {
+                var setPageBar = new RectangleF(rx, contentY - 4, rw, 34);
+                FillRound(g, setPageBar, 11f, stagePane, border, 1f);
+                string[] setPages = { loc.SettingsPageGeneral, loc.SettingsPageHotkeys };
+                float spW = (rw - 8f) / 2f;
+                for (int i = 0; i < 2; i++)
+                {
+                    var pr = new RectangleF(setPageBar.X + 4 + i * spW, setPageBar.Y + 4, spW, 26);
+                    bool act = activeSettingsPage == i, hov = IsHover("setPage", i);
+                    if (act) FillRound(g, pr, 8f, card, accent, 1.3f);
+                    else if (hov) FillRound(g, pr, 8f, cardHover, Color.Transparent, 0);
+                    using (var pb = new SolidBrush(act ? accentText : hov ? ink : muted))
+                        g.DrawString(setPages[i], chipFont, pb, pr, fmtC);
+                    if (recordZones) AddZone(pr, "setPage", i);
+                }
+                contentY = setPageBar.Bottom + 8;
+            }
 
             if (activeTab == 0)
             {
@@ -1882,6 +1890,38 @@ sealed class StudioWindow : Form
                     }
                 }
             }
+            else if (activeTab == 3 && activeSettingsPage == 1)
+            {
+                string[] hkNames =
+                {
+                    "Studio", loc.ToggleHotkeyLabel, loc.ToolSnip, loc.ToolPin, loc.ToolOcr, loc.ToolColor, loc.ToolRuler,
+                    loc.ToolClip, loc.ToolLiveDraw, loc.ToolSpotlight, loc.ToolMagnifier, loc.ToolStickyNote, loc.HotkeyZoomLabel
+                };
+                const float rowH = 33.5f;
+                var hkCard = new RectangleF(rx, contentY, rw, rowH * Hotkeys.Last + 8);
+                FillRound(g, hkCard, 12f, card, border, 1.05f);
+                for (int id = 1; id <= Hotkeys.Last; id++)
+                {
+                    float y = hkCard.Y + 4 + (id - 1) * rowH;
+                    bool rec = recordingHotkey == id, hov = IsHover("hotkeyRecord", id);
+                    var pill = new RectangleF(hkCard.Right - 218, y + 3, 168, rowH - 6);
+                    g.DrawString(hkNames[id - 1], chipFont, inkB, new RectangleF(hkCard.X + 14, y, pill.X - hkCard.X - 22, rowH), fmtL);
+                    FillRound(g, pill, 8f, rec ? accentSoft : hov ? cardHover : stagePane,
+                        rec || hov ? accent : Hotkeys.Taken[id] ? danger : border, rec ? 1.6f : 1f);
+                    using (var hb = new SolidBrush(rec ? accentText : Hotkeys.Taken[id] ? danger : ink))
+                        g.DrawString(rec ? loc.HotkeyRecordPrompt : Hotkeys.Text(id), chipFont, hb, pill, fmtC);
+                    if (recordZones) AddZone(pill, "hotkeyRecord", id);
+                    if (Hotkeys.IsDefault(id)) continue;
+                    var reset = new RectangleF(hkCard.Right - 42, y + 3, 30, rowH - 6);
+                    bool rHov = IsHover("hotkeyReset", id);
+                    FillRound(g, reset, 8f, rHov ? cardHover : stagePane, rHov ? accent : border, 1f);
+                    DrawResetArrowIcon(g, reset, rHov ? accentText : muted);
+                    if (recordZones) AddZone(reset, "hotkeyReset", id);
+                }
+                string warning = hotkeyWarning != "" ? hotkeyWarning : Array.IndexOf(Hotkeys.Taken, true) > 0 ? loc.HotkeyConflictMsg : "";
+                using (var wb = new SolidBrush(warning != "" ? danger : muted))
+                    g.DrawString(warning != "" ? warning : loc.HotkeyHint, noteFont, wb, new RectangleF(rx + 12, hkCard.Bottom + 5, rw - 24, 20), fmtL);
+            }
             else if (activeTab == 3)
             {
                 // Tab 3 (y = 118..640, bottom margin 16px):
@@ -2004,39 +2044,6 @@ sealed class StudioWindow : Form
                         g.DrawString(Locale.NativeNames[i], tinyFont, lb, lr, fmtC);
                     if (recordZones) AddZone(lr, "lang", i);
                 }
-
-                // Interactive Toggle Hotkey Recorder Card (573..640, h=67)
-                var tipR = new RectangleF(rx, langCard.Bottom + 7, rw, 67);
-                FillRound(g, tipR, 11f, card, recordingHotkey ? accent : border, recordingHotkey ? 1.5f : 1.05f);
-
-                g.DrawString(loc.ToggleHotkeyLabel, secFont, mutedB, new RectangleF(tipR.X + 12, tipR.Y + 6, 128, 30), fmtL);
-
-                var hkResR = new RectangleF(tipR.Right - 40, tipR.Y + 7, 30, 28);
-                bool hkrHov = IsHover("hotkeyReset", 0);
-                FillRound(g, hkResR, 8f, hkrHov ? cardHover : stagePane, hkrHov ? accent : border, 1f);
-                DrawResetArrowIcon(g, hkResR, hkrHov ? accentText : muted);
-                if (recordZones) AddZone(hkResR, "hotkeyReset", 0);
-
-                var hkPillR = new RectangleF(tipR.X + 144, tipR.Y + 7, hkResR.X - (tipR.X + 144) - 8, 28);
-                bool hkpHov = IsHover("hotkeyRecord", 0);
-                FillRound(g, hkPillR, 8f, recordingHotkey ? accentSoft : hkpHov ? cardHover : stagePane,
-                    recordingHotkey || hkpHov ? accent : border, recordingHotkey ? 1.6f : 1f);
-                int curMods = current.ToggleHkMods > 0 ? current.ToggleHkMods : 7;
-                int curVk = current.ToggleHkVk > 0 ? current.ToggleHkVk : 0x43;
-                string hkText = recordingHotkey ? loc.HotkeyRecordPrompt : FormatHotkey(curMods, curVk);
-                using (var hkb = new SolidBrush(recordingHotkey ? accentText : ink))
-                    g.DrawString(hkText, chipFont, hkb, hkPillR, fmtC);
-                if (recordZones) AddZone(hkPillR, "hotkeyRecord", 0);
-
-                if (!string.IsNullOrEmpty(hotkeyWarning))
-                {
-                    using (var wb = new SolidBrush(danger))
-                        g.DrawString(hotkeyWarning, noteFont, wb, new RectangleF(tipR.X + 12, tipR.Y + 40, tipR.Width - 24, 21), fmtL);
-                }
-                else
-                {
-                    g.DrawString(loc.HotkeyHint, noteFont, mutedB, new RectangleF(tipR.X + 12, tipR.Y + 40, tipR.Width - 24, 21), fmtL);
-                }
             }
             else if (activeTab == 4)
             {
@@ -2049,7 +2056,7 @@ sealed class StudioWindow : Form
                 g.DrawString(loc.ToolsCapSection, secFont, mutedB, new RectangleF(rx + 12, cy + 8, rw - 132, 18), fmtL);
                 g.DrawString(loc.ToolsHotkeyHint, tinyFont, mutedB, new RectangleF(rx + rw - 124, cy + 8, 112, 18), fmtR);
                 string[] b1Tags = { "toolSnip", "toolPin", "toolHistory", "toolGif" };
-                string[] b1Lbls = { loc.ToolSnip, loc.ToolPin, loc.ToolHistory, loc.ToolGif };
+                string[] b1Lbls = { Hotkeys.Caption(loc.ToolSnip, Hotkeys.Snip), Hotkeys.Caption(loc.ToolPin, Hotkeys.Pin), loc.ToolHistory, loc.ToolGif };
                 float bw4 = (rw - 24 - 18) / 4f;
                 for (int i = 0; i < 4; i++)
                 {
@@ -2079,7 +2086,7 @@ sealed class StudioWindow : Form
                 g.DrawString(loc.ToolsProdSection, secFont, mutedB, new RectangleF(rx + 12, cy + 8, rw - 132, 18), fmtL);
                 g.DrawString(loc.ToolsHotkeyHint, tinyFont, mutedB, new RectangleF(rx + rw - 124, cy + 8, 112, 18), fmtR);
                 string[] b2Tags = { "toolOcr", "toolColor", "toolRuler", "toolClip" };
-                string[] b2Lbls = { loc.ToolOcr, loc.ToolColor, loc.ToolRuler, loc.ToolClip };
+                string[] b2Lbls = { Hotkeys.Caption(loc.ToolOcr, Hotkeys.Ocr), Hotkeys.Caption(loc.ToolColor, Hotkeys.Color), Hotkeys.Caption(loc.ToolRuler, Hotkeys.Ruler), Hotkeys.Caption(loc.ToolClip, Hotkeys.Clipboard) };
                 for (int i = 0; i < 4; i++)
                 {
                     var br = new RectangleF(rx + 12 + i * (bw4 + 6), cy + 32, bw4, 38);
@@ -2090,7 +2097,7 @@ sealed class StudioWindow : Form
                     if (recordZones) AddZone(br, b2Tags[i], 0);
                 }
                 string[] b3Tags = { "toolLiveDraw", "toolSpotlight", "toolMagnifier", "toolPresHud" };
-                string[] b3Lbls = { loc.ToolLiveDraw, loc.ToolSpotlight, loc.ToolMagnifier, loc.ToolPresHud };
+                string[] b3Lbls = { Hotkeys.Caption(loc.ToolLiveDraw, Hotkeys.LiveDraw), Hotkeys.Caption(loc.ToolSpotlight, Hotkeys.Spotlight), Hotkeys.Caption(loc.ToolMagnifier, Hotkeys.Magnifier), loc.ToolPresHud };
                 bool[] b3On = { false, current.SpotlightOn, current.MagnifierOn, current.PresHudOn };
                 for (int i = 0; i < 4; i++)
                 {
@@ -2107,13 +2114,13 @@ sealed class StudioWindow : Form
                 var c3 = new RectangleF(rx, cy, rw, 206);
                 FillRound(g, c3, 14f, card, border, 1f);
                 g.DrawString(loc.ToolsCompSection, secFont, mutedB, new RectangleF(rx + 12, cy + 8, rw - 104, 18), fmtL);
-                g.DrawString("Alt+Shift + N", tinyFont, mutedB, new RectangleF(rx + rw - 96, cy + 8, 84, 18), fmtR);
+                g.DrawString(loc.ToolsHotkeyHint, tinyFont, mutedB, new RectangleF(rx + rw - 96, cy + 8, 84, 18), fmtR);
 
                 float rw3 = (rw - 24 - 12) / 3f;
                 var noteR = new RectangleF(rx + 12, cy + 32, rw3, 36);
                 bool nHov = IsHover("toolNote", 0);
                 FillRound(g, noteR, 10f, nHov ? accentSoft : stagePane, nHov ? accent : border, 1f);
-                using (var tb = new SolidBrush(nHov ? accentText : ink)) g.DrawString(loc.ToolStickyNote, chipFont, tb, noteR, fmtC);
+                using (var tb = new SolidBrush(nHov ? accentText : ink)) g.DrawString(Hotkeys.Caption(loc.ToolStickyNote, Hotkeys.Note), chipFont, tb, noteR, fmtC);
                 if (recordZones) AddZone(noteR, "toolNote", 0);
 
                 var pomoR = new RectangleF(rx + 12 + rw3 + 6, cy + 32, rw3, 36);
@@ -2299,9 +2306,9 @@ sealed class StudioWindow : Form
         if (e.Button != MouseButtons.Left) return;
         string tag; int idx;
         FindZone(e.Location, out tag, out idx);
-        if (recordingHotkey && tag != "hotkeyRecord")
+        if (recordingHotkey != 0 && tag != "hotkeyRecord")
         {
-            recordingHotkey = false;
+            recordingHotkey = 0;
             hotkeyWarning = "";
             MarkStaticDirty();
         }
@@ -2369,7 +2376,7 @@ sealed class StudioWindow : Form
         if (tag == "showBones") { if (ShowBonesToggled != null) ShowBonesToggled(); return; }
         if (tag == "throwYarn") { if (ThrowYarnRequested != null) ThrowYarnRequested(); return; }
         if (tag == "quit") { HidePanel(); if (QuitRequested != null) QuitRequested(); return; }
-        if (tag == "tab") { activeTab = idx; recordingHotkey = false; hotkeyWarning = ""; MarkStaticDirty(); return; }
+        if (tag == "tab") { activeTab = idx; recordingHotkey = 0; hotkeyWarning = ""; MarkStaticDirty(); return; }
         if (tag == "group") { activeGroup = idx; MarkStaticDirty(); return; }
         if (tag == "theme") { if (ThemePicked != null) ThemePicked(idx); return; }
         if (tag == "power") { previewPower.Clear(); if (PowerOverridePicked != null) PowerOverridePicked(idx); return; }
@@ -2427,13 +2434,14 @@ sealed class StudioWindow : Form
         if (tag == "toyReaction") { if (ToyReactionToggled != null) ToyReactionToggled(); return; }
         if (tag == "safeClearance") { if (SafeClearanceToggled != null) SafeClearanceToggled(); return; }
         if (tag == "volMute") { if (VolumeMuteToggled != null) VolumeMuteToggled(); return; }
-        if (tag == "hotkeyRecord") { recordingHotkey = !recordingHotkey; hotkeyWarning = ""; MarkStaticDirty(); return; }
-        if (tag == "hotkeyReset") { recordingHotkey = false; hotkeyWarning = ""; if (ToggleHotkeyChanged != null) ToggleHotkeyChanged(7, 0x43); MarkStaticDirty(); return; }
+        if (tag == "hotkeyRecord") { recordingHotkey = recordingHotkey == idx ? 0 : idx; hotkeyWarning = ""; MarkStaticDirty(); return; }
+        if (tag == "hotkeyReset") { recordingHotkey = 0; hotkeyWarning = ""; if (HotkeyChanged != null) HotkeyChanged(idx, Hotkeys.DefaultMods, Hotkeys.DefaultKey(idx)); MarkStaticDirty(); return; }
         if (tag == "opac") { if (OpacityPicked != null) OpacityPicked(idx); return; }
         if (tag == "yarn") { if (YarnToggled != null) YarnToggled(); return; }
         if (tag == "captureHide") { if (CaptureHideToggled != null) CaptureHideToggled(); return; }
         if (tag == "hideTyping") { if (HideTypingToggled != null) HideTypingToggled(); return; }
         if (tag == "bongoType") { if (BongoOnTypeToggled != null) BongoOnTypeToggled(); return; }
+        if (tag == "setPage") { activeSettingsPage = idx; recordingHotkey = 0; hotkeyWarning = ""; MarkStaticDirty(); return; }
         if (tag == "actPage") { activeActionPage = (idx >= 0 && idx <= 2) ? idx : 0; MarkStaticDirty(); return; }
         if (tag == "reaction") { if (ReactionToggled != null) ReactionToggled(1 << idx); return; }
         if (tag == "reactionsReset") { if (ReactionsResetRequested != null) ReactionsResetRequested(); return; }
@@ -2511,8 +2519,9 @@ sealed class StudioWindow : Form
         RefreshCustomThumb();
         activeTab = tab;
         activeActionPage = (actionPage >= 0 && actionPage <= 2) ? actionPage : 0;
+        activeSettingsPage = actionPage == 1 ? 1 : 0;
         hoverTag = ""; hoverIndex = -1;
-        recordingHotkey = false;
+        recordingHotkey = 0;
         hotkeyWarning = "";
         showcaseActive = false;
         dragDropHover = false;

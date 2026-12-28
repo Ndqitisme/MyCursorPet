@@ -166,7 +166,6 @@ partial class DesktopCat : Form
 
     static readonly string[] actions = { "idle", "walk", "run", "pawLeft", "pawRight", "pawBoth", "stretch", "loading", "roll", "meow", "purr360", "spinFall", "sit", "lieDown", "sleep", "wake" };
     static readonly int[] levels = { 0, 15, 35, 65, 100 };
-    static readonly int[] ReservedToolVks = { 0x53, 0x54, 0x4F, 0x43, 0x52, 0x56, 0x44, 0x4C, 0x4D, 0x4E, 0x5A }; // S,T,O,C,R,V,D,L,M,N,Z
     static readonly float[] sizeScales = { 0.46f, 0.70f, 1.06f, 1.42f, 1.78f };
     static readonly int[] opacityLevels = { 40, 60, 75, 90, 100 };
     static readonly int TestSwirlStart = 512;
@@ -191,9 +190,9 @@ partial class DesktopCat : Form
     int lastTrayIconCoat = -1;
     PetLookOptions lastTrayIconLook;
     int lastNonZeroVolume = 35;
-    bool hkStudio, hkToggle, firstRun, sysEventsHooked, desktopDisposed, suppressNextTrayClick, hotkeysUnregistered;
+    bool firstRun, sysEventsHooked, desktopDisposed, suppressNextTrayClick, hotkeysUnregistered;
     bool renderThreadJoined = true;
-    readonly bool[] extraHotkeys = new bool[14]; // IDs 3..13 -> Alt+Shift+S/T/O/C/R/V/D/L/M/N/Z
+    readonly bool[] hotkeyActive = new bool[Hotkeys.Last + 1];
     volatile bool stopRender;
     Thread renderThread;
     RegisteredWaitHandle showWait;
@@ -225,7 +224,6 @@ partial class DesktopCat : Form
     volatile int idleToyMode = IdleToys.Any, powerOverride = 0, studioTheme = 0;
     volatile int shadingMode = 0, outlineStyle = 0, customFurRgb = -1, customEyeRgb = -1;
     volatile int reactionMask = ReactionFlags.All;
-    volatile int toggleHkMods = 7, toggleHkVk = 0x43; // Ctrl+Alt+Shift+C
     volatile int markerRgb = -1, markerSizeStep = 1;
     volatile bool safeClickClearance = false;
     volatile bool captureWithPet, musicDance = true, contextAware = true, eyeRest20, hydrationRem, wearGlassesManual, fullCursorPack = true;
@@ -262,9 +260,9 @@ partial class DesktopCat : Form
         if (m.Msg == 0x0312)
         {
             int id = m.WParam.ToInt32();
-            if (!studio.IsDisposed && studio.IsRecordingHotkey)
+            if (!studio.IsDisposed && studio.RecordingHotkey != 0)
             {
-                if (id == 2)
+                if (id == studio.RecordingHotkey)
                 {
                     studio.FinishHotkeyRecordingNoChange();
                 }
@@ -275,19 +273,19 @@ partial class DesktopCat : Form
                 }
                 return;
             }
-            if (id == 1) { ToggleStudio(); return; }
-            if (id == 2) { TogglePause(); return; }
-            if (id == 3) { LaunchSmartSnip(false); return; }
-            if (id == 4) { PinManager.PinFromClipboard(lang); return; }
-            if (id == 5) { LaunchQuickOcr(); return; }
-            if (id == 6) { LaunchColorPicker(); return; }
-            if (id == 7) { LaunchPixelRuler(); return; }
-            if (id == 8) { LaunchClipboardPopup(); return; }
-            if (id == 9) { LaunchLiveScreenDraw(); return; }
-            if (id == 10) { ToggleSpotlight(); return; }
-            if (id == 11) { ToggleMagnifier(); return; }
-            if (id == 12) { StickyNoteManager.CreateNewNote(null, lang); return; }
-            if (id == 13)
+            if (id == Hotkeys.Studio) { ToggleStudio(); return; }
+            if (id == Hotkeys.Pause) { TogglePause(); return; }
+            if (id == Hotkeys.Snip) { LaunchSmartSnip(false); return; }
+            if (id == Hotkeys.Pin) { PinManager.PinFromClipboard(lang); return; }
+            if (id == Hotkeys.Ocr) { LaunchQuickOcr(); return; }
+            if (id == Hotkeys.Color) { LaunchColorPicker(); return; }
+            if (id == Hotkeys.Ruler) { LaunchPixelRuler(); return; }
+            if (id == Hotkeys.Clipboard) { LaunchClipboardPopup(); return; }
+            if (id == Hotkeys.LiveDraw) { LaunchLiveScreenDraw(); return; }
+            if (id == Hotkeys.Spotlight) { ToggleSpotlight(); return; }
+            if (id == Hotkeys.Magnifier) { ToggleMagnifier(); return; }
+            if (id == Hotkeys.Note) { StickyNoteManager.CreateNewNote(null, lang); return; }
+            if (id == Hotkeys.Zoom)
             {
                 if (magnifier != null && magnifier.Active) magnifier.CycleZoom();
                 if (spotlight != null && spotlight.Active) spotlight.CycleRadius();
@@ -322,18 +320,6 @@ partial class DesktopCat : Form
         return 1f;
     }
 
-    internal static bool IsValidToggleHotkey(int mods, int vk)
-    {
-        if ((mods & ~7) != 0) return false;
-        if ((mods & 3) == 0) return false; // Require Ctrl or Alt (forbid plain keys or Shift-only!)
-        bool okKey = (vk >= 0x30 && vk <= 0x39) || (vk >= 0x41 && vk <= 0x5A) || (vk >= 0x70 && vk <= 0x7B);
-        if (!okKey) return false;
-        if (mods == 1 && vk == 0x50) return false; // Reserved for Alt+P (Studio)
-        if (mods == 1 && vk == 0x73) return false; // Never hijack OS-wide Alt+F4
-        if (mods == 5 && Array.IndexOf(ReservedToolVks, vk) >= 0) return false; // Reserved for Alt+Shift+<ToolKey> (incl. Alt+Shift+C)
-        return true;
-    }
-
     PetLookOptions CurrentLook()
     {
         return PetLookOptions.Create(shadingMode, outlineStyle, customFurRgb, customEyeRgb);
@@ -346,39 +332,42 @@ partial class DesktopCat : Form
                a.HasCustomEye == b.HasCustomEye && (!a.HasCustomEye || a.CustomEyeRgb == b.CustomEyeRgb);
     }
 
-    void ApplyToggleHotkey(int newMods, int newVk)
+    bool RegisterHotkey(int id)
     {
-        if (!IsValidToggleHotkey(newMods, newVk))
+        const uint MOD_NOREPEAT = 0x4000;
+        hotkeyActive[id] = RegisterHotKey(Handle, id, (uint)Hotkeys.Mods(id) | MOD_NOREPEAT, (uint)Hotkeys.Key(id));
+        Hotkeys.Taken[id] = !hotkeyActive[id];
+        return hotkeyActive[id];
+    }
+
+    void UnregisterHotkey(int id)
+    {
+        if (hotkeyActive[id]) UnregisterHotKey(Handle, id);
+        hotkeyActive[id] = false;
+    }
+
+    void ApplyHotkey(int id, int newMods, int newKey)
+    {
+        int prevMods = Hotkeys.Mods(id), prevKey = Hotkeys.Key(id);
+        bool ok = Hotkeys.CanAssign(id, newMods, newKey);
+        if (ok)
         {
-            if (!studio.IsDisposed) studio.ShowHotkeyConflictWarning();
-            ShowCompanionBubble(Locale.Get(lang).HotkeyConflictMsg, 3.5);
-            return;
+            UnregisterHotkey(id);
+            Hotkeys.Set(id, newMods, newKey);
+            ok = RegisterHotkey(id);
+            if (!ok)
+            {
+                Hotkeys.Set(id, prevMods, prevKey);
+                RegisterHotkey(id);
+            }
         }
-        if (test || !IsHandleCreated)
-        {
-            toggleHkMods = newMods;
-            toggleHkVk = newVk;
-            return;
-        }
-        int prevMods = toggleHkMods, prevVk = toggleHkVk;
-        bool hadPrev = hkToggle;
-        if (hkToggle) { UnregisterHotKey(Handle, 2); hkToggle = false; }
-        if (RegisterHotKey(Handle, 2, (uint)newMods | 0x4000u, (uint)newVk))
-        {
-            hkToggle = true;
-            toggleHkMods = newMods;
-            toggleHkVk = newVk;
-            SaveOptions();
-            SyncStudio();
-        }
+        if (ok) SaveOptions();
         else
         {
-            if (hadPrev)
-                hkToggle = RegisterHotKey(Handle, 2, (uint)prevMods | 0x4000u, (uint)prevVk);
-            if (!studio.IsDisposed) studio.ShowHotkeyConflictWarning();
+            studio.ShowHotkeyConflictWarning();
             ShowCompanionBubble(Locale.Get(lang).HotkeyConflictMsg, 3.5);
-            SyncStudio();
         }
+        SyncStudio();
     }
 
     StudioWindow.State BuildStudioState(float monitorDpi)
@@ -400,8 +389,6 @@ partial class DesktopCat : Form
             CustomFurRgb = customFurRgb,
             CustomEyeRgb = customEyeRgb,
             ReactionMask = reactionMask,
-            ToggleHkMods = toggleHkMods,
-            ToggleHkVk = toggleHkVk,
             MarkerRgb = markerRgb,
             MarkerSizeStep = markerSizeStep,
             Yarn = yarn,
@@ -855,7 +842,7 @@ partial class DesktopCat : Form
                 captureWithPet ? 1 : 0, squadCount, musicDance ? 1 : 0, contextAware ? 1 : 0,
                 eyeRest20 ? 1 : 0, hydrationRem ? 1 : 0, wearGlassesManual ? 1 : 0, fullCursorPack ? 1 : 0, bongoOnType ? 1 : 0,
                 shadingMode, outlineStyle, customFurRgb, customEyeRgb, reactionMask,
-                toggleHkMods, toggleHkVk, markerRgb, markerSizeStep, safeClickClearance ? 1 : 0
+                Hotkeys.Mods(Hotkeys.Pause), Hotkeys.Key(Hotkeys.Pause), markerRgb, markerSizeStep, safeClickClearance ? 1 : 0
             };
             string[] parts = new string[nums.Length];
             for (int i = 0; i < nums.Length; i++)
@@ -863,7 +850,9 @@ partial class DesktopCat : Form
             string line1 = String.Join(",", parts);
             string line2 = (customCursorPath ?? "").Replace("\r", "").Replace("\n", "").Trim();
             string line3 = (savedWebhookUrl ?? "").Replace("\r", "").Replace("\n", "").Trim();
-            string roleLines = customSuite.SerializeLines();
+            string roleLines = Hotkeys.Serialize();
+            if (roleLines != "") roleLines += Environment.NewLine;
+            roleLines += customSuite.SerializeLines();
             string body = String.IsNullOrEmpty(line2) && String.IsNullOrEmpty(line3) && String.IsNullOrEmpty(roleLines)
                 ? line1
                 : line1 + Environment.NewLine + line2 + Environment.NewLine + line3 +
@@ -957,18 +946,17 @@ partial class DesktopCat : Form
                         if (!reactSystem) rm &= ~(ReactionFlags.VolumeCall | ReactionFlags.BusySpin);
                         reactionMask = rm;
                     }
+                    // Settings saved before every hotkey became editable hold only this one; 7 + C was its default.
                     int hkM, hkV;
-                    if (TryReadInt(parts, 34, out hkM) && TryReadInt(parts, 35, out hkV) && IsValidToggleHotkey(hkM, hkV))
-                    {
-                        toggleHkMods = hkM;
-                        toggleHkVk = hkV;
-                    }
+                    if (TryReadInt(parts, 34, out hkM) && TryReadInt(parts, 35, out hkV) && !(hkM == 7 && hkV == 'C') &&
+                        Hotkeys.CanAssign(Hotkeys.Pause, hkM, hkV))
+                        Hotkeys.Set(Hotkeys.Pause, hkM, hkV);
                     if (TryReadInt(parts, 36, out v) && (v == -1 || (v >= 0 && v <= 0xFFFFFF))) markerRgb = v;
                     if (TryReadInt(parts, 37, out v) && v >= 0 && v <= 2) markerSizeStep = v;
                     if (TryReadInt(parts, 38, out v)) safeClickClearance = v != 0;
 
                     for (int li = 3; li < lines.Length; li++)
-                        customSuite.TryParseLine(lines[li].Trim());
+                        if (!Hotkeys.TryParseLine(lines[li].Trim())) customSuite.TryParseLine(lines[li].Trim());
 
                     if (lines.Length >= 2)
                     {
@@ -1171,7 +1159,7 @@ partial class DesktopCat : Form
             SyncStudio();
             if (turningOn && !paused && !hidePet) EnqueueDemo("meow");
         };
-        studio.ToggleHotkeyChanged += (mods, vk) => { ApplyToggleHotkey(mods, vk); };
+        studio.HotkeyChanged += ApplyHotkey;
         studio.MarkerRgbChanged += rgb => { markerRgb = rgb < 0 ? -1 : (rgb & 0xFFFFFF); ApplyCursorAndSync(); };
         studio.MarkerSizeChanged += step => { markerSizeStep = Math.Max(0, Math.Min(2, step)); ApplyCursorAndSync(); };
         studio.OpacityPicked += idx => { opacityIdx = idx; SaveOptions(); SyncStudio(); };
@@ -1277,13 +1265,7 @@ partial class DesktopCat : Form
             Hide();
             if (!test)
             {
-                const uint MOD_ALT = 0x0001, MOD_SHIFT = 0x0004, MOD_NOREPEAT = 0x4000;
-                hkStudio = RegisterHotKey(Handle, 1, MOD_ALT | MOD_NOREPEAT, 0x50); // Alt + P
-                if (!IsValidToggleHotkey(toggleHkMods, toggleHkVk)) { toggleHkMods = 7; toggleHkVk = 0x43; }
-                hkToggle = RegisterHotKey(Handle, 2, (uint)toggleHkMods | MOD_NOREPEAT, (uint)toggleHkVk);
-                // Tool global hotkeys use Alt+Shift+<Key> + MOD_NOREPEAT (zero conflict with Chrome Alt+D, VS Code Alt+C/R, Win32 menus, or AltGr!)
-                for (int hi = 0; hi < ReservedToolVks.Length; hi++)
-                    extraHotkeys[3 + hi] = RegisterHotKey(Handle, 3 + hi, MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, (uint)ReservedToolVks[hi]);
+                for (int id = 1; id <= Hotkeys.Last; id++) RegisterHotkey(id);
                 StickyNoteManager.RestoreSavedNotes(lang);
                 if (!sysEventsHooked)
                 {
@@ -1349,10 +1331,7 @@ partial class DesktopCat : Form
     {
         if (hotkeysUnregistered || !IsHandleCreated) return;
         hotkeysUnregistered = true;
-        if (hkStudio) { UnregisterHotKey(Handle, 1); hkStudio = false; }
-        if (hkToggle) { UnregisterHotKey(Handle, 2); hkToggle = false; }
-        for (int hi = 3; hi < extraHotkeys.Length; hi++)
-            if (extraHotkeys[hi]) { UnregisterHotKey(Handle, hi); extraHotkeys[hi] = false; }
+        for (int id = 1; id <= Hotkeys.Last; id++) UnregisterHotkey(id);
     }
 
     void TrackToolWindow(Form f)
@@ -2724,7 +2703,6 @@ partial class DesktopCat : Form
                 CustomFurRgb = id == 2 ? 0xF49AC2 : -1,
                 CustomEyeRgb = id == 2 ? 0x2AB8FF : -1,
                 ReactionMask = ReactionFlags.All,
-                ToggleHkMods = 7, ToggleHkVk = 0x43,
                 MarkerRgb = id == 0 ? 0xE84B3C : -1,
                 MarkerSizeStep = id % 3,
                 SafeClickClearance = (id % 2 == 0),
@@ -2890,7 +2868,7 @@ partial class DesktopCat : Form
                 Coat = Characters.RedPanda, Size = 2, Volume = 60, OpacityIndex = 4, Lang = lid,
                 CursorToy = CursorToys.PawPrint, IdleToyMode = IdleToys.Fish, Theme = lid % 3,
                 CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All & ~ReactionFlags.ShakeDizzy,
-                ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = 0xE84B3C, MarkerSizeStep = 1, SafeClickClearance = true,
+                MarkerRgb = 0xE84B3C, MarkerSizeStep = 1, SafeClickClearance = true,
                 Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true,
                 HideWhileTyping = true, BongoOnType = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f
             };
@@ -3140,15 +3118,11 @@ partial class DesktopCat : Form
             }
         }
 
-        // 10d. Continuous Volume == 60 & IsValidToggleHotkey validator
+        // 10d. Continuous Volume == 60 & hotkey rules
         effects.SetVolume(60);
         if (effects.Volume != 60)
             throw new InvalidDataException("Continuous Volume 60 failed: got " + effects.Volume);
-        if (IsValidToggleHotkey(0, 0x43) || IsValidToggleHotkey(4, 0x43) ||
-            IsValidToggleHotkey(1, 0x50) || IsValidToggleHotkey(1, 0x73) ||
-            IsValidToggleHotkey(5, 0x43) || IsValidToggleHotkey(5, 0x53) ||
-            !IsValidToggleHotkey(3, 0x43) || !IsValidToggleHotkey(7, 0x43) || !IsValidToggleHotkey(5, 0x50))
-            throw new InvalidDataException("IsValidToggleHotkey rules mismatch!");
+        Hotkeys.RunSelfTest();
 
         // 10e. Verify fresh default character is Solalion (39, "solalion", Solar Hero, Group 3) without reordering IDs
         if (initialDefaultCoat != Characters.Solalion ||
@@ -3628,29 +3602,29 @@ partial class DesktopCat : Form
         // 7. Studio UI snapshots across 5 tabs, 3 themes & Mảng D features
         using (var stWin = new StudioWindow())
         {
-            using (var s0 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Snowball, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, false))
+            using (var s0 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Snowball, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, false))
                 s0.Save(Path.Combine(outDir, "studio_tab0_slop_light.png"), ImageFormat.Png);
-            using (var s0h = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Voltpaw, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 1, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, false))
+            using (var s0h = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Voltpaw, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 1, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, false))
                 s0h.Save(Path.Combine(outDir, "studio_tab0_heroes_redyarn.png"), ImageFormat.Png);
-            using (var s0hd = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Tideguin, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, PowerOverride = 8, IdleToyMode = IdleToys.Any, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, true))
+            using (var s0hd = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Tideguin, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, PowerOverride = 8, IdleToyMode = IdleToys.Any, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, true))
                 s0hd.Save(Path.Combine(outDir, "studio_tab0_heroes_dark.png"), ImageFormat.Png);
-            using (var s0hj = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Galewolf, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 4, CursorToy = CursorToys.Signature, PowerOverride = 10, IdleToyMode = IdleToys.Any, Theme = 2, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, false))
+            using (var s0hj = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Galewolf, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 4, CursorToy = CursorToys.Signature, PowerOverride = 10, IdleToyMode = IdleToys.Any, Theme = 2, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, false))
                 s0hj.Save(Path.Combine(outDir, "studio_tab0_heroes_ja.png"), ImageFormat.Png);
-            using (var s0w = stWin.Snapshot(new StudioWindow.State { Coat = Characters.RedPanda, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, ShadingMode = 2, OutlineStyle = 1, CustomFurRgb = 0xF49AC2, CustomEyeRgb = 0x2AB8FF, ReactionMask = ReactionFlags.All, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, true))
+            using (var s0w = stWin.Snapshot(new StudioWindow.State { Coat = Characters.RedPanda, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, ShadingMode = 2, OutlineStyle = 1, CustomFurRgb = 0xF49AC2, CustomEyeRgb = 0x2AB8FF, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, true))
                 s0w.Save(Path.Combine(outDir, "studio_tab0_wild_look_dark.png"), ImageFormat.Png);
-            using (var s1 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Rakko, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.PawPrint, IdleToyMode = IdleToys.Any, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = 0xE84B3C, MarkerSizeStep = 1, SafeClickClearance = true, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HidePet = true, FullCursorPack = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 1, true))
+            using (var s1 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Rakko, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.PawPrint, IdleToyMode = IdleToys.Any, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = 0xE84B3C, MarkerSizeStep = 1, SafeClickClearance = true, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HidePet = true, FullCursorPack = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 1, true))
                 s1.Save(Path.Combine(outDir, "studio_tab1_cursor_dark.png"), ImageFormat.Png);
-            using (var s2 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Chiikawa, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Fish, Theme = 2, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, ShowBones = true, Dpi = 1.25f }, 2, false, 0))
+            using (var s2 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Chiikawa, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Fish, Theme = 2, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, ShowBones = true, Dpi = 1.25f }, 2, false, 0))
                 s2.Save(Path.Combine(outDir, "studio_tab2_actions_gold.png"), ImageFormat.Png);
-            using (var s2t = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Capybara, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Fish, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All & ~ReactionFlags.ShakeDizzy, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, BongoOnType = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 2, true, 2))
+            using (var s2t = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Capybara, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Fish, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All & ~ReactionFlags.ShakeDizzy, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, BongoOnType = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 2, true, 2))
                 s2t.Save(Path.Combine(outDir, "studio_tab2_triggers_dark.png"), ImageFormat.Png);
-            using (var s3 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Emberfox, Size = 2, Volume = 60, OpacityIndex = 3, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 3, false))
+            using (var s3 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Emberfox, Size = 2, Volume = 60, OpacityIndex = 3, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 3, false))
                 s3.Save(Path.Combine(outDir, "studio_tab3_settings_light.png"), ImageFormat.Png);
-            using (var s4 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Snowball, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, SquadCount = 3, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, MusicDance = true, ContextAware = true, EyeRest20 = true, SpotlightOn = true, PomodoroBadge = "Tập trung 24:15", StatsSummary = "Hôm nay: 18.4 m · 420 click · 6 ảnh · 2 OCR · 2 phiên tập trung", Dpi = 1.25f }, 4, false))
+            using (var s4 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Snowball, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, SquadCount = 3, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, MusicDance = true, ContextAware = true, EyeRest20 = true, SpotlightOn = true, PomodoroBadge = "Tập trung 24:15", StatsSummary = "Hôm nay: 18.4 m · 420 click · 6 ảnh · 2 OCR · 2 phiên tập trung", Dpi = 1.25f }, 4, false))
                 s4.Save(Path.Combine(outDir, "studio_tab4_tools_light.png"), ImageFormat.Png);
-            using (var s4d = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Voltpaw, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 1, SquadCount = 2, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, MusicDance = true, ContextAware = true, MagnifierOn = true, PresHudOn = true, StatsSummary = "Hôm nay: 18.4 m · 420 click · 6 ảnh · 2 OCR · 2 phiên tập trung", Dpi = 1.25f }, 4, true))
+            using (var s4d = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Voltpaw, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 1, SquadCount = 2, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, MusicDance = true, ContextAware = true, MagnifierOn = true, PresHudOn = true, StatsSummary = "Hôm nay: 18.4 m · 420 click · 6 ảnh · 2 OCR · 2 phiên tập trung", Dpi = 1.25f }, 4, true))
                 s4d.Save(Path.Combine(outDir, "studio_tab4_tools_dark.png"), ImageFormat.Png);
-            using (var s2a = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Voltpaw, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Fish, Theme = 2, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, BongoOnType = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, ShowBones = false, Dpi = 1.25f }, 2, false, 1))
+            using (var s2a = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Voltpaw, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Fish, Theme = 2, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, BongoOnType = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, ShowBones = false, Dpi = 1.25f }, 2, false, 1))
                 s2a.Save(Path.Combine(outDir, "studio_tab2_actions_adv_gold.png"), ImageFormat.Png);
         }
         using (var snipDemo = SnipOverlayForm.RenderToolbarDemoSnapshot(Characters.Snowball))

@@ -675,7 +675,7 @@ sealed class TrayCatMenu : Form
                 cy += 42f;
                 float qGap = 5f, qW = (pw - qGap * 3f) / 4f;
                 string[] qTags = { "snip", "pinClip", "ocr", "note" };
-                string[] qLbls = { loc.TrayQuickSnip, loc.TrayQuickPin, loc.TrayQuickOcr, loc.TrayQuickNote };
+                string[] qLbls = { Hotkeys.Caption(loc.TrayQuickSnip, Hotkeys.Snip), Hotkeys.Caption(loc.TrayQuickPin, Hotkeys.Pin), Hotkeys.Caption(loc.TrayQuickOcr, Hotkeys.Ocr), Hotkeys.Caption(loc.TrayQuickNote, Hotkeys.Note) };
                 for (int qi = 0; qi < 4; qi++)
                 {
                     var qr = new RectangleF(px + qi * (qW + qGap), cy, qW, 32f);
