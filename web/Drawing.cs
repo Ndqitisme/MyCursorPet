@@ -1,8 +1,8 @@
 using System;
 using System.Runtime.InteropServices;
 
-// The part of GDI+ the shared core draws with, recorded as canvas commands that worker.js replays.
-// Opcodes and their operand order must match `replay` in wwwroot/worker.js.
+// The part of GDI+ the shared core draws with, recorded as commands that worker.js and mac/App.swift replay.
+// Opcodes and their operand order must match `replay` in both.
 namespace System.Drawing
 {
     using System.Drawing.Drawing2D;
@@ -17,7 +17,7 @@ namespace System.Drawing
     {
         double[] data = GC.AllocateArray<double>(1024, true);
         public int Count { get; private set; }
-        public int Address { get { return Marshal.UnsafeAddrOfPinnedArrayElement(data, 0).ToInt32(); } }
+        public nint Address { get { return Marshal.UnsafeAddrOfPinnedArrayElement(data, 0); } }
         public ReadOnlySpan<double> Items { get { return data.AsSpan(0, Count); } }
         public void Clear() { Count = 0; }
 

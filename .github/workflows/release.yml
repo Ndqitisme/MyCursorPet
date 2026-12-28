@@ -1,0 +1,71 @@
+name: Release
+
+# Pushing a tag such as v2.0.0 builds all three editions from that commit and publishes them.
+# The tag's message becomes the release notes. A ci/** branch runs the same builds without publishing.
+on:
+  push:
+    tags: ['v*']
+    branches: ['ci/**']
+
+permissions:
+  contents: write
+
+env:
+  NAME: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: |
+          .\build.ps1 -Test
+          Compress-Archive dist\MyCursorPet.exe, THIRD_PARTY_NOTICES.md "MyCursorPet-$env:NAME-windows-x64.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: '*.zip', if-no-files-found: error }
+
+  web:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - shell: powershell
+        run: |
+          dotnet workload install wasm-tools
+          if ($LASTEXITCODE) { exit 1 }
+          .\web\build.ps1
+          Rename-Item dist\web pet
+          Compress-Archive dist\pet "MyCursorPet-$env:NAME-web.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: web, path: '*.zip', if-no-files-found: error }
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - run: |
+          bash mac/build.sh "$([ "$GITHUB_REF_TYPE" = tag ] && echo "${NAME#v}" || echo 0.0.0)"
+          mv dist/mac/MyCursorPet.zip "MyCursorPet-$NAME-macos-universal.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: '*.zip', if-no-files-found: error }
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [windows, web, macos]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
+      - run: |
+          sha256sum *.zip > SHA256SUMS.txt
+          object="$(gh api "repos/$GH_REPO/git/ref/tags/$NAME" --jq .object.sha)"
+          gh api "repos/$GH_REPO/git/tags/$object" --jq .message > notes.md
+          gh release create "$NAME" *.zip SHA256SUMS.txt --verify-tag --title "MyCursorPet ${NAME#v}" --notes-file notes.md
