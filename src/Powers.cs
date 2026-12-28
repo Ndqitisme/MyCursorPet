@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 
 // Direct3D 11 GPU Cinematic Superhero Power Engine:
@@ -1470,9 +1471,23 @@ internal sealed unsafe class D3D11SparkRenderer
             lock (Gate)
             {
                 if (shared == null) shared = new D3D11SparkRenderer();
+                created = true;
                 return shared;
             }
         }
+    }
+
+    static volatile bool created;
+    static int preparing;
+
+    // Opening the device and compiling the shaders takes most of a second, which on the render thread freezes the pet.
+    // True once it can draw; until then the work goes on in the background and the pet moves without its sparks.
+    public static bool Prepare()
+    {
+        if (created) return true;
+        if (Interlocked.Exchange(ref preparing, 1) == 0)
+            ThreadPool.QueueUserWorkItem(delegate { var renderer = Shared; });
+        return false;
     }
 
     public static void ShutdownShared()
@@ -2867,7 +2882,7 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
         }
 
         List<SparkGpu> sparks = engine.CollectSparks(spec, unit);
-        if (sparks.Count == 0)
+        if (sparks.Count == 0 || !D3D11SparkRenderer.Prepare())
         {
             if (visible && Handle != IntPtr.Zero) { ShowWindow(Handle, 0); visible = false; }
             return;

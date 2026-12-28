@@ -1904,6 +1904,7 @@ partial class DesktopCat : Form
                     clearPublishedOverlays();
                     releaseSurface();
                 };
+                if (!test && Characters.EffectivePower(coat, powerOverride) != PowerKind.None) D3D11SparkRenderer.Prepare();
                 var keys = new KeySense();
                 Stopwatch clock = Stopwatch.StartNew();
                 win.OnRawInput = delegate(IntPtr lParam)
