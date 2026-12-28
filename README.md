@@ -60,6 +60,36 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -GalleryDir .\preview
 | `--test` | Chạy bộ tự kiểm đầy đủ (36 nhân vật 3D, Look Studio, 28 động tác, 8 phản ứng, 30 vật phẩm & 14 vai trò con trỏ, GPU D3D11, âm thanh, 6 ngôn ngữ, PetPack v2 và các công cụ màn hình) |
 | `--dump-gallery <dir>` | Kết xuất ảnh PNG nhân vật, Look Studio, động tác 3D, bảng điều khiển Studio 5 tab, menu khay và trình chú thích |
 
+## Nhúng thú cưng vào trang web
+
+Bản web dùng chung mã nhân vật, động tác và dựng hình 3D với bản Windows (biên dịch sang WebAssembly), nên sửa nhân vật trong `src/` là áp dụng cho cả hai bản.
+
+1. Dựng thư mục `dist\web` (cần .NET SDK 10 và gói `wasm-tools`, cài một lần bằng quyền Quản trị: `dotnet workload install wasm-tools`):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\web\build.ps1
+   ```
+
+2. Chép toàn bộ `dist\web` lên máy chủ, cùng tên miền với trang cần nhúng, ví dụ thành thư mục `/pet/`.
+3. Thêm thẻ sau vào trước `</body>`:
+
+   ```html
+   <script src="/pet/pet.js" data-pet="paw-orange" data-scale="1" async></script>
+   ```
+
+Mở `/pet/` để xem thử từng nhân vật và sao chép thẻ nhúng. Trang phải được mở qua `http://` hoặc `https://`, không mở trực tiếp tệp từ ổ đĩa.
+
+| Thuộc tính | Giá trị |
+|---|---|
+| `data-pet` | `paw-orange` (mặc định), `paw-black`, `paw-white`, `paw-calico`, `paw-silver`, `paw-tabby`, `paw-siamese`, `santa-paws`, `red-fox`, `red-panda`, `coral-crab`, `golden-dog`, `capybara`, `penguin`, `voltpaw`, `emberfox`, `frostbun`, `bouldor`, `duskclaw`, `novahound` |
+| `data-scale` | Kích cỡ từ `0.4` đến `2`, mặc định `1` |
+| `data-motion` | `always`: hiển thị cả trên thiết bị tắt hiệu ứng chuyển động. Mặc định thú cưng ẩn trên các thiết bị này |
+
+- **Nhân vật:** nhóm Chiikawa và Đẳng Cấp Thú Cưng không có trong bản web vì là hình tượng của bên thứ ba. Danh sách loại trừ nằm ở `excludedGroups` trong `web/WebPet.cs`.
+- **Chưa có trên web:** âm thanh, hiệu ứng năng lực của nhóm Anh hùng, bong bóng thoại và bảng Studio.
+- **Máy chủ:** trả tệp `.wasm` với kiểu `application/wasm` và bật nén. Tệp `.br` và `.gz` đã tạo sẵn; tải khoảng 1,8 MB khi nén Brotli, khoảng 8 MB khi không nén. Đặt `Cache-Control: no-cache` cho `pet.js`, `worker.js` và `_framework/dotnet.js` để bản mới có hiệu lực ngay.
+- **Trang có Content-Security-Policy:** cho phép `'wasm-unsafe-eval'` trong `script-src`.
+
 ## Thao tác & Phím tắt
 
 - **Khay hệ thống:** nhấp 1 lần mở menu tai mèo nhanh; nhấp đúp mở bảng điều khiển Studio.
@@ -118,6 +148,11 @@ src/
   TrayCatMenu.cs       Menu khay hệ thống bo góc tai mèo per-pixel alpha (5 nhóm nhân vật)
   app.manifest         Khai báo PerMonitorV2 DPI awareness
 sounds/                15 tệp âm thanh WAV nhúng vào tệp thực thi khi biên dịch
+web/
+  WebPet.cs            Dựng từng khung hình cho trình duyệt từ mã lõi trong src/
+  Drawing.cs           Thay System.Drawing bằng lệnh vẽ canvas
+  wwwroot/             pet.js (thẻ nhúng), worker.js (chạy nền), index.html (trang xem thử)
+  build.ps1            Dựng dist\web
 build.ps1              Kịch bản biên dịch một lệnh bằng csc.exe
 ```
 
