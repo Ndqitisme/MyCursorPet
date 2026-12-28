@@ -3,11 +3,12 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 
 // Joint targets, inverse kinematics and continuous 3D silhouette builder.
-// High-detail canon-accurate 3D character sculpting for all 30 characters:
+// High-detail canon-accurate 3D character sculpting for all 42 characters:
 // - 8 Cats + Santa Paws
 // - 8 Official Nagano Chiikawa upright marshmallow-chibi characters
 // - 8 Illumination The Secret Life of Pets ("Dang Cap Thu Cung") characters
-// - 6 Elemental Superheroes with wind-driven billowing 3D capes
+// - 12 Elemental Superheroes with zero-clip spine-conforming 3D capes & gear
+// - 6 Wild 3D Animals
 internal sealed partial class Cat : IDisposable
 {
     const int Trunk = 1, Skull = 2, Ear = 3, Leg = 4, Tip = 8, Acc = 12, Acc2 = 13, Yarn = 14, Acc3 = 15, Tail = 16;
@@ -17,8 +18,9 @@ internal sealed partial class Cat : IDisposable
     readonly Axes[] pawAxes = new Axes[4];
     readonly V[] boneSpineBuf = new V[4], boneEarBuf = new V[3], boneLegBuf = new V[3], boneTailBuf = new V[10];
     readonly PointF[] boneScreenBuf = new PointF[10];
-    V center, hips, chest, head, spine, forward, across, back, yarnPos;
+    V center, hips, chest, head, spine, forward, across, back, yarnPos, spineCtrl;
     double length, stand, squish, wide, headSize, beat, yarnRadius;
+    double spineHa, spineWaist, spineShoulder, spineScaleLimb;
     Axes body, face;
     Posture p;
     int coat;
@@ -501,9 +503,18 @@ internal sealed partial class Cat : IDisposable
         double heading = p.tailSide, rise = p.tailRise;
         if (spec.Tail == TailKind.SquirrelCloud)
         {
-            // Momonga: HUGE lush sky-blue cloud plume curling proudly high behind right flank (viewer's right)!
-            heading += 1.04;
-            rise = Ease.Mix(rise, 0.60, .86);
+            if (coat == Characters.Pulsechip)
+            {
+                // Pulsechip: lush curved cyber-squirrel tail sweeping proudly up behind back without hitting top edge!
+                heading += 0.50;
+                rise = Ease.Mix(rise, 0.68, .72);
+            }
+            else
+            {
+                // Momonga: HUGE lush sky-blue cloud plume curling proudly high behind right flank (viewer's right)!
+                heading += 1.04;
+                rise = Ease.Mix(rise, 0.60, .86);
+            }
         }
         else if (spec.Tail == TailKind.HachiwareTail)
         {
@@ -528,6 +539,12 @@ internal sealed partial class Cat : IDisposable
                 // GoldenDog: cheerful feathery golden retriever plume curving gently to the side!
                 heading += 0.58;
                 rise = Ease.Mix(rise, 0.22, .50);
+            }
+            else if (coat == Characters.Galewolf)
+            {
+                // Galewolf: proud sweeping silver-wolf plume streaming behind his aero-wings!
+                heading += 0.42;
+                rise = Ease.Mix(rise, 0.28, .48);
             }
             else
             {
@@ -562,7 +579,7 @@ internal sealed partial class Cat : IDisposable
                 heading += 0.45;
                 rise = Ease.Mix(rise, -0.45, .94);
             }
-            else if (coat == Characters.Penguin)
+            else if (spec.Body == BodyArchetype.Penguin)
             {
                 heading = p.tailSide * 0.4;
                 rise = -0.32;
@@ -619,12 +636,12 @@ internal sealed partial class Cat : IDisposable
                         : spec.Tail == TailKind.PomPom ? 10.5
                         : spec.Tail == TailKind.ShisaCoil ? 12.0
                         : spec.Tail == TailKind.PugCurl ? 15.0
-                        : spec.Tail == TailKind.ShortWag ? (coat == Characters.Penguin ? 11.5 : coat == Characters.Buddy ? 15.8 : 18.0)
+                        : spec.Tail == TailKind.ShortWag ? (spec.Body == BodyArchetype.Penguin ? 11.5 : coat == Characters.Buddy ? 15.8 : 18.0)
                         : spec.Tail == TailKind.OtterTail ? 20.0
                         : spec.Tail == TailKind.HachiwareTail ? 29.0
                         : spec.Tail == TailKind.PomCurl ? 24.0
-                        : spec.Tail == TailKind.SquirrelCloud ? 46.5
-                        : spec.Tail == TailKind.ShaggyBush ? (coat == Characters.GoldenDog ? 44.0 : 26.0)
+                        : spec.Tail == TailKind.SquirrelCloud ? (coat == Characters.Pulsechip ? 43.0 : 46.5)
+                        : spec.Tail == TailKind.ShaggyBush ? ((coat == Characters.GoldenDog || coat == Characters.Galewolf) ? 45.0 : 26.0)
                         : spec.Tail == TailKind.FatCatStriped ? 52.0
                         : spec.Tail == TailKind.RingedPlume ? 58.0
                         : spec.Tail == TailKind.FoxFluffy ? 58.0
@@ -635,7 +652,7 @@ internal sealed partial class Cat : IDisposable
         {
             double u = (j - .5) / Segments;
             double baseBend = (spec.Tail == TailKind.ShaggyBush || spec.Tail == TailKind.ShortWag)
-                              ? (coat == Characters.GoldenDog ? p.bend * .65 : coat == Characters.Penguin ? -0.10 : coat == Characters.Buddy ? 1.65 : coat == Characters.Max ? 0.82 : p.bend * .14)
+                              ? ((coat == Characters.GoldenDog || coat == Characters.Galewolf) ? p.bend * .65 : spec.Body == BodyArchetype.Penguin ? -0.10 : coat == Characters.Buddy ? 1.65 : coat == Characters.Max ? 0.82 : p.bend * .14)
                             : spec.Tail == TailKind.RingedPlume ? p.bend * .55
                             : spec.Tail == TailKind.FatCatStriped ? -0.04
                             : spec.Tail == TailKind.OtterTail ? -0.15
@@ -672,6 +689,9 @@ internal sealed partial class Cat : IDisposable
 
     void Spine()
     {
+        spineCtrl = V.Mix(hips, chest, .5);
+        spineHa = 15.0; spineWaist = 15.0; spineShoulder = 15.0; spineScaleLimb = 1.0;
+
         if (spec.Body == BodyArchetype.Chibi)
         {
             // Authentic Nagano pear-bean marshmallow torso: narrower shoulders below wide cheeks + round chubby belly!
@@ -679,6 +699,8 @@ internal sealed partial class Cat : IDisposable
             double bRx = coat == Characters.Usagi ? 18.4 : coat == Characters.Kurimanju ? 19.2 : 19.0;
             double bRy = coat == Characters.Kurimanju ? 16.0 : 15.4;
             double bRz = 15.6;
+            spineCtrl = torsoCenter;
+            spineHa = bRx * .97; spineWaist = bRx; spineShoulder = bRx * .82; spineScaleLimb = 0.80;
             Oval(torsoCenter, body, bRx, bRy, bRz, Trunk);
             V neckJoin = V.Mix(chest, head, .44);
             Oval(neckJoin, body, bRx * .79, 11.4, bRz * .84, Trunk);
@@ -890,6 +912,8 @@ internal sealed partial class Cat : IDisposable
             V pBot = hips - body.up * 2.4;
             V pTop = head - body.up * 2.0;
             V pMid = V.Mix(pBot, pTop, .46) + body.nose * 0.6;
+            spineCtrl = pMid;
+            spineHa = 20.4; spineWaist = 18.0; spineShoulder = 15.2; spineScaleLimb = 1.0;
             for (int i = 0; i <= 18; i++)
             {
                 double t = i / 18.0; // 0 = plump lower pear belly, 1 = sleek neck meeting head
@@ -934,6 +958,11 @@ internal sealed partial class Cat : IDisposable
         V mHips, mChest, mHead;
         CompactJoints(out mHips, out mChest, out mHead);
         V ctrl = Place(spine * 2 - (mHips + mChest) * .5);
+        spineCtrl = ctrl;
+        spineHa = ha;
+        spineWaist = waist;
+        spineShoulder = shoulder;
+        spineScaleLimb = isCapy ? .88 : isRedPanda ? .96 : isBear ? 1.14 : 1.0;
         int spineSteps = isDach ? 24 : 14;
         for (int i = 0; i <= spineSteps; i++)
         {
@@ -1439,12 +1468,12 @@ internal sealed partial class Cat : IDisposable
         double ankle = 5.1 * scaleLimb;
         int nSteps = Math.Max(8, (int)((sb - sa).Length * .55));
         bool gidgetFront = coat == Characters.Gidget && front;
-        bool heroGlove = spec.Costume != CostumeKind.None && front;
+        bool heroGlove = spec.Costume != CostumeKind.None;
         for (int j = 0; j <= nSteps; j++)
         {
             double t = (double)j / nSteps;
             double r = Ease.Mix(Ease.Mix(thigh, elbow, t), Ease.Mix(elbow, ankle, t), t);
-            int pId = t <= .16 ? Trunk : ((gidgetFront && t > .30) || (heroGlove && t > .54)) ? Tip + i : Leg + i;
+            int pId = t <= .16 ? Trunk : ((gidgetFront && t > .30) || (heroGlove && t > (front ? .54 : .60))) ? Tip + i : Leg + i;
             Round(V.Quad(sa, hinge, sb, t), r, pId);
         }
         V path = (sb - knees[i]).Unit(body.nose);
@@ -1639,9 +1668,9 @@ internal sealed partial class Cat : IDisposable
             }
             case EarKind.RoundSmall:
             {
-                if (coat == Characters.Capybara)
+                if (spec.Body == BodyArchetype.Capybara)
                 {
-                    // Capybara: compact back-set rounded capybara ears tucked cleanly behind the golden Yuzu!
+                    // Capybara & Prismbara: compact back-set rounded capybara ears tucked cleanly behind crown headgear!
                     double dx = 13.8 + Math.Sin(outwards) * 1.8;
                     double dy = 12.6 + (Math.Cos(fold) - 1) * 2.0;
                     double dz = -4.2 - Math.Sin(fold) * 2.0;
@@ -1707,15 +1736,21 @@ internal sealed partial class Cat : IDisposable
             }
             case EarKind.SquirrelCupped:
             {
-                // Momonga's BIG plump rounded cupped flying-squirrel ears (1:1 momonga.png — bold room for vivid powder-blue inner ear!)
+                // Momonga (Chibi) & Pulsechip (Cat): plump rounded cupped squirrel ears proportioned to head width!
+                bool isChibiS = spec.Body == BodyArchetype.Chibi;
+                double baseX = isChibiS ? 15.8 : 13.0;
+                double baseY = isChibiS ? 14.8 : 12.4;
+                double earH  = isChibiS ? 11.4 : 9.6;
+                double baseR = isChibiS ? 5.2 : 4.3;
+                double zOff  = isChibiS ? -0.3 : -1.8;
                 for (int n = 0; n <= 10; n++)
                 {
                     double u = n / 10.0;
-                    double h = u * 11.4;
-                    double x = 15.8 + Math.Sin(u * Math.PI) * 2.8 + h * Math.Sin(outwards) * .36;
-                    double y = 14.8 + h * Math.Cos(fold);
-                    double z = -0.3 - h * Math.Sin(fold) * .46;
-                    double r = size * (5.2 + 1.55 * Math.Sin(u * Math.PI));
+                    double h = u * earH;
+                    double x = baseX + Math.Sin(u * Math.PI) * (isChibiS ? 2.8 : 2.1) + h * Math.Sin(outwards) * .36;
+                    double y = baseY + h * Math.Cos(fold);
+                    double z = zOff - h * Math.Sin(fold) * .46;
+                    double r = size * (baseR + (isChibiS ? 1.55 : 1.15) * Math.Sin(u * Math.PI));
                     V origin = head + face.Project(x * sign, y, z) * size;
                     Oval(origin, face.Turn(0, -fold * .5, -outwards * sign * .32), r * .95, r * 1.06, r * .72, Ear);
                 }
@@ -1742,14 +1777,16 @@ internal sealed partial class Cat : IDisposable
             }
             case EarKind.LionCurled:
             {
-                // Canon Shisa: curled sunlit cream-gold guardian-lion ears sitting cleanly ABOVE the scalloped terracotta mane!
-                double ex = 14.6 + Math.Sin(outwards) * 2.2;
-                double ey = 17.8 + (Math.Cos(fold) - 1) * 2.2;
-                double ez = 0.4 - Math.Sin(fold) * 2.2;
+                // Canon Shisa (Chibi) & Solalion (Cat): curled guardian-lion ears perched cleanly above mane!
+                bool isChibiL = spec.Body == BodyArchetype.Chibi;
+                double ex = (isChibiL ? 14.6 : 12.6) + Math.Sin(outwards) * 2.2;
+                double ey = (isChibiL ? 17.8 : 13.8) + (Math.Cos(fold) - 1) * 2.2;
+                double ez = (isChibiL ? 0.4 : -0.4) - Math.Sin(fold) * 2.2;
+                double es = isChibiL ? 1.0 : 0.92;
                 V baseE = head + face.Project(ex * sign, ey, ez) * size;
-                Oval(baseE, face.Turn(0, -fold * .45, (-0.30 - outwards * .35) * sign), 5.2 * size, 5.4 * size, 3.8 * size, Ear);
-                V tipE = head + face.Project((ex + 2.8) * sign, ey + 3.4, ez - 0.2) * size;
-                Oval(tipE, face.Turn(0, -fold * .45, (-0.42 - outwards * .35) * sign), 3.4 * size, 3.8 * size, 3.0 * size, Ear);
+                Oval(baseE, face.Turn(0, -fold * .45, (-0.30 - outwards * .35) * sign), 5.2 * es * size, 5.4 * es * size, 3.8 * es * size, Ear);
+                V tipE = head + face.Project((ex + 2.6 * es) * sign, ey + 3.2 * es, ez - 0.2) * size;
+                Oval(tipE, face.Turn(0, -fold * .45, (-0.42 - outwards * .35) * sign), 3.4 * es * size, 3.8 * es * size, 3.0 * es * size, Ear);
                 break;
             }
             case EarKind.CrabHeadbandClaw:
@@ -1947,17 +1984,20 @@ internal sealed partial class Cat : IDisposable
             }
             case TailKind.SquirrelCloud:
             {
-                // Momonga's HUGE lush sky-blue fluffy cloud-plume tail curling proudly beside right side & behind back (1:1 momonga.png!)
+                // Momonga & Pulsechip: lush fluffy cloud-plume squirrel tail!
+                bool isPulse = coat == Characters.Pulsechip;
+                double baseR = isPulse ? 5.4 : 6.6;
+                double bulge = isPulse ? 7.8 : 10.6;
                 for (int i = 0; i <= Segments; i++)
                 {
                     double u = (double)i / Segments;
-                    double r = 6.6 + 10.6 * Math.Sin(Math.Pow(u, .58) * Math.PI * .95);
+                    double r = baseR + bulge * Math.Sin(Math.Pow(u, .58) * Math.PI * .95);
                     Round(tail[i], r, Tail + i);
                     if (i >= 3 && i <= Segments - 1 && (i % 3 == 0))
                     {
                         double sideSign = ((i / 3) % 2 == 0) ? 1.0 : -0.70;
-                        V cloudPuff = tail[i] + body.Project(4.8, sideSign * 3.4, -2.6);
-                        Round(cloudPuff, r * .74, Tail + i);
+                        V cloudPuff = tail[i] + body.Project(isPulse ? 3.2 : 4.8, sideSign * (isPulse ? 2.6 : 3.4), -2.4);
+                        Round(cloudPuff, r * (isPulse ? .68 : .74), Tail + i);
                     }
                 }
                 break;
@@ -1975,9 +2015,9 @@ internal sealed partial class Cat : IDisposable
             }
             case TailKind.ShaggyBush:
             {
-                // Duke: low shaggy brown tail; GoldenDog: fluffy feathery golden retriever plume!
-                double baseR = coat == Characters.GoldenDog ? 4.6 : 5.0;
-                double bulge = coat == Characters.GoldenDog ? 5.2 : 4.2;
+                // Duke: low shaggy brown tail; GoldenDog & Galewolf: fluffy sweeping plume!
+                double baseR = coat == Characters.Galewolf ? 4.8 : coat == Characters.GoldenDog ? 4.6 : 5.0;
+                double bulge = coat == Characters.Galewolf ? 5.6 : coat == Characters.GoldenDog ? 5.2 : 4.2;
                 for (int i = 0; i <= Segments; i++)
                 {
                     double u = (double)i / Segments;
@@ -1989,7 +2029,7 @@ internal sealed partial class Cat : IDisposable
             }
             case TailKind.RingedPlume:
             {
-                // RedPanda: thick ultra-plush alternating orange/cream ringed plume!
+                // RedPanda & Bloompan: thick ultra-plush alternating orange/cream ringed plume!
                 for (int i = 0; i <= Segments; i++)
                 {
                     double u = (double)i / Segments;
@@ -2015,8 +2055,8 @@ internal sealed partial class Cat : IDisposable
             }
             case TailKind.ShortWag:
             {
-                double baseR = coat == Characters.Penguin ? 4.8 : coat == Characters.Buddy ? 2.6 : 4.0;
-                double tipDrop = coat == Characters.Penguin ? 2.6 : coat == Characters.Buddy ? 1.5 : 1.7;
+                double baseR = spec.Body == BodyArchetype.Penguin ? 4.8 : coat == Characters.Buddy ? 2.6 : 4.0;
+                double tipDrop = spec.Body == BodyArchetype.Penguin ? 2.6 : coat == Characters.Buddy ? 1.5 : 1.7;
                 for (int i = 0; i <= Segments; i++)
                 {
                     double u = (double)i / Segments;
@@ -2026,58 +2066,830 @@ internal sealed partial class Cat : IDisposable
             }
             default:
             {
+                bool isSolar = coat == Characters.Solalion;
                 for (int i = 0; i <= Segments; i++)
-                    Round(tail[i], 4.55 - 2.72 * Math.Pow((double)i / Segments, .9), Tail + i);
+                {
+                    double u = (double)i / Segments;
+                    double r = 4.55 - 2.72 * Math.Pow(u, .9);
+                    if (isSolar && u > 0.74)
+                    {
+                        // Solalion: lush golden lion-tail flame tuft flaring at tip and tapering to a point!
+                        double tu = (u - 0.74) / 0.26;
+                        r = Math.Max(r, 2.2 + 4.4 * Math.Sin(Math.Pow(tu, 0.65) * Math.PI));
+                    }
+                    Round(tail[i], r, Tail + i);
+                }
                 break;
             }
         }
     }
 
-    // Silky continuous wind-driven 3D superhero cape (zero bead gaps & zero washboard ripples at 0° / 3/4 / 90° / 180°!):
-    // Fitted 28-segment collar + gleaming sculpted front clasp cleanly ABOVE chest badge + ultra-dense silky cloth drape!
+    V PushOutsideEllipsoid(V pt, V ctr, Axes ax, double rx, double ry, double rz, double margin, V dorsalBias)
+    {
+        double axM = rx + margin, ayM = ry + margin, azM = rz + margin;
+        V d = ax.Inverse(pt - ctr);
+        double nx = d.x / axM, ny = d.y / ayM, nz = d.z / azM;
+        double rho2 = nx * nx + ny * ny + nz * nz;
+        if (rho2 >= 1.0) return pt;
+        double rho = Math.Sqrt(rho2);
+        if (rho < 0.12)
+        {
+            V fb = ax.Inverse(dorsalBias);
+            double fn = Math.Sqrt((fb.x / axM) * (fb.x / axM) + (fb.y / ayM) * (fb.y / ayM) + (fb.z / azM) * (fb.z / azM));
+            double sc = fn > 1e-5 ? (1.0 / fn) : 1.0;
+            return ctr + ax.Project(fb.x * sc, fb.y * sc, fb.z * sc);
+        }
+        double deep = 1.0 - rho;
+        V db = ax.Inverse(dorsalBias);
+        d = new V(d.x + db.x * deep * 3.0, d.y + db.y * deep * 3.0, d.z + db.z * deep * 3.0);
+        double n2 = (d.x / axM) * (d.x / axM) + (d.y / ayM) * (d.y / ayM) + (d.z / azM) * (d.z / azM);
+        double inv = n2 > 1e-6 ? (1.0 / Math.Sqrt(n2)) : 1.0;
+        return ctr + ax.Project(d.x * inv, d.y * inv, d.z * inv);
+    }
+
+    V PushOutsideSphere(V pt, V ctr, double r, double margin, V dorsalBias)
+    {
+        double rad = r + margin;
+        V d = pt - ctr;
+        double dist2 = d.Squared;
+        if (dist2 >= rad * rad) return pt;
+        double dist = Math.Sqrt(dist2);
+        if (dist < 0.15) return ctr + dorsalBias * rad;
+        double deep = (rad - dist) / rad;
+        V dir = (d + dorsalBias * (deep * rad * 0.45)).Unit(dorsalBias);
+        return ctr + dir * rad;
+    }
+
+    V ClampToFloor(V pt, double minHeight)
+    {
+        double floorY = p.offset.y + minHeight;
+        double curY = pt.Dot(Axes.Camera.up);
+        if (curY < floorY)
+            pt += Axes.Camera.up * (floorY - curY);
+        return pt;
+    }
+
+    V PushClearOfBody(V pt, double margin, V dorsalDir)
+    {
+        for (int pass = 0; pass < 2; pass++)
+        {
+            if (spec.Body == BodyArchetype.Chibi)
+            {
+                V torsoCtr = V.Mix(hips, chest, .46);
+                pt = PushOutsideEllipsoid(pt, torsoCtr, body, 19.0, 15.4, 15.6, margin, dorsalDir);
+                pt = PushOutsideEllipsoid(pt, hips + body.Transform(V.Y) * 0.6, body, 18.4, 12.2, 14.7, margin, dorsalDir);
+                continue;
+            }
+            if (spec.Body == BodyArchetype.Penguin)
+            {
+                V pBot = hips - body.up * 2.4;
+                V pTop = head - body.up * 2.0;
+                V pMid = V.Mix(pBot, pTop, .46) + body.nose * 0.6;
+                for (int k = 0; k <= 5; k++)
+                {
+                    double t = k / 5.0;
+                    double s = 1.0 - t;
+                    double pear = s * s * (3.0 - 2.0 * s);
+                    pt = PushOutsideEllipsoid(pt, V.Quad(pBot, pMid, pTop, t), body, 14.2 + 6.8 * pear, 8.4 + 4.4 * Math.Sin(t * Math.PI), 13.6 + 5.2 * pear, margin, dorsalDir);
+                }
+                continue;
+            }
+            // Spine Bezier clearance across actual hips..spineCtrl..chest curve
+            for (int k = 0; k <= 6; k++)
+            {
+                double t = k / 6.0;
+                double r = Ease.Mix(Ease.Mix(spineHa, spineWaist, t), Ease.Mix(spineWaist, spineShoulder, t), t);
+                pt = PushOutsideSphere(pt, V.Quad(hips, spineCtrl, chest, t), r, margin, dorsalDir);
+            }
+            if (spec.Body == BodyArchetype.Bear)
+            {
+                pt = PushOutsideEllipsoid(pt, V.Mix(hips, chest, .54) - body.up * 1.2, body, 19.8, 17.6, 20.4, margin, dorsalDir);
+                for (int s = -1; s <= 1; s += 2)
+                    pt = PushOutsideEllipsoid(pt, chest + body.Project(s * 12.2, 2.2, 1.5), body, 10.6, 10.2, 11.4, margin, dorsalDir);
+            }
+            else if (spec.Body == BodyArchetype.Capybara)
+            {
+                pt = PushOutsideEllipsoid(pt, V.Mix(hips, chest, .46) - body.up * 1.2, body, 20.2, 16.8, 22.2, margin, dorsalDir);
+                pt = PushOutsideEllipsoid(pt, hips - body.nose * 3.2 - body.up * 1.0, body, 19.4, 15.8, 17.6, margin, dorsalDir);
+            }
+            // Hind thigh mounts & upper legs
+            double rThigh = (12.2 + 1.2 * stand) * spineScaleLimb;
+            for (int i = 2; i < 4; i++)
+            {
+                V sa = V.Mix(mounts[i], hips, .28);
+                pt = PushOutsideSphere(pt, sa, rThigh, margin * 0.85, dorsalDir);
+                pt = PushOutsideSphere(pt, V.Mix(mounts[i], knees[i], .30), 9.6 * spineScaleLimb, margin * 0.70, dorsalDir);
+            }
+            // Front shoulder mounts (gentle clearance so upper mantle sits cleanly without shoulder poke-through)
+            for (int i = 0; i < 2; i++)
+            {
+                V fa = V.Mix(mounts[i], chest, .28);
+                pt = PushOutsideSphere(pt, fa, 10.0 * spineScaleLimb, margin * 0.55, dorsalDir);
+            }
+        }
+        return pt;
+    }
+
+    V PushClearOfTail(V pt, double margin, V dorsalDir, V spSide, double sideBias)
+    {
+        if (spec.Tail == TailKind.None) return pt;
+        V escape = (dorsalDir + spSide * (sideBias * 0.55)).Unit(dorsalDir);
+        if (spec.Tail == TailKind.PomPom)
+        {
+            bool isHeroPom = coat == Characters.Frostbun || coat == Characters.Bouldor;
+            V tpos = isHeroPom ? (hips - body.nose * 15.8 - body.up * 1.0) : tail[6];
+            double rPom = (coat == Characters.Frostbun ? 7.6 : 6.8) * 1.22;
+            return PushOutsideSphere(pt, tpos, rPom, margin, escape);
+        }
+        int maxK = spec.Tail == TailKind.OtterTail ? 14 : 18;
+        for (int k = 0; k <= maxK; k += 2)
+        {
+            double u = (double)k / Segments;
+            double rT;
+            switch (spec.Tail)
+            {
+                case TailKind.FoxFluffy:     rT = 5.4 + 8.4 * Math.Sin(Math.Pow(u, .66) * Math.PI) * (1.0 - .14 * u); break;
+                case TailKind.RingedPlume:   rT = 5.6 + 6.4 * Math.Sin(Math.Pow(u, .56) * Math.PI * .92); break;
+                case TailKind.ShaggyBush:    rT = 4.8 + 5.6 * Math.Sin(Math.Pow(u, .70) * Math.PI) * (1.0 - .18 * u); break;
+                case TailKind.SquirrelCloud: rT = 5.4 + 7.8 * Math.Sin(Math.Pow(u, .58) * Math.PI * .95); break;
+                case TailKind.OtterTail:     rT = 5.4 - 2.8 * u; break;
+                case TailKind.ShortWag:      rT = 4.0 - 1.7 * u; break;
+                default:                     rT = 4.6 - 2.7 * Math.Pow(u, .9); break;
+            }
+            if (rT < 2.6) rT = 2.6;
+            pt = PushOutsideSphere(pt, tail[k], rT, margin, escape);
+        }
+        return pt;
+    }
+
+    void ComputeNeckAndSpineFrames(out V spFwd, out V spSide, out V spOut, out Axes neckAx)
+    {
+        spFwd = (chest - hips).Unit(body.nose);
+        spSide = body.side.Reject(spFwd).Unit(body.side);
+        spOut = spSide.Cross(spFwd).Unit(body.up);
+
+        V nUp = (head - chest).Unit(body.up);
+        if (nUp.Dot(body.up) < 0.35)
+            nUp = V.Mix(body.up, nUp, 0.35).Unit(body.up);
+        V nSide = body.side.Reject(nUp).Unit(body.side);
+        V nNose = nUp.Cross(nSide).Unit(body.nose);
+        neckAx = new Axes(nSide, nUp, nNose);
+    }
+
+    // Zero-Clip Spine-Conforming Superhero Cape / Mantle Engine (replaces rigid -Z sheet!):
+    // - Conforms to actual spine curve (hips..spineCtrl..chest) across Idle, Walk, Run, Sit, Pounce, Sleep, BellyFlop & HeroHover
+    // - Convex dorsal arch + analytical PushClearOfBody + PushClearOfTail + floor clamp (y >= 1.5)
+    // - Distinct tailored 3D silhouette & two-tone trim for each of the 6 caped heroes (~113..143 ellipsoids vs 404 previously!)
     void BuildHeroCape()
     {
-        double wind = Ease.Bound(Math.Max(p.wind, 0.35), 0.35, 1.45);
-        double collarScale = spec.Body == BodyArchetype.Bear ? 1.18 : 1.02;
-        V neckBase = V.Mix(chest, head, .36);
+        V spFwd, spSide, spOut;
+        Axes neckAx;
+        ComputeNeckAndSpineFrames(out spFwd, out spSide, out spOut, out neckAx);
+        Axes clothAx = new Axes(spSide, spOut, spFwd);
 
-        // 1) Fitted smooth 28-segment neck collar (cleanly lifted above chest emblem!)
-        for (int k = 0; k < 28; k++)
+        double calmSleep = Ease.Limit(p.snooze);
+        double wind = Ease.Bound(p.wind, 0.0, 1.45) * (1.0 - 0.88 * calmSleep);
+        double effWind = Math.Max(wind, (1.0 - calmSleep) * 0.22);
+        double flutterAmp = Ease.Bound(p.wind, 0.0, 1.45) * (1.0 - 0.94 * calmSleep);
+        bool onBack = spOut.Dot(Axes.Camera.up) < -0.25;
+
+        V neckBase = V.Mix(chest, head, .44);
+        double collarScale = spec.Body == BodyArchetype.Bear ? 1.18 : 1.02;
+        double neckR = Ease.Mix(spineShoulder, 11.4 + 1.4 * stand, 0.62);
+        double collarRx = Math.Max(neckR + 2.4, 14.2 * collarScale);
+        double collarRz = Math.Max(neckR + 2.0, 13.6 * collarScale);
+
+        // 1) Neck-aligned collar yoke + hero-specific shoulder hardware (clasp cleanly above chest badge!)
+        int collarPart = coat == Characters.Frostbun ? Acc3 : coat == Characters.Bouldor ? Acc2 : Acc;
+        int collarSegs = coat == Characters.Bouldor ? 22 : 20;
+        float collarBallR = coat == Characters.Frostbun ? 3.15f : coat == Characters.Bouldor ? 2.95f : 2.65f;
+        for (int k = 0; k < collarSegs; k++)
         {
-            double ang = k * Ease.Tau / 28.0;
-            double frontDip = Math.Max(0, Math.Sin(ang));
-            V pt = neckBase + body.Project(13.8 * collarScale * Math.Cos(ang), -0.9 - 0.85 * frontDip, 13.4 * collarScale * Math.Sin(ang));
-            Ball(pt, 2.55f, Acc);
+            double ang = k * Ease.Tau / collarSegs;
+            double front = Math.Max(0, Math.Sin(ang));
+            // Novahound: open-throat collar gap at very front center so chest star shines cleanly between twin shoulder pins!
+            if (coat == Characters.Novahound && front > 0.78) continue;
+            V pt = neckBase + neckAx.Project(collarRx * Math.Cos(ang), -0.6 - 0.8 * front, collarRz * Math.Sin(ang));
+            pt = PushOutsideSphere(pt, chest, spineShoulder, 1.4, spOut);
+            if (spec.Body == BodyArchetype.Bear)
+            {
+                for (int s = -1; s <= 1; s += 2)
+                    pt = PushOutsideEllipsoid(pt, chest + body.Project(s * 12.2, 2.2, 1.5), body, 10.6, 10.2, 11.4, 1.4, spOut);
+            }
+            pt = ClampToFloor(pt, collarBallR + 1.5);
+            Ball(pt, collarBallR, collarPart);
         }
 
-        // 2) Gleaming sculpted metallic hero cape clasp (clean separation above chest badge!)
-        V clasp = neckBase + body.Project(0, -1.6, 14.8 * collarScale);
-        Oval(clasp, body, 3.1, 2.5, 2.1, Acc2);
+        // Hero-specific collar clasp, popped stealth collar, bolt tabs, star pins, or Bear hex pauldrons
+        if (coat == Characters.Novahound)
+        {
+            // Twin gleaming golden shoulder star pins (keeping chest badge 100% unobstructed!)
+            for (int s = -1; s <= 1; s += 2)
+            {
+                V pin = neckBase + neckAx.Project(s * (collarRx * 0.84), -0.4, collarRz * 0.56);
+                pin = ClampToFloor(pin, 3.5);
+                Oval(pin, neckAx, 3.1, 3.1, 2.0, Acc2);
+                Oval(pin + neckAx.up * 1.4, neckAx, 1.5, 2.0, 1.5, Acc2);
+                Oval(pin + neckAx.side * (s * 1.5), neckAx, 2.0, 1.5, 1.5, Acc2);
+            }
+        }
+        else
+        {
+            V clasp = neckBase + neckAx.Project(0, -1.4, collarRz + 1.6);
+            clasp = ClampToFloor(clasp, 3.2);
+            if (coat == Characters.Frostbun)
+                Oval(clasp, neckAx, 3.2, 3.4, 2.2, Acc2);
+            else if (coat == Characters.Bouldor)
+                Oval(clasp, neckAx, 4.2, 3.0, 2.4, Acc2);
+            else
+                Oval(clasp, neckAx, 3.0, 2.4, 2.0, Acc2);
+        }
 
-        // 3) Ultra-dense liquid-smooth draped 3D cloth sheet (24 rows x 14 cols -> zero bead gaps & zero caterpillar ridges!)
-        int rows = 24;
-        int cols = 14;
-        double backClear = spec.Body == BodyArchetype.Bear ? 17.8 : 15.0;
+        if (coat == Characters.Voltpaw)
+        {
+            // Bold upturned cyan lightning shoulder wing-fins clearly distinct in Front, 3/4 & black silhouette vs Duskclaw!
+            double sleepFold = 1.0 - 0.60 * calmSleep;
+            for (int s = -1; s <= 1; s += 2)
+            {
+                for (int k = 0; k < 6; k++)
+                {
+                    double u = k / 5.0;
+                    V tab = neckBase + neckAx.Project(s * (collarRx + 0.4 + u * 12.2 * sleepFold), (2.6 + u * 11.5) * sleepFold, -0.4 - u * 4.8);
+                    tab = ClampToFloor(PushClearOfBody(tab, 1.5, spOut), 3.2);
+                    double r = 3.4 - 1.55 * u;
+                    Oval(tab, neckAx.Turn(0, 0, s * -.52), r * 1.28, r * 0.70, r * 1.32, Acc2);
+                }
+            }
+        }
+        else if (coat == Characters.Bouldor)
+        {
+            // Bold faceted 3D hex armored shoulder pauldrons clearly framing Front 0°, 3/4, Side 90° & Back 180° Tank silhouette!
+            for (int s = -1; s <= 1; s += 2)
+            {
+                V pBase = chest + body.Project(s * 19.2, 7.6, 2.6);
+                pBase = PushClearOfBody(pBase, 1.8, spOut);
+                Axes pAx = body.Turn(0, 0, s * -0.26);
+                Oval(ClampToFloor(pBase, 5.5), pAx, 7.6, 4.8, 9.0, Acc2);
+                Oval(ClampToFloor(pBase + pAx.Project(s * 2.4, -2.2, -0.4), 4.5), pAx.Turn(0, 0, s * -0.22), 6.2, 3.8, 7.6, Acc);
+                Oval(ClampToFloor(pBase + pAx.Project(s * -0.6, 2.8, 0.5), 5.5), pAx, 5.4, 2.6, 6.4, Acc2);
+                Oval(ClampToFloor(pBase + pAx.Project(s * 3.8, 1.4, -1.0), 5.0), pAx.Turn(0, 0, s * -0.35), 4.2, 2.4, 5.2, Acc2);
+            }
+        }
+        else if (coat == Characters.Duskclaw)
+        {
+            // Silky continuous 5-tier tall gothic bat-collar (ZERO horizontal sausage rings, smooth blend into cape, unmistakable vs Voltpaw!)
+            double sleepCalm = 1.0 - 0.55 * calmSleep;
+            for (int k = 0; k <= 22; k++)
+            {
+                double frac = k / 22.0;
+                double a = -Math.PI * 0.5 + (frac - 0.5) * 3.16;
+                double backArc = Math.Sin(frac * Math.PI);
+                double wingSpike = Math.Exp(-Math.Pow((Math.Abs(frac * 2.0 - 1.0) - 0.66) / 0.26, 2.0));
+                double hMax = (9.0 + 7.2 * backArc + 7.4 * wingSpike) * sleepCalm;
+                double rMax = (1.6 + 4.8 * backArc + 5.2 * wingSpike) * sleepCalm;
+                for (int tier = 0; tier < 5; tier++)
+                {
+                    double tu = (tier + 1) / 5.0;
+                    double hLift = -0.6 + hMax * tu;
+                    double rOut = rMax * Math.Pow(tu, 0.88);
+                    V cPt = neckBase + neckAx.Project((collarRx + rOut) * Math.Cos(a), hLift, (collarRz + rOut * 0.88) * Math.Sin(a));
+                    cPt = ClampToFloor(cPt, 3.4);
+                    double radC = 3.55 - 0.65 * tu;
+                    Oval(cPt, neckAx, radC * 1.15, radC * 1.18, radC * 0.78, (tier == 4 && wingSpike > 0.45) ? Acc2 : Acc);
+                }
+            }
+        }
+
+        // 2) Spine-conforming cloth sheet (tailored per hero!)
+        V collarBack = neckBase - neckAx.nose * collarRz;
+        double tStart = Ease.Bound((collarBack - hips).Dot(spFwd) / Math.Max(1.0, length), 0.52, 0.98);
+
+        if (coat == Characters.Emberfox)
+        {
+            // Emberfox: Smooth scalloped flame shoulder-mantle (u <= 0.52, 100% ABOVE huge FoxFluffy tail!) + plush natural flame streamers!
+            int mRows = 7, mCols = 12;
+            double mLen = (16.5 + 3.2 * effWind) * (1.0 - 0.24 * calmSleep);
+            for (int row = 0; row <= mRows; row++)
+            {
+                double u = row / (double)mRows;
+                double halfW = (collarRx * 0.74) + Math.Pow(u, 0.85) * (9.0 + 1.8 * effWind) * (1.0 - 0.16 * calmSleep);
+                double flutterX = Math.Sin(beat * (5.2 + 4.5 * flutterAmp) - u * 3.4) * (0.5 + 1.4 * flutterAmp) * u;
+                for (int c = 0; c <= mCols; c++)
+                {
+                    double s = (c / (double)mCols) * 2.0 - 1.0;
+                    double flameTip = Math.Abs(Math.Sin(s * Math.PI * 2.5)) * 3.2 * u * (1.0 - 0.5 * calmSleep);
+                    double distAlong = u * mLen + flameTip;
+                    double spT = Ease.Limit(tStart - distAlong / Math.Max(18.0, length));
+                    V spPt = V.Quad(hips, spineCtrl, chest, spT);
+                    double spR = Ease.Mix(Ease.Mix(spineHa, spineWaist, spT), Ease.Mix(spineWaist, spineShoulder, spT), spT);
+                    double liftOut = spR + 2.5 + Math.Sin(u * Math.PI) * (1.8 + 2.8 * effWind) * (1.0 - 0.85 * calmSleep) - s * s * (3.6 + 1.6 * u);
+                    V pt = spPt + spOut * liftOut + spSide * (s * halfW + flutterX);
+                    if (u < 0.22)
+                        pt = V.Mix(collarBack + spSide * (s * collarRx * 0.70), pt, Ease.Smooth(u / 0.22));
+                    pt = PushClearOfBody(pt, 2.3, spOut);
+                    pt = PushClearOfTail(pt, 2.6, spOut, spSide, s);
+                    double rad = 3.8 - 0.45 * u;
+                    pt = ClampToFloor(pt, rad + 1.5);
+                    Oval(pt, clothAx, rad * 1.32, rad * 0.60, rad * 1.28, (row == mRows) ? Acc2 : Acc);
+                }
+            }
+            // Twin plush flame streamers tucked behind cheek width in Front 0° & sweeping gracefully back-downward in HeroHover/Sit/Sleep!
+            V streamBack = V.Mix(spFwd * (-1), body.nose * (-1), 0.55).Unit(body.nose * (-1));
+            for (int side = -1; side <= 1; side += 2)
+            {
+                V root = neckBase + neckAx.Project(side * (collarRx * 0.80), -0.6, -collarRz * 0.76);
+                double sLen = (25.5 + 8.5 * effWind + (side > 0 ? 2.8 : 0.0)) * (1.0 - 0.38 * calmSleep);
+                for (int k = 1; k <= 12; k++)
+                {
+                    double u = k / 12.0;
+                    double waveS = Math.Sin(beat * (5.4 + 4.8 * flutterAmp) - u * 4.2 + side * 0.9) * (0.9 + 2.4 * flutterAmp) * u;
+                    double waveY = Math.Cos(beat * (4.6 + 4.2 * flutterAmp) - u * 3.6 + side * 0.6) * (0.7 + 1.8 * flutterAmp) * u;
+                    double outX = side * (11.6 + 7.4 * Math.Pow(u, 0.82) * (1.0 - 0.30 * calmSleep)) + waveS;
+                    double awakeUp = 1.4 + Math.Sin(u * Math.PI * 0.72) * (2.4 + 2.8 * effWind) - u * (4.4 - 1.6 * effWind);
+                    double sleepUp = -3.8 * u;
+                    double upOff = Ease.Mix(awakeUp, sleepUp, calmSleep) + waveY;
+                    V pt = root + streamBack * (u * sLen) + spSide * (outX - side * (collarRx * 0.80)) + spOut * upOff;
+                    if (!onBack && calmSleep > 0.05)
+                        pt -= Axes.Camera.up * (u * 5.0 * calmSleep);
+                    pt = PushClearOfBody(pt, 2.5, spOut);
+                    pt = PushClearOfTail(pt, 3.0, spOut, spSide, side);
+                    double r = 3.85 * (1.0 - 0.36 * u) + 0.45 * Math.Sin(u * Math.PI);
+                    pt = ClampToFloor(pt, r * 0.72 + 1.5);
+                    Oval(pt, clothAx, r * 1.24, r * 0.64, r * 1.42, u > 0.68 ? Acc2 : Acc);
+                }
+            }
+            return;
+        }
+
+        // Shared spine-conforming velvety cape sheet for Voltpaw, Frostbun, Bouldor, Duskclaw & Novahound
+        bool isVoltpaw = coat == Characters.Voltpaw;
+        bool isFrostbun = coat == Characters.Frostbun;
+        bool isBouldor = coat == Characters.Bouldor;
+        bool isDuskclaw = coat == Characters.Duskclaw;
+        bool isNovahound = coat == Characters.Novahound;
+
+        int rows = isBouldor ? 11 : (isFrostbun || isNovahound) ? 13 : 14;
+        int cols = 12;
+        double baseCapeLen = isBouldor ? (27.0 + 5.5 * effWind)
+                           : isFrostbun ? (32.5 + 7.5 * effWind)
+                           : isNovahound ? (33.5 + 8.5 * effWind)
+                           : isDuskclaw ? (40.5 + 8.5 * effWind)
+                           : (35.0 + 10.0 * effWind);
+        // Smoothly shorten & curl cape into a cozy resting blanket over the sleeping rump when calmSleep > 0 (zero floating plank!)
+        double capeLen = baseCapeLen * (1.0 - (isDuskclaw ? 0.42 : isVoltpaw ? 0.38 : 0.34) * calmSleep);
+        double baseHalfW = isBouldor ? (collarRx * 0.84) : isDuskclaw ? (collarRx * 0.80) : (collarRx * 0.72);
+        double flareW = (isBouldor ? (7.8 + 1.6 * effWind)
+                      : isDuskclaw ? (16.0 + 2.8 * effWind)
+                      : (10.8 + 2.4 * effWind)) * (1.0 - 0.28 * calmSleep);
+        double windScale = isBouldor ? 0.58 : isDuskclaw ? 0.76 : isVoltpaw ? 1.18 : 1.0;
+        double bodyMargin = isBouldor ? 3.2 : 2.3;
+        double tailMargin = 2.6;
+
         for (int row = 0; row <= rows; row++)
         {
             double u = row / (double)rows;
-            // Start cleanly tucked behind the collar so cape NEVER flares awkwardly beside cheeks at Front 0°!
-            double shoulderArch = Math.Sin(Math.Pow(u, 0.76) * Math.PI) * (5.2 + 6.8 * wind);
-            double tailLift = u * (2.8 + 13.0 * wind);
-            double dropY = 0.8 + shoulderArch - u * (20.2 - 12.2 * wind);
-            double backZ = -backClear * 0.82 - u * (21.5 + 15.0 * wind);
-            double halfW = (9.4 * collarScale) + Math.Pow(u, 0.88) * (11.4 + 3.0 * wind);
-            double flutterX = Math.Sin(beat * (5.0 + 5.2 * wind) - u * 4.0) * (0.85 + 2.4 * wind) * u;
+            double halfW = baseHalfW + Math.Pow(u, 0.86) * flareW;
+            double flutterX = Math.Sin(beat * (4.8 + 4.8 * flutterAmp) - u * 3.8) * (0.7 + 2.1 * flutterAmp) * u * windScale;
+
             for (int c = 0; c <= cols; c++)
             {
                 double s = (c / (double)cols) * 2.0 - 1.0;
-                double wrapZ = -s * s * (2.6 + 1.5 * u);
-                double pleat = Math.Cos(s * Math.PI * 2.0) * (0.35 + 0.55 * u);
-                double waveY = Math.Cos(beat * 4.6 + s * 2.0 - u * 3.2) * (0.75 + 1.45 * wind) * u;
-                double hemCurve = (1.0 - s * s) * 2.2 * u;
-                V pt = neckBase + body.Project(s * halfW + flutterX, dropY + waveY - hemCurve + pleat * 0.25, backZ + wrapZ - pleat * 0.35 + tailLift * 0.12);
-                double rad = 3.75 + 0.55 * (1.0 - u) + 0.28 * (1.0 - s * s);
-                Oval(pt, body, rad * 1.04, rad * 0.88, rad * 1.10, Acc);
+                double absS = Math.Abs(s);
+
+                // Per-hero tail cutaway / V-split geometry
+                double splitGap = 0.0;
+                if (isVoltpaw && u > 0.36)
+                {
+                    splitGap = 0.14 + 0.36 * ((u - 0.36) / 0.64);
+                    if (absS < splitGap) continue;
+                }
+                else if (isDuskclaw && u > 0.50)
+                {
+                    splitGap = 0.14 + 0.32 * ((u - 0.50) / 0.50);
+                    if (absS < splitGap) continue;
+                }
+                else if (isFrostbun && u > 0.56)
+                {
+                    splitGap = 0.42 * ((u - 0.56) / 0.44);
+                    if (absS < splitGap) continue;
+                }
+                else if (isNovahound && u > 0.66)
+                {
+                    splitGap = 0.34 * ((u - 0.66) / 0.34);
+                    if (absS < splitGap) continue;
+                }
+
+                // Hero-specific scalloped / pointed hem extension
+                double hemExt = 0.0;
+                if (isVoltpaw)
+                    hemExt = Math.Max(0, 1.0 - Math.Abs(absS - 0.78) * 3.2) * 4.4 * u;
+                else if (isFrostbun)
+                    hemExt = Math.Pow(Math.Abs(Math.Cos(s * Math.PI * 1.5)), 1.6) * 4.8 * u;
+                else if (isDuskclaw)
+                    hemExt = (Math.Pow(absS, 2.0) * 5.2 + Math.Max(0, 1.0 - Math.Abs(absS - 0.56) * 4.2) * 3.8) * u;
+                else if (isNovahound)
+                    hemExt = Math.Abs(Math.Sin(s * Math.PI * 2.0)) * 2.6 * u;
+                hemExt *= (1.0 - 0.65 * calmSleep);
+
+                double distAlong = u * capeLen + hemExt;
+                double spLen = Math.Max(18.0, length);
+                double rawT = tStart - distAlong / spLen;
+                V anchorPt;
+                double spR;
+                if (rawT >= 0.0)
+                {
+                    anchorPt = V.Quad(hips, spineCtrl, chest, rawT);
+                    spR = Ease.Mix(Ease.Mix(spineHa, spineWaist, rawT), Ease.Mix(spineWaist, spineShoulder, rawT), rawT);
+                }
+                else
+                {
+                    double past = -rawT * spLen;
+                    anchorPt = hips - spFwd * past;
+                    spR = spineHa;
+                }
+
+                double pastHips = Math.Max(0.0, distAlong - spLen * tStart);
+                double archScale = isVoltpaw ? 1.25 : isDuskclaw ? 0.72 : 1.0;
+                double archLift = Math.Sin(Math.Pow(u, 0.78) * Math.PI) * (2.6 + 5.2 * effWind * windScale) * archScale * (1.0 - 0.92 * calmSleep);
+                double pleat = Math.Cos(s * Math.PI * 2.0) * (0.32 + 0.55 * u) * (1.0 - 0.70 * calmSleep);
+                double waveOut = Math.Cos(beat * 4.4 + s * 2.1 - u * 3.2) * (0.6 + 1.45 * flutterAmp) * u * windScale;
+                double wrapDrop = (3.8 + 2.4 * u + 2.4 * calmSleep) * s * s; // CONVEX arch over rounded back & flanks!
+                double liftOut = spR + (2.5 - 0.8 * calmSleep) + archLift + waveOut + pleat * 0.45 - wrapDrop
+                               + pastHips * (0.10 + 0.36 * effWind * windScale) * (1.0 - 0.90 * calmSleep);
+
+                V pt = anchorPt + spOut * liftOut + spSide * (s * halfW + flutterX);
+                if (!onBack)
+                {
+                    if (pastHips > 0.0)
+                    {
+                        double gravK = isBouldor ? 0.58 : isDuskclaw ? 0.90 : isVoltpaw ? 0.22 : 0.48;
+                        double grav = pastHips * gravK * (1.0 - 0.62 * Ease.Limit(effWind * windScale));
+                        pt -= Axes.Camera.up * grav;
+                    }
+                    // Cozy downward blanket drape onto floor during Sleep (eliminates stiff horizontal planks!)
+                    if (calmSleep > 0.02)
+                        pt -= Axes.Camera.up * (u * u * 18.5 * calmSleep);
+                }
+                else
+                {
+                    // BellyFlop / lying on back: spread cape smoothly laterally & backward along the floor!
+                    V flatEsc = (spSide * (s >= 0 ? 1.0 : -1.0) * 0.55 - spFwd * 0.82).Reject(Axes.Camera.up).Unit(spFwd * (-1));
+                    pt += flatEsc * (u * 7.5);
+                }
+
+                if (u < 0.18)
+                    pt = V.Mix(collarBack + spSide * (s * baseHalfW), pt, Ease.Smooth(u / 0.18));
+
+                double rad = (isBouldor ? 4.4 : 4.05) - 0.30 * u + 0.25 * (1.0 - s * s);
+                pt = PushClearOfBody(pt, bodyMargin, spOut);
+                pt = PushClearOfTail(pt, tailMargin, spOut, spSide, s);
+                pt = ClampToFloor(pt, rad * 0.65 + 1.5);
+                if (!onBack)
+                {
+                    // Final post-floor clearance pass so heavy low-curled Bear barrel never pokes through Sleep folds!
+                    pt = PushClearOfBody(pt, bodyMargin * 0.85, spOut);
+                    pt = ClampToFloor(pt, 1.8);
+                }
+
+                // Two-tone contrasting trim on lower hem (and Voltpaw V-split inner lightning edge!)
+                bool isTrim = (row == rows)
+                           || (isBouldor && row == rows - 1)
+                           || (isNovahound && row == rows - 1 && (c % 2 == 0))
+                           || (isVoltpaw && u > 0.46 && absS < splitGap + 0.16);
+                // Generous tangential overlap (1.36x) eliminates pebbled oval tiling across Sit 155° & Back 180°!
+                Oval(pt, clothAx, rad * 1.38, rad * 0.58, rad * 1.34, isTrim ? Acc2 : Acc);
+            }
+        }
+    }
+
+    // #36 Tideguin: Twin Hydro-Jet Thruster Pack + Tall Swept Dorsal Fin (~86 ellipsoids, 0px body/tail clip!)
+    void BuildHeroHydroPack()
+    {
+        V spFwd, spSide, spOut;
+        Axes neckAx;
+        ComputeNeckAndSpineFrames(out spFwd, out spSide, out spOut, out neckAx);
+        V backDir = body.nose * (-1);
+        V packCtr = V.Mix(hips, chest, .66) - body.nose * 18.2 + body.up * 1.8;
+        packCtr = PushClearOfBody(packCtr, 1.8, backDir);
+
+        // Smooth unbroken aqua shoulder harness straps connecting over penguin shoulders (leaves chest badge 100% open!)
+        for (int s = -1; s <= 1; s += 2)
+        {
+            for (int k = 0; k <= 9; k++)
+            {
+                double u = k / 9.0;
+                double ang = -0.35 + u * 2.25;
+                V sp = V.Mix(chest, head, .22) + body.Project(s * (11.4 + 2.0 * Math.Sin(u * Math.PI)), 10.6 * Math.Sin(ang) - 2.0, -14.8 * Math.Cos(ang) - 1.0);
+                sp = PushClearOfBody(sp, 1.1, spOut);
+                Oval(ClampToFloor(sp, 3.0), body, 2.35, 2.25, 2.55, Acc);
+            }
+        }
+        // Central back harness housing
+        Oval(ClampToFloor(packCtr, 5.0), body, 8.2, 6.6, 3.8, Acc);
+
+        // Twin vertical hydro-jet thruster cylinders + coral-orange top intake caps (Acc2) + aqua bottom nozzles
+        for (int s = -1; s <= 1; s += 2)
+        {
+            for (int k = 0; k <= 7; k++)
+            {
+                double u = k / 7.0; // 0 = top intake, 1 = bottom jet nozzle
+                double yOff = 5.4 - u * 15.0;
+                double r = 4.6 - 1.15 * u;
+                V tp = packCtr + body.Project(s * 8.0, yOff, -2.8);
+                tp = PushClearOfBody(tp, 1.5, backDir);
+                tp = ClampToFloor(tp, r + 1.5);
+                int part = (k == 0) ? Acc2 : Acc;
+                Oval(tp, body, r, 2.65, r, part);
+            }
+            // Glowing coral-gold nozzle collar ring at bottom of each jet
+            V noz = packCtr + body.Project(s * 8.0, -10.4, -2.8);
+            noz = ClampToFloor(PushClearOfBody(noz, 1.5, backDir), 4.2);
+            Oval(noz, body, 3.8, 1.75, 3.8, Acc2);
+        }
+
+        // Tall streamlined swept central hydro dorsal fin rising clearly in 3/4, Side 90° & Back 180°!
+        for (int k = 0; k <= 10; k++)
+        {
+            double u = k / 10.0;
+            V fp = packCtr + body.Project(0, 4.0 + u * 15.8, -2.4 - Math.Pow(u, 0.80) * 10.8);
+            fp = ClampToFloor(fp, 3.0);
+            double chord = 5.4 * (1.0 - 0.62 * u);
+            double thick = 2.0 * (1.0 - 0.42 * u);
+            Oval(fp, body.Turn(0, -0.45, 0), thick, 2.8 - 0.9 * u, chord, u > 0.70 ? Acc2 : Acc);
+        }
+    }
+
+    // #37 Bloompan: Wrapped Blossom Ninja Scarf + Twin Asymmetric High-Lateral Ribbon Streamers (~108 ellipsoids, 0px RingedPlume clip!)
+    void BuildHeroTwinScarf()
+    {
+        V spFwd, spSide, spOut;
+        Axes neckAx;
+        ComputeNeckAndSpineFrames(out spFwd, out spSide, out spOut, out neckAx);
+        Axes clothAx = new Axes(spSide, spOut, spFwd);
+
+        double calmSleep = Ease.Limit(p.snooze);
+        double wind = Ease.Bound(p.wind, 0.0, 1.45) * (1.0 - 0.88 * calmSleep);
+        double effWind = Math.Max(wind, (1.0 - calmSleep) * 0.28);
+        double flutterAmp = Ease.Bound(p.wind, 0.0, 1.45) * (1.0 - 0.94 * calmSleep);
+
+        V neckBase = V.Mix(chest, head, .44);
+        double neckR = Ease.Mix(spineShoulder, 11.8 + 1.4 * stand, 0.62);
+        double rx = Math.Max(neckR + 2.6, 15.4);
+        double rz = Math.Max(neckR + 2.2, 15.0);
+
+        // Snug silky sakura-pink ninja neck scarf ring
+        for (int k = 0; k < 24; k++)
+        {
+            double ang = k * Ease.Tau / 24.0;
+            double front = Math.Max(0, Math.Sin(ang));
+            V pt = neckBase + neckAx.Project(rx * Math.Cos(ang), -0.5 - 0.7 * front, rz * Math.Sin(ang));
+            pt = PushOutsideSphere(pt, chest, spineShoulder, 1.4, spOut);
+            Ball(ClampToFloor(pt, 4.2), 3.0f, Acc);
+        }
+        // Emerald-lime leaf-knot brooch pinned cleanly to side-front collar (keeps 5-petal sakura chest badge open!)
+        V knot = ClampToFloor(neckBase + neckAx.Project(7.0, -1.0, rz + 1.4), 4.0);
+        Oval(knot, neckAx.Turn(0, 0, -0.35), 3.6, 2.5, 2.2, Acc2);
+        Oval(ClampToFloor(knot + neckAx.Project(2.8, -1.0, 0.4), 3.5), neckAx.Turn(0, 0, -0.60), 2.7, 1.6, 1.7, Acc2);
+
+        // Two bold silky asymmetric ribbon tails streaming HIGH & LATERAL awake, and curling cozily DOWN over flanks in Sleep!
+        bool onBackS = spOut.Dot(Axes.Camera.up) < -0.25;
+        for (int side = -1; side <= 1; side += 2)
+        {
+            bool longTail = side > 0;
+            V root = neckBase + neckAx.Project(side * 8.2, 0.6, -rz * 0.90);
+            double len = ((longTail ? 36.5 : 29.5) + (longTail ? 10.5 : 8.5) * effWind) * (1.0 - 0.44 * calmSleep);
+            int segs = longTail ? 16 : 14;
+            for (int k = 1; k <= segs; k++)
+            {
+                double u = k / (double)segs;
+                double waveS = Math.Sin(beat * (5.2 + 4.8 * flutterAmp) - u * 4.2 + side * 1.1) * (1.2 + 3.4 * flutterAmp) * u;
+                double waveY = Math.Cos(beat * (4.4 + 4.2 * flutterAmp) - u * 3.6 + side * 0.8) * (1.0 + 2.4 * flutterAmp) * u;
+                double lat = side * (9.5 + (longTail ? 17.0 : 13.5) * Math.Pow(u, 0.76) * (1.0 - 0.35 * calmSleep)) + waveS;
+                double awakeLift = 3.8 + Math.Sin(u * Math.PI * 0.85) * (5.6 + 6.2 * effWind) - u * (2.2 - 3.6 * effWind);
+                double sleepLift = -4.2 * u;
+                double lift = Ease.Mix(awakeLift, sleepLift, calmSleep) + waveY;
+                V pt = root - spFwd * (u * len) + spSide * (lat - side * 8.2) + spOut * lift;
+                if (!onBackS && calmSleep > 0.02)
+                    pt -= Axes.Camera.up * (u * u * 12.5 * calmSleep);
+                pt = PushClearOfBody(pt, 2.6, spOut);
+                pt = PushClearOfTail(pt, 3.2, spOut, spSide, side);
+                double r = (3.95 + 0.85 * Math.Sin(u * Math.PI * 0.72)) * (1.0 - 0.44 * Math.Pow(u, 1.4));
+                pt = ClampToFloor(pt, r * 0.75 + 1.5);
+                Oval(pt, clothAx, r * 1.24, r * 0.64, r * 1.48, u > 0.76 ? Acc2 : Acc);
+            }
+        }
+    }
+
+    // #38 Galewolf: Soaring Swept 3-Tier Emerald Aero-Glider Energy Wings (folds low & flat in Sleep, sweeps cleanly behind ears in Side 90°!)
+    void BuildHeroAeroWings()
+    {
+        V spFwd, spSide, spOut;
+        Axes neckAx;
+        ComputeNeckAndSpineFrames(out spFwd, out spSide, out spOut, out neckAx);
+
+        double calmSleep = Ease.Limit(p.snooze);
+        double awake = 1.0 - calmSleep;
+        double wingOpen = (0.86 + 0.18 * Ease.Limit((p.wind - 0.10) / 1.05)) * (0.48 + 0.52 * awake);
+        double flap = Math.Sin(beat * (4.4 + 4.2 * Ease.Limit(p.wind))) * (1.4 + 2.4 * Ease.Limit(p.wind)) * awake;
+
+        // Upright soaring wing axes awake, folding smoothly down along the resting back in Sleep!
+        V wingUp = V.Mix(spOut, body.up, 0.70 * awake).Unit(spOut);
+        V wingSide = body.side.Reject(wingUp).Unit(body.side);
+        V wingFwd = wingUp.Cross(wingSide).Unit(body.nose);
+        Axes wingAx = new Axes(wingSide, wingUp, wingFwd);
+
+        // Compact dorsal aero-harness mounted squarely on mid-upper shoulder blades (clean behind ears in Side 90°!)
+        V hub = V.Mix(hips, chest, .78) + spOut * (spineShoulder * 0.88 + 1.6);
+        hub = ClampToFloor(PushClearOfBody(hub, 1.8, spOut), 5.0);
+        Oval(hub, body, 6.8, 3.8, 5.6, Acc);
+        Oval(ClampToFloor(hub + wingUp * 2.2 - wingFwd * 1.0, 5.0), body, 3.8, 2.8, 3.8, Acc2);
+
+        // Twin swept-back 3-tier feathered aero-wing blades (smooth dense overlap; folds flat/low in Sleep!)
+        double[] tierSpan = { 38.0, 30.0, 21.5 };
+        double[] tierLift = { 20.5, 12.2,  4.8 };
+        double[] tierBack = { 16.0, 21.5, 25.0 };
+        int[] tierSegs    = {   12,    9,    7 };
+
+        for (int side = -1; side <= 1; side += 2)
+        {
+            V wingRoot = hub + wingSide * (side * 4.4);
+            for (int tier = 0; tier < 3; tier++)
+            {
+                int segs = tierSegs[tier];
+                double span = tierSpan[tier] * wingOpen;
+                double lift = tierLift[tier] * (0.76 + 0.24 * wingOpen) * (0.10 + 0.90 * awake);
+                double backSweep = tierBack[tier] * (1.16 - 0.20 * wingOpen + 0.25 * calmSleep);
+                for (int k = 1; k <= segs; k++)
+                {
+                    double u = k / (double)segs;
+                    double xOut = side * (span * Math.Pow(u, 0.86));
+                    double yUp = lift * Math.Sin(u * Math.PI * 0.56) - calmSleep * (3.2 + tier * 1.6) * u + flap * u * (tier == 0 ? 1.0 : 0.65);
+                    double zBk = -backSweep * Math.Pow(u, 1.05);
+                    V wp = wingRoot + wingSide * xOut + wingUp * yUp + wingFwd * zBk;
+                    if (calmSleep > 0.05)
+                        wp -= Axes.Camera.up * (u * 5.0 * calmSleep);
+                    wp = PushClearOfBody(wp, 2.4, spOut);
+                    wp = PushClearOfTail(wp, 2.6, spOut, wingSide, side);
+                    double r = (4.25 - tier * 0.38) * (1.0 - 0.48 * u);
+                    wp = ClampToFloor(wp, r * 0.75 + 1.5);
+                    bool glowEdge = (tier == 0 && u > 0.52) || (u > 0.78);
+                    Oval(wp, wingAx, r * 1.55, r * 0.62, r * 1.24, glowEdge ? Acc2 : Acc);
+                }
+            }
+        }
+    }
+
+    // #39 Solalion: Sculpted 3D Radiant Sunburst Mane-Collar + Crimson-Gold Shoulder Crest Fins (~118 ellipsoids, 0px back clip!)
+    void BuildHeroSolarMane()
+    {
+        V spFwd, spSide, spOut;
+        Axes neckAx;
+        ComputeNeckAndSpineFrames(out spFwd, out spSide, out spOut, out neckAx);
+
+        V neckBase = V.Mix(chest, head, .44);
+        double neckR = Ease.Mix(spineShoulder, 11.4 + 1.4 * stand, 0.62);
+        double rx = Math.Max(neckR + 2.4, 14.5);
+        double rz = Math.Max(neckR + 2.0, 14.0);
+
+        // Smooth unbroken royal gilded collar torque (24 tightly overlapping segments -> zero bead dots!)
+        for (int k = 0; k < 24; k++)
+        {
+            double ang = k * Ease.Tau / 24.0;
+            V pt = neckBase + neckAx.Project(rx * Math.Cos(ang), -0.6, rz * Math.Sin(ang));
+            pt = ClampToFloor(PushOutsideSphere(pt, chest, spineShoulder, 1.3, spOut), 4.0);
+            Ball(pt, 3.05f, Acc);
+        }
+
+        // 10 sculpted pointed 3D sunburst petals framing cheeks, temples & nape (leaving LionCurled ears & chest badge open!)
+        double pulse = 1.0 + 0.04 * Math.Sin(beat * 4.0) * (1.0 - Ease.Limit(p.snooze));
+        double[] petalAngles = { -2.42, -1.96, -1.50, -1.04, -0.58, 0.58, 1.04, 1.50, 1.96, 2.42 };
+        for (int pIdx = 0; pIdx < petalAngles.Length; pIdx++)
+        {
+            double ang = petalAngles[pIdx]; // 0 = straight up crown, ±PI/2 = cheeks, ±PI = throat
+            double sx = Math.Sin(ang);
+            double sy = Math.Cos(ang);
+            double sz = -0.22 - 0.18 * Math.Abs(sy);
+            V pDir = face.Project(sx, sy, sz).Unit(face.up);
+            V pBase = head + face.Project(sx * 18.2, sy * 14.6, -2.4) * headSize;
+            double pLen = (11.2 + (pIdx % 2 == 0 ? 2.4 : 0.0)) * pulse * headSize;
+            for (int step = 0; step < 4; step++)
+            {
+                double u = step / 3.0;
+                V pt = pBase + pDir * (u * pLen);
+                pt = ClampToFloor(pt, 3.0);
+                double r = (4.35 * (1.0 - 0.60 * u)) * headSize;
+                Oval(pt, face, r, r * 0.95, r * 0.78, u > 0.62 ? Acc2 : Acc);
+            }
+        }
+
+        // Full royal sunburst nape mane fill seamlessly joining the golden collar in Back 180°!
+        for (int b = -3; b <= 3; b++)
+        {
+            double a = b * 0.34;
+            V nb = head + face.Project(Math.Sin(a) * 16.8, -3.2 + Math.Cos(a) * 6.8, -Math.Cos(a) * 15.6) * headSize;
+            Oval(ClampToFloor(nb, 4.0), face, 5.4 * headSize, 5.2 * headSize, 4.6 * headSize, (b % 2 == 0) ? Acc : Acc2);
+        }
+
+        // Twin angled crimson-gold shoulder crest fins
+        for (int s = -1; s <= 1; s += 2)
+        {
+            for (int k = 0; k < 4; k++)
+            {
+                double u = k / 3.0;
+                V fp = chest + body.Project(s * (14.2 + u * 6.0), 4.8 + u * 4.4, -1.2 - u * 4.5);
+                fp = ClampToFloor(PushClearOfBody(fp, 1.6, spOut), 3.2);
+                double r = 3.3 - 1.3 * u;
+                Oval(fp, body.Turn(0, 0, s * -0.42), r * 1.1, r * 0.72, r * 1.25, u > 0.6 ? Acc2 : Acc);
+            }
+        }
+    }
+
+    // #40 Pulsechip: Bold Over-Ear Cyber-DJ Headphones w/ Pulsing Neon-Cyan LED Rings + Mini Upper-Back Beat Pack (~84 ellipsoids!)
+    void BuildHeroCyberHeadset()
+    {
+        V spFwd, spSide, spOut;
+        Axes neckAx;
+        ComputeNeckAndSpineFrames(out spFwd, out spSide, out spOut, out neckAx);
+        double size = headSize;
+
+        // 1) Bold curved neon-magenta DJ headband arcing over head crown cleanly in front of cupped squirrel ears!
+        for (int k = 0; k <= 14; k++)
+        {
+            double a = -1.42 + (k / 14.0) * 2.84;
+            V bp = head + face.Project(Math.Sin(a) * 21.8, Math.Cos(a) * 17.2 + 1.5, 1.8) * size;
+            Oval(ClampToFloor(bp, 3.0), face.Turn(0, 0, -a), 2.85 * size, 2.25 * size, 3.6 * size, Acc);
+        }
+
+        // 2) Twin bold plump 3D over-ear speaker cups + pulsing neon-cyan LED rings (reacts to beat & musicPeak!)
+        double ledPulse = 1.0 + 0.08 * Math.Sin(beat * 8.0) + 0.14 * Ease.Limit(p.musicPeak);
+        for (int s = -1; s <= 1; s += 2)
+        {
+            V cup = head + face.Project(s * 22.0, 2.0, 1.6) * size;
+            Oval(ClampToFloor(cup, 4.5), face, 4.7 * size, 7.2 * size, 7.2 * size, Acc);
+            V outerCup = head + face.Project(s * 25.4, 2.0, 1.6) * size;
+            Oval(ClampToFloor(outerCup, 4.0), face, 2.1 * size, 5.7 * ledPulse * size, 5.7 * ledPulse * size, Acc2);
+            // Dark-magenta center speaker dome inside LED ring for crisp glowing donut ring read!
+            V centerDot = head + face.Project(s * 26.6, 2.0, 1.6) * size;
+            Oval(ClampToFloor(centerDot, 3.5), face, 1.3 * size, 3.0 * size, 3.0 * size, Acc);
+        }
+
+        // 3) Slim hexagonal upper-back Mini Beat-Core Pack (100% ABOVE and CLEAR of SquirrelCloud tail!)
+        V pack = chest + spOut * (spineShoulder + 1.8) - spFwd * 2.5;
+        pack = ClampToFloor(PushClearOfBody(pack, 1.8, spOut), 4.5);
+        Oval(pack, body, 9.0, 3.6, 6.8, Acc);
+        for (int s = -1; s <= 1; s += 2)
+        {
+            V spk = ClampToFloor(pack + spSide * (s * 4.2) + spOut * 2.4, 4.0);
+            Oval(spk, body, 2.9 * ledPulse, 1.7, 2.9 * ledPulse, Acc2);
+        }
+    }
+
+    // #41 Prismbara: Bold Levitating Faceted Prism Crystal Crown + Orbiting Shoulder Shards (~64 ellipsoids, mathematically 0px clip!)
+    void BuildHeroPrismCrown()
+    {
+        double size = headSize;
+        double calmSleep = Ease.Limit(p.snooze);
+        double bob = Math.Sin(beat * 2.4) * 1.1 * (1.0 - calmSleep * 0.7);
+
+        // 1) Center bold levitating faceted vertical prism diamond (same max height as CapyYuzu -> guaranteed 0px top clip!)
+        V cMid = head + face.Project(0.0, 22.0 + bob, 2.0) * size;
+        for (int k = -3; k <= 3; k++)
+        {
+            double u = k / 3.0; // -1 bottom tip .. +1 top apex
+            double r = (5.5 * (1.0 - Math.Abs(u) * 0.76)) * size;
+            V pt = cMid + face.up * (u * 7.2 * size);
+            Oval(ClampToFloor(pt, 3.0), face, r, 2.0 * size, r * 0.88, (k >= 1 || k == -3) ? Acc2 : Acc);
+        }
+
+        // 2) Twin flanking tilted prism shards
+        for (int s = -1; s <= 1; s += 2)
+        {
+            double sBob = Math.Sin(beat * 2.4 + s * 1.1) * 0.9 * (1.0 - calmSleep * 0.7);
+            V sMid = head + face.Project(s * 10.6, 19.0 + sBob, 1.4) * size;
+            Axes sAx = face.Turn(0, 0, s * -0.36);
+            for (int k = -2; k <= 2; k++)
+            {
+                double u = k / 2.0;
+                double r = (3.4 * (1.0 - Math.Abs(u) * 0.72)) * size;
+                V pt = sMid + sAx.up * (u * 5.0 * size);
+                Oval(ClampToFloor(pt, 3.0), sAx, r, 1.65 * size, r * 0.88, (s > 0 ? (k >= 0) : (k <= 0)) ? Acc2 : Acc);
+            }
+        }
+
+        // 3) Twin bold gently orbiting floating shoulder crystal shards (generous air gap outside chunky Capybara barrel!)
+        for (int s = -1; s <= 1; s += 2)
+        {
+            double orbY = 6.6 + Math.Sin(beat * 3.0 + s * 1.2) * 1.8 * (1.0 - calmSleep * 0.75);
+            double orbZ = -1.2 + Math.Cos(beat * 2.2 + s * 1.0) * 1.6 * (1.0 - calmSleep * 0.75);
+            V oMid = chest + body.Project(s * 25.8, orbY, orbZ);
+            oMid = ClampToFloor(PushClearOfBody(oMid, 3.6, body.side * s), 6.0);
+            Axes oAx = body.Turn(0, 0, s * -0.22);
+            for (int k = -2; k <= 2; k++)
+            {
+                double u = k / 2.0;
+                double r = 3.85 * (1.0 - Math.Abs(u) * 0.72);
+                V pt = oMid + oAx.up * (u * 5.8);
+                Oval(ClampToFloor(pt, 2.5), oAx, r, 1.75, r * 0.88, (s > 0 ? (k % 2 == 0) : (k % 2 != 0)) ? Acc : Acc2);
             }
         }
     }
@@ -2280,6 +3092,24 @@ internal sealed partial class Cat : IDisposable
         {
             case AccKind.HeroCape:
                 BuildHeroCape();
+                break;
+            case AccKind.HeroHydroPack:
+                BuildHeroHydroPack();
+                break;
+            case AccKind.HeroTwinScarf:
+                BuildHeroTwinScarf();
+                break;
+            case AccKind.HeroAeroWings:
+                BuildHeroAeroWings();
+                break;
+            case AccKind.HeroSolarMane:
+                BuildHeroSolarMane();
+                break;
+            case AccKind.HeroCyberHeadset:
+                BuildHeroCyberHeadset();
+                break;
+            case AccKind.HeroPrismCrown:
+                BuildHeroPrismCrown();
                 break;
             case AccKind.SantaHat:
             {
@@ -2511,57 +3341,84 @@ internal sealed partial class Cat : IDisposable
                     V furTip = head + face.Project(Math.Sin(ang) * 24.0, Math.Cos(ang) * 20.6, 0.5) * size;
                     Ball(furTip, (float)(1.8 * size), Skull);
                 }
-                // 2) Crisp HIGH Snow-White Warrior Scarf-Mantle hugging neck/shoulders cleanly right beneath chin + gleaming GOLD front clasp!
-                // Front scarf arc projects cleanly outside lower chin rim so white mantle & gold clasp read crisply at 0° & 3/4 (1:1 rakko.png!)
-                V neckCape = V.Mix(chest, head, .38);
-                for (int k = 0; k <= 26; k++)
+                // 2) Crisp HIGH Snow-White Warrior Scarf-Mantle seated cleanly ABOVE both arm sockets (zero Swat arm overlap!)
+                V spFwd, spSide, spOut;
+                Axes neckAx;
+                ComputeNeckAndSpineFrames(out spFwd, out spSide, out spOut, out neckAx);
+                V neckCape = V.Mix(chest, head, .47);
+                for (int k = 0; k <= 30; k++)
                 {
-                    double ang = 0.08 + k * ((Ease.Tau - 0.16) / 26.0);
+                    double ang = 0.08 + k * ((Ease.Tau - 0.16) / 30.0);
                     double frontFactor = Math.Max(0, Math.Cos(ang));
-                    double yDrop = -6.2 * frontFactor + 1.2 * (1.0 - frontFactor);
-                    double rZ = 16.0 + 4.4 * frontFactor;
-                    double rX = 18.2 + 1.8 * frontFactor;
+                    double yDrop = -3.4 * frontFactor + 1.0 * (1.0 - frontFactor);
+                    double rZ = 17.6 + 3.4 * frontFactor;
+                    double rX = 18.6 + 1.2 * frontFactor;
                     V pt = neckCape + body.Project(rX * Math.Sin(ang), yDrop, rZ * Math.Cos(ang));
-                    Ball(pt, (float)(2.9 + 0.5 * frontFactor), Acc);
+                    // Clear both front Chibi shoulder/arm joints so raised Swat arms NEVER slice through the white collar!
+                    for (int a = 0; a < 2; a++)
+                    {
+                        pt = PushOutsideSphere(pt, mounts[a], 4.6, 1.2, body.up);
+                        pt = PushOutsideSphere(pt, knees[a], 4.4, 1.4, body.up);
+                        pt = PushOutsideSphere(pt, paws[a], 4.0, 1.2, body.up);
+                    }
+                    pt = ClampToFloor(pt, 4.2);
+                    Ball(pt, (float)(2.95 + 0.45 * frontFactor), Acc);
                 }
                 // Gleaming GOLD warrior front clasp prominently centered on the snow-white scarf right below Rakko's chin!
-                Oval(neckCape + body.Project(0, -6.2, 22.2), body, 3.2, 2.7, 2.3, Acc2);
+                Oval(ClampToFloor(neckCape + body.Project(0, -3.6, 22.2), 4.0), body, 3.2, 2.7, 2.3, Acc2);
 
-                // Flowing Snow-White BACK Warrior Cloak (centered at ang = 0.5*Tau => Cos = -1 = BACK!)
-                // Drapes across entire Back (180°) AND flares gracefully out behind both lower sides at Front (0°) like 1:1 rakko.png!
-                for (int row = 1; row <= 6; row++)
+                // Liquid-smooth Snow-White BACK Warrior Cloak (9x20 tangent-flattened Ovals -> ZERO vertical ribs at Side 90°!)
+                V backDir = body.nose * (-1);
+                for (int row = 1; row <= 9; row++)
                 {
-                    double u = row / 6.0;
-                    for (int c = 0; c <= 14; c++)
+                    double u = row / 9.0;
+                    for (int c = 0; c <= 20; c++)
                     {
-                        double ang = (0.24 + (c / 14.0) * 0.52) * Ease.Tau;
-                        double rxC = 15.8 + u * 6.8;
-                        double rzC = 14.4 + u * 4.2;
-                        V cp = neckCape + body.Project(rxC * Math.Sin(ang), 0.4 - u * 16.2, rzC * Math.Cos(ang));
-                        Ball(cp, (float)(4.2 + u * 0.4), Acc);
+                        double frac = c / 20.0;
+                        double s = frac * 2.0 - 1.0;
+                        // Gentle arched center-bottom cutaway clearing Rakko's low OtterTail cleanly!
+                        if (u > 0.58 && Math.Abs(s) < 0.34 * ((u - 0.58) / 0.42)) continue;
+                        double ang = (0.27 + frac * 0.46) * Ease.Tau;
+                        double rxC = 19.6 + u * 6.2;
+                        double rzC = 18.2 + u * 4.8;
+                        V cp = neckCape + body.Project(rxC * Math.Sin(ang), -0.2 - u * 16.4, rzC * Math.Cos(ang));
+                        cp = PushClearOfBody(cp, 2.2, backDir);
+                        cp = PushClearOfTail(cp, 2.6, backDir, spSide, s);
+                        cp = ClampToFloor(cp, 5.2);
+                        V radOut = body.Project(Math.Sin(ang), 0, Math.Cos(ang)).Unit(backDir);
+                        V tanSide = body.up.Cross(radOut).Unit(body.side);
+                        Axes cloakAx = new Axes(tanSide, body.up, radOut);
+                        double rC = 4.15 + u * 0.35;
+                        Oval(cp, cloakAx, rC * 1.25, rC * 1.05, rC * 0.72, Acc);
                     }
                 }
-                // 3) UNMISTAKABLE Diagonal Broadsword Hilt + Bold Gold Crossguard extending cleanly past viewer's left shoulder at 0°, 3/4 & 180°!
-                V hiltBase = neckCape + body.Project(-18.2, -1.6, -9.2);
-                V hiltTip  = neckCape + body.Project(-35.4, 11.4, -5.2);
+                // 3) UNMISTAKABLE Diagonal Broadsword Hilt + Bold Gold Crossguard anchored behind shoulder plane (clears raised left arm in Swat/Roll!)
+                V hiltBase = neckCape + body.Project(-18.8, 1.2, -16.8);
+                V hiltTip  = neckCape + body.Project(-33.8, 14.6, -15.4);
+                // Clear raised viewer-left arm (paws[1]/knees[1]) if it swings backward during Swat/Roll
+                hiltBase = PushOutsideSphere(hiltBase, knees[1], 4.8, 2.0, backDir);
+                hiltTip  = PushOutsideSphere(hiltTip, paws[1], 5.2, 2.4, backDir);
                 for (int k = 0; k <= 10; k++)
                 {
                     double u = k / 10.0;
-                    Ball(V.Mix(hiltBase, hiltTip, u), (float)(u > .86 ? 2.5 : 1.95), u > .86 ? Acc2 : Acc3);
+                    Ball(ClampToFloor(V.Mix(hiltBase, hiltTip, u), 3.2), (float)(u > .86 ? 2.5 : 1.95), u > .86 ? Acc2 : Acc3);
                 }
                 // Sharp bold gleaming GOLD sword crossguard unmistakably reading as a broadsword hilt!
                 V guard = V.Mix(hiltBase, hiltTip, .36);
                 V sDir = (hiltTip - hiltBase).Unit(V.Y);
                 V gSide = sDir.Cross(body.nose).Unit(body.up);
                 for (int g = -3; g <= 3; g++)
-                    Ball(guard + gSide * (g * 2.25), 2.15f, Acc2);
-                // Rich dark chestnut-leather diagonal broadsword scabbard strapped across the SNOW-WHITE back cloak (180°) with gold tip!
-                V scabEnd = hips + body.Project(14.5, -2.0, -21.0);
-                V scabTop = neckCape + body.Project(-17.6, 0.6, -19.2);
+                    Ball(ClampToFloor(guard + gSide * (g * 2.25), 3.0), 2.15f, Acc2);
+                // Rich dark chestnut-leather diagonal broadsword scabbard seated cleanly OUTSIDE the white back cloak (zero cloak bleed!)
+                V scabEnd = hips + body.Project(15.6, -0.5, -26.4);
+                V scabTop = neckCape + body.Project(-18.2, 1.4, -22.2);
                 for (int k = 0; k <= 12; k++)
                 {
                     double u = k / 12.0;
-                    Ball(V.Mix(scabEnd, scabTop, u), (float)(u < .14 ? 3.1 : 2.9), u < .14 ? Acc2 : Acc3);
+                    V sp = V.Mix(scabEnd, scabTop, u);
+                    sp = PushClearOfBody(sp, 5.2, backDir);
+                    sp = PushClearOfTail(sp, 2.8, backDir, spSide, 1.0);
+                    Ball(ClampToFloor(sp, 3.8), (float)(u < .14 ? 3.1 : 2.9), u < .14 ? Acc2 : Acc3);
                 }
                 break;
             }

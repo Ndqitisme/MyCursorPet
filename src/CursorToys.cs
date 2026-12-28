@@ -16,7 +16,7 @@ using Microsoft.Win32;
 // - Clean initialized 1bpp AND-mask + 32bpp BGRA bitmap (zero undefined mask memory)
 // - Replaces BOTH OCR_NORMAL (32512) & OCR_APPSTARTING (32650) + immediate SetCursor refresh
 // - DPI & Windows Accessibility CursorSize aware
-// - 30 Signature Props (Cats + Chiikawa + Secret Life of Pets + 6 Superheroes + 6 Wild) + PawPrint & classic toys + verified opaque hotspots
+// - 36 Signature Props (Cats + Chiikawa + Secret Life of Pets + 12 Superheroes + 6 Wild) + PawPrint & classic toys + verified opaque hotspots
 internal static class CursorToys
 {
     public const int Default   = 0;
@@ -775,27 +775,29 @@ internal static class CursorToys
                     throw new InvalidDataException("Dark PawPrint hotspot A < 220 at " + sz);
             }
 
-            // Verify all 6 Wild PropKind cursor icons (opaque hotspot A >= 220, 0 edge clip, non-empty)
-            PropKind[] wildProps =
+            // Verify all 6 Wild + 6 New Superhero PropKind cursor icons (opaque hotspot A >= 220, 0 edge clip, non-empty)
+            PropKind[] checkedProps =
             {
                 PropKind.Berry, PropKind.Bamboo, PropKind.Seashell,
-                PropKind.Frisbee, PropKind.Yuzu, PropKind.IceFish
+                PropKind.Frisbee, PropKind.Yuzu, PropKind.IceFish,
+                PropKind.HydroTrident, PropKind.BlossomFan, PropKind.WindShuriken,
+                PropKind.SolarShield, PropKind.SonicMic, PropKind.PrismGem
             };
-            for (int wi = 0; wi < wildProps.Length; wi++)
+            for (int wi = 0; wi < checkedProps.Length; wi++)
             {
                 int whx, why;
-                using (var wb = RenderPropCursorBitmap(wildProps[wi], sz, out whx, out why))
+                using (var wb = RenderPropCursorBitmap(checkedProps[wi], sz, out whx, out why))
                 {
-                    AssertZeroEdgeOpaque(wb, "WildProp_" + wildProps[wi]);
+                    AssertZeroEdgeOpaque(wb, "Prop_" + checkedProps[wi]);
                     Color whp = wb.GetPixel(whx, why);
                     if (whp.A < 220)
-                        throw new InvalidDataException("Wild prop " + wildProps[wi] + " hotspot A=" + whp.A + " < 220 at " + sz);
+                        throw new InvalidDataException("Prop " + checkedProps[wi] + " hotspot A=" + whp.A + " < 220 at " + sz);
                     int lit = 0;
                     for (int y = 0; y < sz; y++)
                         for (int x = 0; x < sz; x++)
                             if (wb.GetPixel(x, y).A >= 180) lit++;
                     if (lit < 60)
-                        throw new InvalidDataException("Wild prop " + wildProps[wi] + " rendered too sparse (" + lit + ") at " + sz);
+                        throw new InvalidDataException("Prop " + checkedProps[wi] + " rendered too sparse (" + lit + ") at " + sz);
                 }
             }
         }
@@ -1093,6 +1095,30 @@ internal static class CursorToys
         {
             hotX = (int)Math.Round(size * 0.44); hotY = (int)Math.Round(size * 0.36);
         }
+        else if (pk == PropKind.HydroTrident)
+        {
+            hotX = (int)Math.Round(size * 0.22); hotY = (int)Math.Round(size * 0.22);
+        }
+        else if (pk == PropKind.BlossomFan)
+        {
+            hotX = (int)Math.Round(size * 0.26); hotY = (int)Math.Round(size * 0.26);
+        }
+        else if (pk == PropKind.WindShuriken)
+        {
+            hotX = (int)Math.Round(size * 0.24); hotY = (int)Math.Round(size * 0.24);
+        }
+        else if (pk == PropKind.SolarShield)
+        {
+            hotX = (int)Math.Round(size * 0.50); hotY = (int)Math.Round(size * 0.19);
+        }
+        else if (pk == PropKind.SonicMic)
+        {
+            hotX = (int)Math.Round(size * 0.27); hotY = (int)Math.Round(size * 0.27);
+        }
+        else if (pk == PropKind.PrismGem)
+        {
+            hotX = (int)Math.Round(size * 0.50); hotY = (int)Math.Round(size * 0.19);
+        }
         else if (pk == PropKind.SasumataPink || pk == PropKind.SasumataBlue)
         {
             hotX = (int)Math.Round(size * 0.22); hotY = (int)Math.Round(size * 0.14);
@@ -1276,6 +1302,12 @@ internal static class CursorToys
             case PropKind.Frisbee:       DrawFrisbeeIcon(g); break;
             case PropKind.Yuzu:          DrawYuzuIcon(g); break;
             case PropKind.IceFish:       DrawIceFishIcon(g); break;
+            case PropKind.HydroTrident:  DrawHydroTridentIcon(g); break;
+            case PropKind.BlossomFan:    DrawBlossomFanIcon(g); break;
+            case PropKind.WindShuriken:  DrawWindShurikenIcon(g); break;
+            case PropKind.SolarShield:   DrawSolarShieldIcon(g); break;
+            case PropKind.SonicMic:      DrawSonicMicIcon(g); break;
+            case PropKind.PrismGem:      DrawPrismGemIcon(g); break;
             default:                     DrawFishIcon(g); break;
         }
     }
@@ -1802,6 +1834,299 @@ internal static class CursorToys
         using (var ink = new Pen(Color.FromArgb(98, 58, 16), 1.55f) { LineJoin = LineJoin.Round })
         {
             g.FillPolygon(star, pts); g.DrawPolygon(ink, pts);
+        }
+    }
+
+    // --- 6 New Superhero Signature Props (Tideguin, Bloompan, Galewolf, Solalion, Pulsechip, Prismbara) ---
+
+    static void DrawHydroTridentIcon(Graphics g)
+    {
+        var st = g.Save();
+        g.TranslateTransform(16f, 16f);
+        g.RotateTransform(45f);
+        using (var ink = new Pen(Color.FromArgb(14, 42, 78), 1.55f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+        {
+            // Golden shaft + end finial
+            using (var shaftEdge = new Pen(Color.FromArgb(14, 42, 78), 4.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            using (var shaftFill = new Pen(Color.FromArgb(245, 192, 54), 2.3f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                g.DrawLine(shaftEdge, -2.0f, 0f, 12.2f, 0f);
+                g.DrawLine(shaftFill, -2.0f, 0f, 12.2f, 0f);
+            }
+            // Curved twin outer aqua prongs (sleekly tucked behind the dominant center spearhead)
+            using (var outerBr = new LinearGradientBrush(new RectangleF(-11, -8, 12, 16), Color.FromArgb(132, 245, 255), Color.FromArgb(18, 138, 236), 90f))
+            {
+                PointF[] topProng = {
+                    new PointF(-3.0f, -1.6f), new PointF(-4.2f, -6.0f), new PointF(-9.6f, -5.2f),
+                    new PointF(-7.4f, -3.2f), new PointF(-5.8f, -3.6f), new PointF(-5.0f, -1.4f)
+                };
+                PointF[] botProng = {
+                    new PointF(-3.0f, 1.6f), new PointF(-4.2f, 6.0f), new PointF(-9.6f, 5.2f),
+                    new PointF(-7.4f, 3.2f), new PointF(-5.8f, 3.6f), new PointF(-5.0f, 1.4f)
+                };
+                g.FillPolygon(outerBr, topProng); g.DrawPolygon(ink, topProng);
+                g.FillPolygon(outerBr, botProng); g.DrawPolygon(ink, botProng);
+            }
+            // Dominant center spearhead prong pointing cleanly to upper-left (-13.2, 0)
+            PointF[] centerProng = {
+                new PointF(-13.2f, 0f), new PointF(-8.0f, -2.9f), new PointF(-3.2f, -1.8f),
+                new PointF(-3.2f, 1.8f), new PointF(-8.0f, 2.9f)
+            };
+            using (var midBr = new LinearGradientBrush(new RectangleF(-13, -3, 11, 6), Color.FromArgb(196, 252, 255), Color.FromArgb(24, 152, 245), 90f))
+            {
+                g.FillPolygon(midBr, centerProng);
+                using (var ridge = new Pen(Color.FromArgb(215, 255, 255, 255), 1.05f) { StartCap = LineCap.Round })
+                    g.DrawLine(ridge, -10.8f, -0.3f, -4.4f, -0.3f);
+                g.DrawPolygon(ink, centerProng);
+            }
+            // Golden ornate crossguard collar + pommel gem
+            using (var gold = new SolidBrush(Color.FromArgb(252, 198, 56)))
+            {
+                g.FillRectangle(gold, -3.4f, -5.0f, 2.8f, 10.0f);
+                g.DrawRectangle(ink, -3.4f, -5.0f, 2.8f, 10.0f);
+            }
+            using (var gem = new SolidBrush(Color.FromArgb(0, 236, 255)))
+            {
+                g.FillEllipse(gem, -3.0f, -1.4f, 2.4f, 2.8f);
+                g.FillEllipse(gem, 10.2f, -1.9f, 3.8f, 3.8f);
+                g.DrawEllipse(ink, 10.2f, -1.9f, 3.8f, 3.8f);
+            }
+        }
+        g.Restore(st);
+    }
+
+    static void DrawBlossomFanIcon(Graphics g)
+    {
+        using (var ink = new Pen(Color.FromArgb(74, 24, 48), 1.55f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round })
+        {
+            // Pivot at lower-right (21.5, 24.5), fan sweeping generously toward upper-left!
+            float px = 21.8f, py = 24.6f;
+            float outerR = 19.6f, innerR = 7.4f;
+            float startDeg = 188f, sweepDeg = 82f;
+            using (var fanPath = new GraphicsPath())
+            {
+                fanPath.AddArc(px - outerR, py - outerR, outerR * 2f, outerR * 2f, startDeg, sweepDeg);
+                fanPath.AddArc(px - innerR, py - innerR, innerR * 2f, innerR * 2f, startDeg + sweepDeg, -sweepDeg);
+                fanPath.CloseFigure();
+                using (var br = new LinearGradientBrush(new RectangleF(3, 4, 22, 22), Color.FromArgb(255, 224, 238), Color.FromArgb(248, 86, 152), 125f))
+                    g.FillPath(br, fanPath);
+
+                var sv = g.Save();
+                g.SetClip(fanPath);
+                // Spring-green leaf accent stripe along outer arc
+                using (var leafBand = new Pen(Color.FromArgb(210, 68, 206, 114), 3.0f))
+                    g.DrawArc(leafBand, px - (outerR - 2.0f), py - (outerR - 2.0f), (outerR - 2.0f) * 2f, (outerR - 2.0f) * 2f, startDeg, sweepDeg);
+                // Pleat ribs radiating from pivot
+                using (var rib = new Pen(Color.FromArgb(145, 168, 42, 92), 1.0f))
+                {
+                    for (int i = 1; i <= 5; i++)
+                    {
+                        double ang = (startDeg + sweepDeg * (i / 6.0)) * Math.PI / 180.0;
+                        g.DrawLine(rib, px + (float)Math.Cos(ang) * innerR, py + (float)Math.Sin(ang) * innerR,
+                            px + (float)Math.Cos(ang) * outerR, py + (float)Math.Sin(ang) * outerR);
+                    }
+                }
+                // Crisp 5-petal white sakura flower emblem in center of fan
+                float fx = 12.2f, fy = 14.2f;
+                using (var petBr = new SolidBrush(Color.FromArgb(255, 252, 254)))
+                using (var cenBr = new SolidBrush(Color.FromArgb(255, 208, 66)))
+                {
+                    for (int p = 0; p < 5; p++)
+                    {
+                        double a = p * (Math.PI * 2.0 / 5.0) - Math.PI * 0.5;
+                        g.FillEllipse(petBr, fx + (float)Math.Cos(a) * 2.3f - 1.7f, fy + (float)Math.Sin(a) * 2.3f - 1.7f, 3.4f, 3.4f);
+                    }
+                    g.FillEllipse(cenBr, fx - 1.3f, fy - 1.3f, 2.6f, 2.6f);
+                }
+                g.Restore(sv);
+                g.DrawPath(ink, fanPath);
+            }
+            // Wooden bamboo guard sticks & pivot rivet
+            using (var stickEdge = new Pen(Color.FromArgb(74, 24, 48), 3.8f) { StartCap = LineCap.Round })
+            using (var stickFill = new Pen(Color.FromArgb(204, 146, 86), 1.9f) { StartCap = LineCap.Round })
+            {
+                double a1 = startDeg * Math.PI / 180.0;
+                double a2 = (startDeg + sweepDeg) * Math.PI / 180.0;
+                g.DrawLine(stickEdge, px, py, px + (float)Math.Cos(a1) * innerR, py + (float)Math.Sin(a1) * innerR);
+                g.DrawLine(stickEdge, px, py, px + (float)Math.Cos(a2) * innerR, py + (float)Math.Sin(a2) * innerR);
+                g.DrawLine(stickFill, px, py, px + (float)Math.Cos(a1) * innerR, py + (float)Math.Sin(a1) * innerR);
+                g.DrawLine(stickFill, px, py, px + (float)Math.Cos(a2) * innerR, py + (float)Math.Sin(a2) * innerR);
+            }
+            using (var pin = new SolidBrush(Color.FromArgb(255, 214, 96)))
+            {
+                g.FillEllipse(pin, px - 2.6f, py - 2.6f, 5.2f, 5.2f);
+                g.DrawEllipse(ink, px - 2.6f, py - 2.6f, 5.2f, 5.2f);
+            }
+        }
+    }
+
+    static void DrawWindShurikenIcon(Graphics g)
+    {
+        var st = g.Save();
+        g.TranslateTransform(16f, 16f);
+        g.RotateTransform(-45f); // Blade #0 points directly upper-left (~7, 7) for crisp cursor pointing!
+        using (var ink = new Pen(Color.FromArgb(14, 56, 66), 1.55f) { LineJoin = LineJoin.Round })
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                var bs = g.Save();
+                g.RotateTransform(i * 90f);
+                using (var blade = new GraphicsPath())
+                {
+                    blade.AddBezier(0f, -2.4f, 4.0f, -6.4f, 9.0f, -4.4f, 11.6f, 0f);
+                    blade.AddBezier(11.6f, 0f, 7.6f, 2.2f, 4.0f, 2.6f, 0f, 2.2f);
+                    blade.CloseFigure();
+                    bool mintLead = (i & 1) == 0;
+                    Color c1 = mintLead ? Color.FromArgb(204, 255, 242) : Color.FromArgb(246, 250, 255);
+                    Color c2 = mintLead ? Color.FromArgb(22, 220, 155) : Color.FromArgb(136, 198, 210);
+                    using (var br = new LinearGradientBrush(new RectangleF(0, -6, 12, 9), c1, c2, 45f))
+                        g.FillPath(br, blade);
+                    using (var hi = new Pen(Color.FromArgb(225, 255, 255, 255), 1.05f) { StartCap = LineCap.Round })
+                        g.DrawLine(hi, 3.0f, -2.2f, 9.2f, -0.6f);
+                    g.DrawPath(ink, blade);
+                }
+                g.Restore(bs);
+            }
+            // Center cyclone ring hub
+            using (var hub = new SolidBrush(Color.FromArgb(22, 88, 102)))
+            using (var core = new SolidBrush(Color.FromArgb(224, 255, 248)))
+            {
+                g.FillEllipse(hub, -4.4f, -4.4f, 8.8f, 8.8f);
+                g.DrawEllipse(ink, -4.4f, -4.4f, 8.8f, 8.8f);
+                g.FillEllipse(core, -2.1f, -2.1f, 4.2f, 4.2f);
+                g.DrawEllipse(ink, -2.1f, -2.1f, 4.2f, 4.2f);
+            }
+        }
+        g.Restore(st);
+    }
+
+    static void DrawSolarShieldIcon(Graphics g)
+    {
+        var st = g.Save();
+        g.TranslateTransform(16f, 16f);
+        using (var ink = new Pen(Color.FromArgb(88, 30, 16), 1.35f) { LineJoin = LineJoin.Round })
+        {
+            // 8-ray golden sunburst outer silhouette (top spike at (0, -11.4) -> y=4.6!)
+            var rays = new PointF[16];
+            for (int i = 0; i < 16; i++)
+            {
+                double ang = -Math.PI * 0.5 + i * Math.PI / 8.0;
+                float rad = (i & 1) == 0 ? 11.5f : 7.6f;
+                rays[i] = new PointF((float)Math.Cos(ang) * rad, (float)Math.Sin(ang) * rad);
+            }
+            using (var goldBr = new LinearGradientBrush(new RectangleF(-12, -12, 24, 24), Color.FromArgb(255, 250, 168), Color.FromArgb(255, 172, 0), 120f))
+                g.FillPolygon(goldBr, rays);
+            g.DrawPolygon(ink, rays);
+
+            // Regal crimson inner shield ring
+            using (var crimBr = new LinearGradientBrush(new RectangleF(-7.4f, -7.4f, 14.8f, 14.8f), Color.FromArgb(238, 66, 78), Color.FromArgb(164, 22, 42), 135f))
+                g.FillEllipse(crimBr, -7.2f, -7.2f, 14.4f, 14.4f);
+            g.DrawEllipse(ink, -7.2f, -7.2f, 14.4f, 14.4f);
+
+            // Radiant golden-white sun core emblem
+            using (var coreBr = new LinearGradientBrush(new RectangleF(-4.2f, -4.2f, 8.4f, 8.4f), Color.FromArgb(255, 254, 232), Color.FromArgb(255, 192, 28), 135f))
+                g.FillEllipse(coreBr, -4.0f, -4.0f, 8.0f, 8.0f);
+            g.DrawEllipse(ink, -4.0f, -4.0f, 8.0f, 8.0f);
+            using (var hi = new SolidBrush(Color.FromArgb(215, 255, 255, 255)))
+                g.FillEllipse(hi, -2.5f, -2.8f, 2.8f, 2.0f);
+        }
+        g.Restore(st);
+    }
+
+    static void DrawSonicMicIcon(Graphics g)
+    {
+        var st = g.Save();
+        g.TranslateTransform(16f, 16f);
+        g.RotateTransform(45f);
+        using (var ink = new Pen(Color.FromArgb(26, 18, 58), 1.55f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round })
+        {
+            // Glowing neon-cyan soundwave rings behind upper-left mic dome
+            using (var waveRim = new Pen(Color.FromArgb(26, 18, 58), 3.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            using (var waveFill = new Pen(Color.FromArgb(0, 240, 255), 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                g.DrawArc(waveRim, -12.6f, -8.4f, 11.6f, 16.8f, 128f, 104f);
+                g.DrawArc(waveFill, -12.6f, -8.4f, 11.6f, 16.8f, 128f, 104f);
+            }
+            // Ergonomic tapered dark-indigo handle with neon-magenta LED ring
+            PointF[] handle = {
+                new PointF(-1.5f, -3.4f), new PointF(11.6f, -2.2f),
+                new PointF(12.2f, 0f), new PointF(11.6f, 2.2f), new PointF(-1.5f, 3.4f)
+            };
+            using (var hBr = new LinearGradientBrush(new RectangleF(-2, -4, 15, 8), Color.FromArgb(72, 62, 138), Color.FromArgb(28, 22, 64), 90f))
+                g.FillPolygon(hBr, handle);
+            using (var led = new SolidBrush(Color.FromArgb(255, 46, 147)))
+                g.FillRectangle(led, 3.0f, -2.4f, 2.6f, 4.8f);
+            using (var ledC = new SolidBrush(Color.FromArgb(0, 240, 255)))
+                g.FillRectangle(ledC, 7.6f, -1.8f, 1.8f, 3.6f);
+            g.DrawPolygon(ink, handle);
+
+            // Plump glowing futuristic mic dome at upper-left (-5.8, 0)
+            RectangleF dome = new RectangleF(-10.8f, -5.0f, 10.0f, 10.0f);
+            using (var dBr = new LinearGradientBrush(dome, Color.FromArgb(255, 114, 194), Color.FromArgb(228, 32, 128), 115f))
+                g.FillEllipse(dBr, dome);
+            // Glowing neon-cyan collar band & grille mesh bars
+            using (var band = new Pen(Color.FromArgb(0, 244, 255), 2.1f) { StartCap = LineCap.Round })
+                g.DrawLine(band, -4.6f, -4.4f, -4.6f, 4.4f);
+            using (var mesh = new Pen(Color.FromArgb(165, 255, 232, 248), 1.0f) { StartCap = LineCap.Round })
+            {
+                g.DrawLine(mesh, -7.8f, -3.4f, -7.8f, 3.4f);
+                g.DrawLine(mesh, -9.4f, -1.6f, -6.2f, -1.6f);
+                g.DrawLine(mesh, -9.4f, 1.6f, -6.2f, 1.6f);
+            }
+            using (var hi = new SolidBrush(Color.FromArgb(205, 255, 255, 255)))
+                g.FillEllipse(hi, -9.6f, -3.6f, 3.2f, 2.2f);
+            g.DrawEllipse(ink, dome);
+        }
+        g.Restore(st);
+    }
+
+    static void DrawPrismGemIcon(Graphics g)
+    {
+        using (var ink = new Pen(Color.FromArgb(44, 20, 82), 1.55f) { LineJoin = LineJoin.Round })
+        {
+            // Faceted iridescent orchid-cyan crystal diamond (top apex at (16, 4.6), bottom at (16, 27.4))
+            PointF top = new PointF(16.0f, 4.6f);
+            PointF right = new PointF(24.2f, 16.0f);
+            PointF bot = new PointF(16.0f, 27.4f);
+            PointF left = new PointF(7.8f, 16.0f);
+            PointF cTop = new PointF(16.0f, 11.4f);
+            PointF cRight = new PointF(19.6f, 16.0f);
+            PointF cBot = new PointF(16.0f, 20.6f);
+            PointF cLeft = new PointF(12.4f, 16.0f);
+
+            // Outer 4 beveled facets
+            using (var fTL = new SolidBrush(Color.FromArgb(184, 252, 255))) g.FillPolygon(fTL, new[] { top, cTop, cLeft, left });
+            using (var fTR = new SolidBrush(Color.FromArgb(236, 178, 255))) g.FillPolygon(fTR, new[] { top, right, cRight, cTop });
+            using (var fBL = new SolidBrush(Color.FromArgb(92, 224, 255)))  g.FillPolygon(fBL, new[] { left, cLeft, cBot, bot });
+            using (var fBR = new SolidBrush(Color.FromArgb(148, 56, 224)))  g.FillPolygon(fBR, new[] { right, bot, cBot, cRight });
+
+            // Luminous inner diamond table facet
+            using (var tableBr = new LinearGradientBrush(new RectangleF(12, 11, 8, 10), Color.FromArgb(255, 252, 255), Color.FromArgb(196, 108, 255), 125f))
+                g.FillPolygon(tableBr, new[] { cTop, cRight, cBot, cLeft });
+
+            // Crisp specular facet ridge lines
+            using (var ridge = new Pen(Color.FromArgb(195, 255, 255, 255), 1.0f))
+            {
+                g.DrawLine(ridge, top, cTop); g.DrawLine(ridge, left, cLeft);
+                g.DrawLine(ridge, right, cRight); g.DrawLine(ridge, bot, cBot);
+                g.DrawPolygon(ridge, new[] { cTop, cRight, cBot, cLeft });
+            }
+            g.DrawPolygon(ink, new[] { top, right, bot, left });
+
+            // Crisp 4-point prismatic sparkle tucked safely inside margin at (24.4, 8.6)
+            float sx = 24.4f, sy = 8.6f;
+            PointF[] spk = {
+                new PointF(sx, sy - 3.2f), new PointF(sx + 0.9f, sy - 0.9f),
+                new PointF(sx + 3.2f, sy), new PointF(sx + 0.9f, sy + 0.9f),
+                new PointF(sx, sy + 3.2f), new PointF(sx - 0.9f, sy + 0.9f),
+                new PointF(sx - 3.2f, sy), new PointF(sx - 0.9f, sy - 0.9f)
+            };
+            using (var sInk = new Pen(Color.FromArgb(44, 20, 82), 1.1f) { LineJoin = LineJoin.Round })
+            using (var sFill = new SolidBrush(Color.FromArgb(255, 252, 196)))
+            {
+                g.DrawPolygon(sInk, spk);
+                g.FillPolygon(sFill, spk);
+            }
         }
     }
 

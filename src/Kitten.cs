@@ -1542,14 +1542,19 @@ internal sealed partial class Kitten
                 }
             }
         }
-        else if(activeCoat>=Characters.Voltpaw&&activeCoat<=Characters.Novahound)
+        else if(Characters.IsHero(activeCoat))
         {
-            // Heroic micro-behaviors (strictly gated to 6 Superheroes 24..29!):
-            // Intense energetic power-flare during swat/pounce/call + confident heroic stance!
+            // Heroic micro-behaviors across all 12 Superheroes (IDs 24..29 & 36..41):
+            // Energetic power-flare during swat/pounce/call + calm stillness when sleeping/settled!
             if(!busy)
             {
+                bool resting=action=="sleep"||action=="lieDown";
                 bool heroAction=paw!=0||action=="pounce"||calling>=0;
-                if(heroAction)
+                if(resting)
+                {
+                    p.spark*=0.15;
+                }
+                else if(heroAction)
                 {
                     p.spark=1.0;
                     p.earL-=.08; p.earR-=.08;
@@ -1611,12 +1616,15 @@ internal sealed partial class Kitten
         if(idleToyFade<0.01) idleToyFade=0;
         if(path.screenSpeed<12)stillTime+=dt; else stillTime=0;
         double wantWind=(action=="heroHover")?1.42:(action=="drift"||action=="backflip")?1.15:(action=="run"||action=="pounce")?1.0:(action=="walk"||ball)?0.45:(action=="spinFall")?0.72:0.0;
-        if(activeCoat>=Characters.Voltpaw&&activeCoat<=Characters.Novahound)
+        if(Characters.IsHero(activeCoat))
         {
-            // Gentle heroic wind flutter (wind >= 0.35) even in Idle/Sit + intense cape surge during swat/pounce/call/heroHover!
-            double heroBreeze=0.42+0.07*Math.Sin(step*2.6);
-            if(paw!=0||action=="pounce"||action=="heroHover"||action=="backflip"||action=="drift"||calling>=0) heroBreeze=1.28;
+            // Smoothly damp cape/wing breeze during sleep/lieDown/settle (windSmooth follows exponentially -> zero 1-frame snap!)
+            double heroBreeze;
+            if(action=="sleep"||action=="lieDown") heroBreeze=0.04;
+            else if(action=="settle") heroBreeze=0.14;
+            else if(paw!=0||action=="pounce"||action=="heroHover"||action=="backflip"||action=="drift"||calling>=0) heroBreeze=1.28;
             else if(action=="run") heroBreeze=1.22;
+            else heroBreeze=0.42+0.07*Math.Sin(step*2.6);
             if(wantWind<heroBreeze) wantWind=heroBreeze;
         }
         windSmooth+=((wantWind)-windSmooth)*Ease.Follow(7.0,dt);

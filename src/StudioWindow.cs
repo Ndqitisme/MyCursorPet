@@ -10,7 +10,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 // MyCursorPet 3D Studio — frameless control panel with a live 60fps 360-degree rotatable 3D stage:
-// - 30 real-time 3D characters across 4 groups (Cats, Chiikawa, Secret Life of Pets, Superheroes)
+// - 42 real-time 3D characters across 5 groups (Cats, Chiikawa, Secret Life of Pets, Superheroes, Wild)
 // - Live Direct3D 11 GPU Superhero Power preview on the 3D stage (with running drift trails!)
 // - 4 Autonomous Idle Toys picker + 3 Playable Design Themes (Warm Amber, Red Yarn, Golden Cat)
 // - Static UI layer cache + partial stage-only 60fps Invalidate (~85% less UI CPU usage)
@@ -287,6 +287,31 @@ sealed class StudioWindow : Form
         {
             scaleMul = 0.78f;
             yFrac = 0.99f;
+        }
+        else if (charId == Characters.Galewolf)
+        {
+            scaleMul = 0.80f;
+            yFrac = 0.98f;
+        }
+        else if (charId == Characters.Prismbara)
+        {
+            scaleMul = 0.94f;
+            yFrac = 0.97f;
+        }
+        else if (charId == Characters.Solalion)
+        {
+            scaleMul = 0.86f;
+            yFrac = 0.97f;
+        }
+        else if (charId == Characters.Pulsechip)
+        {
+            scaleMul = 0.88f;
+            yFrac = 0.97f;
+        }
+        else if (charId == Characters.Tideguin || charId == Characters.Bloompan)
+        {
+            scaleMul = 0.93f;
+            yFrac = 0.97f;
         }
         else if (spec.Accessory == AccKind.SantaHat || spec.Ears == EarKind.FoxTall)
         {
@@ -821,13 +846,15 @@ sealed class StudioWindow : Form
         stageReset = false;
         previewKitten.Step(f);
 
-        // Live GPU Power preview in Studio stage (with running drift so trails stream!)
+        // Live GPU Power preview in Studio stage (with running/hero drift so trails stream!)
         PowerKind effPow = Characters.EffectivePower(current.Coat, current.PowerOverride);
         CharacterSpec sp = Characters.Get(current.Coat);
         RectangleF sr = StageLogicalRect;
         float feetX = sr.Width * 0.5f;
         float feetY = sr.Height * 0.77f;
-        float driftX = (previewKitten.state == "run" || previewKitten.state == "pounce" || previewKitten.state == "drift") ? -175f : 0f;
+        string stName = previewKitten.state;
+        float driftX = (stName == "run" || stName == "pounce" || stName == "drift" || stName == "heroHover" || stName == "victoryDance") ? -175f
+                     : (stName == "walk") ? -95f : 0f;
         previewPower.Step(dt, effPow, sp, feetX, feetY, 1.18f, previewKitten.state, previewKitten.hit, previewKitten.voice, feetX + 18f, feetY - 22f, driftX, 0f, false);
     }
 
@@ -1300,54 +1327,87 @@ sealed class StudioWindow : Form
                     if (recordZones) AddZone(gr, "group", gIdx);
                 }
 
-                // 2. 2x4 Grid for characters in active group (160..398, ch=55, rGap=6)
-                int startId = Characters.GroupStart[activeGroup];
-                int gCount = Characters.GroupCount[activeGroup];
-                float cy = grpBar.Bottom + 8, cGap = 10f, rGap = 6f;
-                float cw = (rw - cGap) / 2f, ch = 55f;
+                // 2. Character grid (159..385, ch=52, rGap=6): 2x4 for <=8 chars, 3x4 compact for 12 Heroes!
+                int[] members = Characters.GroupMembers[activeGroup];
+                int gCount = members.Length;
+                bool grid3Col = gCount > 8;
+                int gCols = grid3Col ? 3 : 2;
+                float cy = grpBar.Bottom + 7f, cGap = grid3Col ? 6f : 10f, rGap = 6f;
+                float cw = (rw - cGap * (gCols - 1)) / gCols, ch = 52f;
+                float thumbSz = grid3Col ? 36f : 40f;
                 for (int slot = 0; slot < gCount; slot++)
                 {
-                    int charId = startId + slot;
-                    int col = slot % 2, row = slot / 2;
+                    int charId = members[slot];
+                    int col = slot % gCols, row = slot / gCols;
                     var cr = new RectangleF(rx + col * (cw + cGap), cy + row * (ch + rGap), cw, ch);
                     bool sel = current.Coat == charId, hov = IsHover("coat", charId);
-                    FillRound(g, cr, 12f, sel ? accentSoft : hov ? cardHover : card, sel ? accent : hov ? accent : border, sel ? 1.8f : 1.05f);
+                    FillRound(g, cr, 11f, sel ? accentSoft : hov ? cardHover : card, sel ? accent : hov ? accent : border, sel ? 1.8f : 1.05f);
                     Bitmap thumb = GetMiniThumb(charId);
-                    g.DrawImage(thumb, cr.X + 7, cr.Y + (ch - 42f) * .5f, 42f, 42f);
-                    using (var tb = new SolidBrush(sel ? (darkMode ? Color.White : accentText) : ink))
-                        g.DrawString(loc.Coats[charId], itemFont, tb, new RectangleF(cr.X + 54, cr.Y, cr.Width - 60, ch), fmtL);
+                    float txPad = grid3Col ? 5f : 7f;
+                    g.DrawImage(thumb, cr.X + txPad, cr.Y + (ch - thumbSz) * .5f, thumbSz, thumbSz);
+                    float textX = cr.X + txPad + thumbSz + (grid3Col ? 3f : 6f);
+                    float textW = cr.Right - textX - 4f;
+                    string label = loc.Coats[charId];
+                    Color mainInk = sel ? (darkMode ? Color.White : accentText) : ink;
+                    if (grid3Col)
+                    {
+                        int paren = label.IndexOf(" (", StringComparison.Ordinal);
+                        if (paren > 0 && label.EndsWith(")", StringComparison.Ordinal))
+                        {
+                            string mainName = label.Substring(0, paren);
+                            string elemTag = label.Substring(paren + 2, label.Length - paren - 3);
+                            using (var tb = new SolidBrush(mainInk))
+                                g.DrawString(mainName, chipFont, tb, new RectangleF(textX, cr.Y + 6f, textW, 20f), fmtL);
+                            using (var sb = new SolidBrush(sel ? (darkMode ? Color.FromArgb(236, 228, 220) : accentText) : muted))
+                                g.DrawString(elemTag, noteFont, sb, new RectangleF(textX, cr.Y + 26f, textW, 19f), fmtL);
+                        }
+                        else
+                        {
+                            Font useF = g.MeasureString(label, chipFont).Width <= textW ? chipFont : tinyFont;
+                            using (var tb = new SolidBrush(mainInk))
+                                g.DrawString(label, useF, tb, new RectangleF(textX, cr.Y, textW, ch), fmtL);
+                        }
+                    }
+                    else
+                    {
+                        using (var tb = new SolidBrush(mainInk))
+                            g.DrawString(label, itemFont, tb, new RectangleF(textX, cr.Y, textW, ch), fmtL);
+                    }
                     if (recordZones) AddZone(cr, "coat", charId);
                 }
 
-                // 3. GPU Superhero Power selector (406..460, h=54)
-                float py = cy + 4 * ch + 3 * rGap + 8;
+                // 3. GPU Superhero Power selector: 2-row x 7-pill bar for all 14 options (393..467)
+                float py = cy + 4 * ch + 3 * rGap + 8f;
                 using (var sep = new Pen(border, 1f)) g.DrawLine(sep, rx, py - 4, rx + rw, py - 4);
                 PowerKind effP = Characters.EffectivePower(current.Coat, current.PowerOverride);
                 g.DrawString(loc.PowerSection, secFont, mutedB, new RectangleF(rx, py, rw * 0.68f, 18), fmtL);
                 g.DrawString(D3D11SparkRenderer.Shared.IsGpuHardware ? "GPU D3D11" : "D3D11", tinyFont, mutedB, new RectangleF(rx + rw * 0.68f, py, rw * 0.32f, 18), fmtR);
 
-                var powBar = new RectangleF(rx, py + 22, rw, 32);
+                var powBar = new RectangleF(rx, py + 20, rw, 54);
                 FillRound(g, powBar, 10f, stagePane, border, 1f);
-                float pwChip = (rw - 8f) / 8f;
-                for (int i = 0; i < 8; i++)
+                int pCols = 7;
+                float pwChip = (rw - 8f) / pCols;
+                float phChip = 23f, pRowGap = 2f;
+                for (int i = 0; i < Characters.PowerOverrideCount; i++)
                 {
-                    var pr = new RectangleF(powBar.X + 4 + i * pwChip, powBar.Y + 4, pwChip, 24);
+                    int pCol = i % pCols, pRow = i / pCols;
+                    var pr = new RectangleF(powBar.X + 4 + pCol * pwChip, powBar.Y + 3 + pRow * (phChip + pRowGap), pwChip, phChip);
                     bool sel = current.PowerOverride == i, hov = IsHover("power", i);
-                    if (sel) FillRound(g, pr, 7f, accent, accent, 0);
-                    else if (hov) FillRound(g, pr, 7f, cardHover, Color.Transparent, 0);
+                    if (sel) FillRound(g, pr, 6.5f, accent, accent, 0);
+                    else if (hov) FillRound(g, pr, 6.5f, cardHover, Color.Transparent, 0);
                     using (var pb = new SolidBrush(sel ? accentInk : (i == 0 && effP != PowerKind.None) ? accentText : ink))
                         g.DrawString(loc.PowerNames[i], tinyFont, pb, pr, fmtC);
                     if (recordZones) AddZone(pr, "power", i);
                 }
 
-                // 4. Size section + Random Dice + 5-Size bar (468..528, h=60)
-                float sy = powBar.Bottom + 8;
-                g.DrawString(loc.SizeSection, secFont, mutedB, new RectangleF(rx, sy, rw - 130, 22), fmtL);
+                // 4. Size section + Random Dice + 5-Size bar (474..532)
+                float sy = powBar.Bottom + 7f;
+                g.DrawString(loc.SizeSection, secFont, mutedB, new RectangleF(rx, sy, rw - 130, 21), fmtL);
 
-                var randR = new RectangleF(rx + rw - 118, sy - 1, 118, 24);
+                var randR = new RectangleF(rx + rw - 118, sy - 1, 118, 23);
                 bool rHov = IsHover("randomCoat", 0);
                 FillRound(g, randR, 8f, rHov ? accentSoft : card, rHov ? accent : border, rHov ? 1.3f : 1.05f);
-                float dx = randR.X + 15, dy = randR.Y + 12;
+                float dx = randR.X + 15, dy = randR.Y + 11.5f;
                 Color dCol = rHov ? accentText : muted;
                 using (var dp = new Pen(dCol, 1.35f))
                 using (var dr = RoundedRect(new RectangleF(dx - 5.5f, dy - 5.5f, 11, 11), 2.5f))
@@ -1361,16 +1421,16 @@ sealed class StudioWindow : Form
                     g.FillEllipse(db, dx + 1.4f, dy + 1.4f, 2.0f, 2.0f);
                 }
                 using (var tb = new SolidBrush(rHov ? accentText : ink))
-                    g.DrawString(loc.RandomCoat, chipFont, tb, new RectangleF(randR.X + 27, randR.Y, randR.Width - 31, 24), fmtL);
+                    g.DrawString(loc.RandomCoat, chipFont, tb, new RectangleF(randR.X + 27, randR.Y, randR.Width - 31, 23), fmtL);
                 if (recordZones) AddZone(randR, "randomCoat", 0);
 
-                var sizeBarR = new RectangleF(rx, sy + 26, rw, 34);
+                var sizeBarR = new RectangleF(rx, sy + 25, rw, 33);
                 FillRound(g, sizeBarR, 11f, stagePane, border, 1f);
                 int szCount = loc.Sizes.Length;
                 float sw = (rw - 8) / (float)szCount;
                 for (int i = 0; i < szCount; i++)
                 {
-                    var sr = new RectangleF(sizeBarR.X + 4 + i * sw, sizeBarR.Y + 4, sw, 26);
+                    var sr = new RectangleF(sizeBarR.X + 4 + i * sw, sizeBarR.Y + 4, sw, 25);
                     bool sel = current.Size == i, hov = IsHover("size", i);
                     if (sel) FillRound(g, sr, 8f, accent, accent, 0);
                     else if (hov) FillRound(g, sr, 8f, cardHover, Color.Transparent, 0);
@@ -1379,17 +1439,17 @@ sealed class StudioWindow : Form
                     if (recordZones) AddZone(sr, "size", i);
                 }
 
-                // 5. Look Studio Card (536..638, h=102): Shading 3-pill + Outline 4-pill + Fur & Eye swatches
-                var lookCard = new RectangleF(rx, sizeBarR.Bottom + 8, rw, 102);
+                // 5. Look Studio Card (539..639, h=100): Shading 3-pill + Outline 4-pill + Fur & Eye swatches
+                var lookCard = new RectangleF(rx, sizeBarR.Bottom + 7f, rw, 100);
                 FillRound(g, lookCard, 12f, card, border, 1.05f);
 
-                // Row 1 (y+6..34, h=28): Shading 3-pill (212px) + Outline 4-pill (252px)
-                var shBar = new RectangleF(lookCard.X + 10, lookCard.Y + 6, 212, 28);
+                // Row 1 (y+6..33, h=27): Shading 3-pill (212px) + Outline 4-pill
+                var shBar = new RectangleF(lookCard.X + 10, lookCard.Y + 6, 212, 27);
                 FillRound(g, shBar, 9f, stagePane, border, 1f);
                 float shW = (shBar.Width - 6f) / 3f;
                 for (int i = 0; i < 3; i++)
                 {
-                    var sr = new RectangleF(shBar.X + 3 + i * shW, shBar.Y + 3, shW, 22);
+                    var sr = new RectangleF(shBar.X + 3 + i * shW, shBar.Y + 3, shW, 21);
                     bool sel = current.ShadingMode == i, hov = IsHover("shading", i);
                     if (sel) FillRound(g, sr, 6.5f, accent, accent, 0);
                     else if (hov) FillRound(g, sr, 6.5f, cardHover, Color.Transparent, 0);
@@ -1398,12 +1458,12 @@ sealed class StudioWindow : Form
                     if (recordZones) AddZone(sr, "shading", i);
                 }
 
-                var olBar = new RectangleF(shBar.Right + 8, lookCard.Y + 6, rw - 240, 28);
+                var olBar = new RectangleF(shBar.Right + 8, lookCard.Y + 6, rw - 240, 27);
                 FillRound(g, olBar, 9f, stagePane, border, 1f);
                 float olW = (olBar.Width - 6f) / 4f;
                 for (int i = 0; i < 4; i++)
                 {
-                    var or = new RectangleF(olBar.X + 3 + i * olW, olBar.Y + 3, olW, 22);
+                    var or = new RectangleF(olBar.X + 3 + i * olW, olBar.Y + 3, olW, 21);
                     bool sel = current.OutlineStyle == i, hov = IsHover("outline", i);
                     if (sel) FillRound(g, or, 6.5f, teal, teal, 0);
                     else if (hov) FillRound(g, or, 6.5f, cardHover, Color.Transparent, 0);
@@ -1412,8 +1472,8 @@ sealed class StudioWindow : Form
                     if (recordZones) AddZone(or, "outline", i);
                 }
 
-                // Row 2 (y+40..66, h=26): Fur label + Reset + 6 swatches + custom picker
-                float row2Y = lookCard.Y + 40;
+                // Row 2 (y+39..64, h=25): Fur label + Reset + 6 swatches + custom picker
+                float row2Y = lookCard.Y + 39;
                 g.DrawString(loc.LookFurLabel, tinyFont, mutedB, new RectangleF(lookCard.X + 12, row2Y, 64, 24), fmtL);
                 var furResR = new RectangleF(lookCard.X + 80, row2Y + 1, 52, 22);
                 bool furDef = current.CustomFurRgb < 0;
@@ -1444,8 +1504,8 @@ sealed class StudioWindow : Form
                 DrawColorWheelButton(g, furPickR, current.CustomFurRgb, !furDef && !furMatchedPreset, IsHover("furPicker", 0), stagePane, cardHover, border, accent);
                 if (recordZones) AddZone(furPickR, "furPicker", 0);
 
-                // Row 3 (y+71..97, h=26): Eyes label + Reset + 4 swatches + custom picker
-                float row3Y = lookCard.Y + 71;
+                // Row 3 (y+70..95, h=25): Eyes label + Reset + 4 swatches + custom picker
+                float row3Y = lookCard.Y + 70;
                 g.DrawString(loc.LookEyeLabel, tinyFont, mutedB, new RectangleF(lookCard.X + 12, row3Y, 64, 24), fmtL);
                 var eyeResR = new RectangleF(lookCard.X + 80, row3Y + 1, 52, 22);
                 bool eyeDef = current.CustomEyeRgb < 0;

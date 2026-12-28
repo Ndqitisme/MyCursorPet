@@ -192,7 +192,7 @@ internal sealed partial class Cat
         // Keep speech bubble legible even on Tiny size without clipping canvas edges!
         if (accentUnit > 0.05f && accentUnit < 0.72f)
             pop *= Math.Min(isCustom ? 1.20 : 1.55, 0.72 / accentUnit);
-        bool tallEars = spec != null && (spec.Ears == EarKind.SnowballEars || spec.Ears == EarKind.UsagiBunny || spec.Ears == EarKind.BunnyTall);
+        bool tallEars = spec != null && (spec.Ears == EarKind.SnowballEars || spec.Ears == EarKind.UsagiBunny || spec.Ears == EarKind.BunnyTall || spec.Accessory == AccKind.HeroPrismCrown);
         float maxBx = Math.Max(0f, 108f - bw * 0.5f * (float)pop);
         float bx = (float)Ease.Bound(head.x + (tallEars ? 46 : 16), -maxBx, maxBx);
         float by = (float)Ease.Bound(head.y - (tallEars ? 62 : 52), -122, -46) + (float)(Math.Sin(p.phase * Math.PI * 2) * 1.5);
@@ -300,7 +300,7 @@ internal sealed partial class Cat
     void DrawHearts(Graphics g, double alpha)
     {
         if (alpha <= .02) return;
-        float liftY = (spec != null && (spec.Accessory == AccKind.CapyYuzu || spec.Ears == EarKind.CrabEyeStalk)) ? 32f : 22f;
+        float liftY = (spec != null && (spec.Accessory == AccKind.CapyYuzu || spec.Accessory == AccKind.HeroPrismCrown || spec.Ears == EarKind.CrabEyeStalk)) ? 32f : 22f;
         float cx = (float)head.x, cy = (float)head.y - liftY;
         Color gold = Color.FromArgb(245, 232, 191, 72);
         Color pink = Color.FromArgb(245, 255, 142, 162);
@@ -357,7 +357,7 @@ internal sealed partial class Cat
         if (alpha <= .02) return;
         float cx = (float)(head.x * .65 + chest.x * .35);
         float topY = (float)Math.Min(Math.Min(head.y, chest.y), Math.Min(paws[0].y, paws[1].y));
-        float crownClear = (spec != null && (spec.Accessory == AccKind.CapyYuzu || spec.Ears == EarKind.CrabEyeStalk)) ? 32f : 22f;
+        float crownClear = (spec != null && (spec.Accessory == AccKind.CapyYuzu || spec.Accessory == AccKind.HeroPrismCrown || spec.Ears == EarKind.CrabEyeStalk)) ? 32f : 22f;
         float cy = Math.Min((float)Math.Min(head.y, chest.y) - crownClear, topY - 12f);
         for (int k = 0; k < 4; k++)
         {

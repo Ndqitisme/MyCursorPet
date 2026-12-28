@@ -74,6 +74,7 @@ sealed class TrayCatMenu : Form
     bool dark;
     string hoverTag = "";
     int hoverIdx = -1;
+    Point lastAnchorScreen;
     DateTime lastHiddenAt = DateTime.MinValue;
 
     IntPtr dc, dib, bits, prevObj;
@@ -263,24 +264,46 @@ sealed class TrayCatMenu : Form
         return mbmp;
     }
 
+    float CurrentLogicalH()
+    {
+        int cnt = Characters.GroupMembers[activeGroup].Length;
+        int rows = Math.Max(2, (cnt + 3) / 4);
+        return LogicalH + (rows - 2) * 52f;
+    }
+
+    void UpdateBoundsForActiveGroup(bool fromOpen)
+    {
+        float curH = CurrentLogicalH();
+        Rectangle work = Screen.FromPoint(lastAnchorScreen).WorkingArea;
+        float rawDpi = Math.Max(1f, state.Dpi);
+        dpi = Math.Max(0.75f, Math.Min(rawDpi, Math.Min((work.Width - 16f) / (LogicalW + EdgePad * 2f), (work.Height - 16f) / (curH + EdgePad * 2f))));
+        int w = (int)Math.Ceiling((LogicalW + EdgePad * 2f) * dpi);
+        int h = (int)Math.Ceiling((curH + EdgePad * 2f) * dpi);
+        int x, y;
+        if (fromOpen)
+        {
+            x = lastAnchorScreen.X - w / 2;
+            y = lastAnchorScreen.Y - h + (int)Math.Round(EdgePad * dpi) - 6;
+            if (y < work.Top - 6) y = lastAnchorScreen.Y + 6;
+        }
+        else
+        {
+            x = Left + (Width - w) / 2;
+            bool nearBottom = (Top + Height / 2) > (work.Top + work.Height / 2);
+            y = nearBottom ? (Bottom - h) : Top;
+        }
+        x = Math.Max(work.Left - 4, Math.Min(work.Right - w + 4, x));
+        y = Math.Max(work.Top - 4, Math.Min(work.Bottom - h + 4, y));
+        Bounds = new Rectangle(x, y, w, h);
+    }
+
     public void OpenAt(Point anchorScreen, MenuState s)
     {
         state = s;
         activeGroup = Characters.GroupOf(s.Coat);
+        lastAnchorScreen = anchorScreen;
         dark = DetectDarkTheme();
-        Rectangle work = Screen.FromPoint(anchorScreen).WorkingArea;
-        float rawDpi = Math.Max(1f, s.Dpi);
-        dpi = Math.Max(0.75f, Math.Min(rawDpi, Math.Min((work.Width - 16f) / (LogicalW + EdgePad * 2f), (work.Height - 16f) / (LogicalH + EdgePad * 2f))));
-        int w = (int)Math.Ceiling((LogicalW + EdgePad * 2f) * dpi);
-        int h = (int)Math.Ceiling((LogicalH + EdgePad * 2f) * dpi);
-        Size = new Size(w, h);
-
-        int x = anchorScreen.X - w / 2;
-        int y = anchorScreen.Y - h + (int)Math.Round(EdgePad * dpi) - 6;
-        if (y < work.Top - 6) y = anchorScreen.Y + 6;
-        x = Math.Max(work.Left - 4, Math.Min(work.Right - w + 4, x));
-        y = Math.Max(work.Top - 4, Math.Min(work.Bottom - h + 4, y));
-        Location = new Point(x, y);
+        UpdateBoundsForActiveGroup(true);
 
         hoverTag = "";
         hoverIdx = -1;
@@ -392,8 +415,9 @@ sealed class TrayCatMenu : Form
         activeGroup = Characters.GroupOf(s.Coat);
         dark = darkMode;
         dpi = Math.Max(1f, s.Dpi);
+        float curH = CurrentLogicalH();
         int w = (int)Math.Ceiling((LogicalW + EdgePad * 2f) * dpi);
-        int h = (int)Math.Ceiling((LogicalH + EdgePad * 2f) * dpi);
+        int h = (int)Math.Ceiling((curH + EdgePad * 2f) * dpi);
         var bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
         using (var g = Graphics.FromImage(bmp))
             DrawMenuTo(g, false);
@@ -479,7 +503,7 @@ sealed class TrayCatMenu : Form
             Color teal = dark ? Color.FromArgb(15, 118, 110) : Color.FromArgb(13, 148, 136);
             Color danger = Color.FromArgb(216, 68, 68);
 
-            var cardRect = new RectangleF(EdgePad, EdgePad, LogicalW, LogicalH);
+            var cardRect = new RectangleF(EdgePad, EdgePad, LogicalW, CurrentLogicalH());
 
             // Soft layered drop shadow behind cat-eared silhouette
             for (int sh = 4; sh >= 1; sh--)
@@ -554,14 +578,16 @@ sealed class TrayCatMenu : Form
                     if (recordZones) AddZone(gr, "group", gIdx);
                 }
 
-                // 2. Character quick strip (up to 8 in 2x4 compact thumbs)
+                // 2. Character quick strip (4-col x 2-row for <=8, dynamically expands to 4-col x 3-row for 12 Heroes!)
                 cy += 30f;
-                int s0 = Characters.GroupStart[activeGroup], cnt = Characters.GroupCount[activeGroup];
+                int[] members = Characters.GroupMembers[activeGroup];
+                int cnt = members.Length;
                 int cols = 4;
+                int rows = Math.Max(2, (cnt + cols - 1) / cols);
                 float tw = (pw - 18f) / cols, th = 46f;
                 for (int k = 0; k < cnt; k++)
                 {
-                    int cid = s0 + k;
+                    int cid = members[k];
                     int col = k % cols, row = k / cols;
                     var cr = new RectangleF(px + col * (tw + 6f), cy + row * (th + 6f), tw, th);
                     bool sel = state.Coat == cid, hov = IsHover("coat", cid);
@@ -572,7 +598,7 @@ sealed class TrayCatMenu : Form
                 }
 
                 // 3. Throw Yarn Ball + Cursor Only row
-                cy += th * 2f + 16f;
+                cy += rows * th + (rows - 1) * 6f + 10f;
                 float halfW = (pw - 8f) * 0.5f;
                 bool yarnEnabled = !state.Paused && !state.HidePet;
                 var yarnR = new RectangleF(px, cy, halfW, 38f);
@@ -704,7 +730,7 @@ sealed class TrayCatMenu : Form
         string tag; int idx;
         if (!Hit(e.Location, out tag, out idx)) return;
         if (tag == "pause") { if (TogglePauseRequested != null) TogglePauseRequested(); return; }
-        if (tag == "group") { activeGroup = idx; Redraw(); return; }
+        if (tag == "group") { activeGroup = idx; UpdateBoundsForActiveGroup(false); Redraw(); return; }
         if (tag == "coat") { if (CoatPicked != null) CoatPicked(idx); return; }
         if (tag == "yarn") { CloseMenu(); if (ThrowYarnRequested != null) ThrowYarnRequested(); return; }
         if (tag == "hidePet") { if (ToggleHidePetRequested != null) ToggleHidePetRequested(); return; }

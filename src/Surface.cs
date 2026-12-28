@@ -14,6 +14,7 @@ internal sealed partial class Cat
     Bitmap surface;
     int xMin, xMax, yMin, yMax;
     int dirtyX0, dirtyX1, dirtyY0, dirtyY1;
+    int surfDirtyX0, surfDirtyX1, surfDirtyY0, surfDirtyY1;
 
     public Cat(int density)
     {
@@ -31,11 +32,13 @@ internal sealed partial class Cat
         rimThin = new int[radiusThin + 1];
         for (int i = 0; i <= radiusThin; i++) rimThin[i] = (int)Math.Round(Math.Sqrt(radiusThin * radiusThin - i * i));
         dirtyX0 = 0; dirtyX1 = -1; dirtyY0 = 0; dirtyY1 = -1;
+        surfDirtyX0 = 0; surfDirtyX1 = -1; surfDirtyY0 = 0; surfDirtyY1 = -1;
     }
 
     public void Dispose()
     {
         if (surface != null) { surface.Dispose(); surface = null; }
+        surfDirtyX0 = 0; surfDirtyX1 = -1; surfDirtyY0 = 0; surfDirtyY1 = -1;
         DisposeAccents();
     }
 
@@ -592,7 +595,10 @@ internal sealed partial class Cat
         if (whiteCatPaw && j == Trunk) return Ease.Ramp(dz, 1.8, 5.8) * .64;
         if (wildLimb && j == Trunk) return Ease.Ramp(dz, 1.6, 5.2) * .74;
         if (i == Yarn || j == Yarn) return Ease.Ramp(dz, 1.8, 4.6) * .88;
-        if (i == Acc || j == Acc || i == Acc2 || j == Acc2 || i == Acc3 || j == Acc3) return Ease.Ramp(dz, 2.2, 5.4) * .82;
+        bool iAcc = i == Acc || i == Acc2 || i == Acc3;
+        bool jAcc = j == Acc || j == Acc2 || j == Acc3;
+        if (iAcc && jAcc) return Ease.Ramp(dz, 3.8, 7.6) * .48;
+        if (iAcc || jAcc) return Ease.Ramp(dz, 2.4, 5.8) * .78;
         if (i >= Leg && i < Tip && j == Trunk) return Ease.Ramp(dz, 11.5, 16.5) * .62;
         if (i >= Tip && i < Acc && j == Trunk) return Ease.Ramp(dz, 8.5, 13.0) * .75;
         return Ease.Ramp(dz, 4.2, 7.2) * .88;
@@ -603,6 +609,11 @@ internal sealed partial class Cat
         int shadingMode = look.ShadingMode;
         bool isDarkCat = coat == Characters.PawBlack || coat == Characters.SantaPaws;
         bool isHero = spec.Costume != CostumeKind.None;
+        double heroGearCharge = isHero
+            ? Ease.Limit(Math.Max((p.wind - 0.50) * 1.35, Math.Max(p.spark * 0.85, coat == Characters.Pulsechip ? p.musicPeak * 1.2 : 0.0)))
+            : 0.0;
+        int heroPowerRgb = isHero ? RGB(spec.PowerColor) : 0;
+        double heroPulse = isHero ? (0.78 + 0.22 * Math.Sin(beat * 6.0)) : 0.0;
         bool isPawWhite = coat == Characters.PawWhite;
         bool isSlopCgi = spec.Group == 2;
         bool isWildArticulated = coat == Characters.CoralCrab || coat == Characters.Penguin;
@@ -668,6 +679,16 @@ internal sealed partial class Cat
                             if (rimV > 0.44)
                                 color = Blend(color, shadeHi, Ease.Ramp(rimV, 0.44, 0.92) * 0.24);
                         }
+                        if (isHero && (id == Acc || id == Acc2) && heroGearCharge > 0.06)
+                        {
+                            // Subtle 3D Fresnel elemental rim shimmer unifying hero gear with D3D11 GPU VFX (0 extra draw calls!)
+                            double rimH = 1.0 - nz * inv;
+                            if (rimH > 0.34)
+                            {
+                                double rimK = Ease.Ramp(rimH, 0.34, 0.90) * heroGearCharge * heroPulse * (id == Acc2 ? 0.36 : 0.22);
+                                color = Blend(color, heroPowerRgb, rimK);
+                            }
+                        }
                     }
                     if (id != Trunk && id != Ear)
                     {
@@ -728,7 +749,7 @@ internal sealed partial class Cat
             PaintRows(yMin, yMax, gap, gapW, k, nz);
         }
 
-        int padU = 2;
+        int padU = 4;
         int innerL = Math.Max(0, (xMin - outPad - 2) / samples);
         int innerT = Math.Max(0, (yMin - outPad - 2) / samples);
         int innerR = Math.Min(Width, (xMax + outPad + 2 + samples) / samples);
@@ -747,7 +768,19 @@ internal sealed partial class Cat
         if (ly + bh - 1 > dirtyY1) dirtyY1 = ly + bh - 1;
 
         if (surface == null) surface = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
-        var lockRect = new Rectangle(lx, ly, bw, bh);
+        // Copy union of previous & current surface rects so reused Cat instances NEVER retain stale pixels outside innerR/innerB!
+        int ux0 = lx, uy0 = ly, ux1 = lx + bw - 1, uy1 = ly + bh - 1;
+        if (surfDirtyX1 >= surfDirtyX0 && surfDirtyY1 >= surfDirtyY0)
+        {
+            if (surfDirtyX0 < ux0) ux0 = surfDirtyX0;
+            if (surfDirtyY0 < uy0) uy0 = surfDirtyY0;
+            if (surfDirtyX1 > ux1) ux1 = surfDirtyX1;
+            if (surfDirtyY1 > uy1) uy1 = surfDirtyY1;
+        }
+        ux0 = Math.Max(0, ux0); uy0 = Math.Max(0, uy0);
+        ux1 = Math.Min(w - 1, ux1); uy1 = Math.Min(h - 1, uy1);
+        int uw = ux1 - ux0 + 1, uh = uy1 - uy0 + 1;
+        var lockRect = new Rectangle(ux0, uy0, uw, uh);
         var map = surface.LockBits(lockRect, ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
         try
         {
@@ -755,11 +788,11 @@ internal sealed partial class Cat
             {
                 byte* dstBase = (byte*)map.Scan0;
                 int stride = map.Stride;
-                for (int y = 0; y < bh; y++)
+                for (int y = 0; y < uh; y++)
                 {
-                    int* srcRow = pSrc + (ly + y) * w + lx;
+                    int* srcRow = pSrc + (uy0 + y) * w + ux0;
                     int* dstRow = (int*)(dstBase + y * stride);
-                    int n = bw;
+                    int n = uw;
                     while (n >= 4)
                     {
                         dstRow[0] = srcRow[0]; dstRow[1] = srcRow[1];
@@ -771,6 +804,7 @@ internal sealed partial class Cat
             }
         }
         finally { surface.UnlockBits(map); }
+        surfDirtyX0 = lx; surfDirtyY0 = ly; surfDirtyX1 = lx + bw - 1; surfDirtyY1 = ly + bh - 1;
 
         g.DrawImage(surface,
             new RectangleF(innerL - X0, innerT - Y0, innerR - innerL, innerB - innerT),

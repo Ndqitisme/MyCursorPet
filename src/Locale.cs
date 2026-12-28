@@ -80,7 +80,7 @@ sealed class Locale
             TrayQuickPin = "Ghim (T)",
             TrayQuickOcr = "OCR (O)",
             TrayQuickNote = "Ghi chú (N)",
-            CoatSection = "Chọn nhân vật 3D (36 bé)",
+            CoatSection = "Chọn nhân vật 3D (42 bé)",
             RandomCoat = "Ngẫu nhiên",
             SizeSection = "Kích thước thú cưng",
             PowerSection = "Năng lực GPU (Siêu anh hùng)",
@@ -162,7 +162,7 @@ sealed class Locale
             Timeout = "Khởi động quá thời gian",
             RunningNote = "Đang đồng hành 3D · GPU D3D11",
             PausedNote = "Đã tạm dừng",
-            GroupNames = new[] { "Mèo (8)", "Chiikawa (8)", "Đẳng Cấp Thú Cưng (8)", "Anh hùng (6)", "Hoang dã (6)" },
+            GroupNames = new[] { "Mèo (8)", "Chiikawa (8)", "Đẳng Cấp Thú Cưng (8)", "Anh hùng (12)", "Hoang dã (6)" },
             GroupShortNames = new[] { "Mèo", "Chiikawa", "Thú Cưng", "Anh hùng", "Hoang dã" },
             Coats = new[]
             {
@@ -170,7 +170,8 @@ sealed class Locale
                 "Chiikawa", "Hachiware", "Usagi", "Momonga", "Rakko", "Kurimanju", "Shisa", "Furuhonya",
                 "Snowball", "Max", "Duke", "Gidget", "Chloe", "Mel", "Buddy", "Norman",
                 "Voltpaw (Sét)", "Emberfox (Lửa)", "Frostbun (Băng)", "Bouldor (Địa chấn)", "Duskclaw (Bóng tối)", "Novahound (Tinh tú)",
-                "Cáo Đỏ", "Gấu Trúc Đỏ", "Cua Đỏ", "Chó Golden", "Capybara (Yuzu)", "Chim Cánh Cụt"
+                "Cáo Đỏ", "Gấu Trúc Đỏ", "Cua Đỏ", "Chó Golden", "Capybara (Yuzu)", "Chim Cánh Cụt",
+                "Tideguin (Thủy)", "Bloompan (Hoa)", "Galewolf (Gió)", "Solalion (Mặt trời)", "Pulsechip (Sóng âm)", "Prismbara (Pha lê)"
             },
             Cursors = new[]
             {
@@ -184,9 +185,10 @@ sealed class Locale
                 "Củ cà rốt chìa khóa", "Bóng tennis Max", "Xương gặm lớn", "Gối tim hồng", "Đùi gà quay",
                 "Hạt dẻ sóc", "Que đánh trứng", "Hạt hướng dương",
                 "Tia sét Voltpaw", "Cầu lửa Emberfox", "Tinh thể băng", "Búa địa chấn", "Mặt nạ bóng đêm", "Đũa sao băng",
-                "Quả rừng đỏ", "Chồi tre non", "Vỏ sò ngọc", "Đĩa bay xanh", "Quýt Yuzu vàng", "Cá tuyết bạc"
+                "Quả rừng đỏ", "Chồi tre non", "Vỏ sò ngọc", "Đĩa bay xanh", "Quýt Yuzu vàng", "Cá tuyết bạc",
+                "Đinh ba thủy triều", "Quạt hoa anh đào", "Phi tiêu cuồng phong", "Khiên mặt trời", "Micro sóng âm", "Tinh thể lăng kính"
             },
-            PowerNames = new[] { "Mặc định", "Tắt", "Sét", "Lửa", "Băng", "Địa chấn", "Bóng tối", "Tinh tú" },
+            PowerNames = new[] { "Mặc định", "Tắt", "Sét", "Lửa", "Băng", "Địa chấn", "Bóng tối", "Tinh tú", "Thủy", "Hoa", "Gió", "Mặt trời", "Sóng âm", "Pha lê" },
             IdleToyNames = new[] { "Tắt", "Ngẫu nhiên", "Bóng len", "Chuột cót", "Lông vũ", "Cá bông" },
             ThemeNames = new[] { "Hổ phách", "Len đỏ", "Vàng mèo" },
             ShadingNames = new[] { "3D Mềm", "Phẳng", "Nhung" },
@@ -250,7 +252,7 @@ sealed class Locale
             TrayQuickPin = "Pin (T)",
             TrayQuickOcr = "OCR (O)",
             TrayQuickNote = "Note (N)",
-            CoatSection = "Choose 3D Character (36)",
+            CoatSection = "Choose 3D Character (42)",
             RandomCoat = "Random",
             SizeSection = "Pet Size",
             PowerSection = "GPU Superhero Powers",
@@ -332,7 +334,7 @@ sealed class Locale
             Timeout = "Startup timed out",
             RunningNote = "Live 3D VSync · D3D11 GPU",
             PausedNote = "Paused",
-            GroupNames = new[] { "Cats (8)", "Chiikawa (8)", "Secret Life of Pets (8)", "Heroes (6)", "Wild (6)" },
+            GroupNames = new[] { "Cats (8)", "Chiikawa (8)", "Secret Life of Pets (8)", "Heroes (12)", "Wild (6)" },
             GroupShortNames = new[] { "Cats", "Chiikawa", "Pets", "Heroes", "Wild" },
             Coats = new[]
             {
@@ -340,7 +342,8 @@ sealed class Locale
                 "Chiikawa", "Hachiware", "Usagi", "Momonga", "Rakko", "Kurimanju", "Shisa", "Furuhonya",
                 "Snowball", "Max", "Duke", "Gidget", "Chloe", "Mel", "Buddy", "Norman",
                 "Voltpaw", "Emberfox", "Frostbun", "Bouldor", "Duskclaw", "Novahound",
-                "Red Fox", "Red Panda", "Coral Crab", "Golden Retriever", "Zen Capybara", "Emperor Penguin"
+                "Red Fox", "Red Panda", "Coral Crab", "Golden Retriever", "Zen Capybara", "Emperor Penguin",
+                "Tideguin", "Bloompan", "Galewolf", "Solalion", "Pulsechip", "Prismbara"
             },
             Cursors = new[]
             {
@@ -354,9 +357,10 @@ sealed class Locale
                 "Key Carrot", "Tennis Ball", "Big Bone", "Pink Heart Pillow", "Roast Chicken",
                 "Squirrel Acorn", "Mixer Whisk", "Sunflower Seed",
                 "Lightning Bolt", "Fire Orb", "Ice Crystal", "Quake Hammer", "Shadow Mask", "Star Wand",
-                "Forest Berry", "Bamboo Shoot", "Pearl Shell", "Flying Disc", "Golden Yuzu", "Silver Sardine"
+                "Forest Berry", "Bamboo Shoot", "Pearl Shell", "Flying Disc", "Golden Yuzu", "Silver Sardine",
+                "Hydro Trident", "Blossom Fan", "Cyclone Shuriken", "Solar Crest", "Sonic Mic", "Prism Crystal"
             },
-            PowerNames = new[] { "Auto", "Off", "Bolt", "Fire", "Ice", "Quake", "Shadow", "Stars" },
+            PowerNames = new[] { "Auto", "Off", "Bolt", "Fire", "Ice", "Quake", "Shadow", "Stars", "Water", "Nature", "Wind", "Solar", "Sonic", "Crystal" },
             IdleToyNames = new[] { "None", "Surprise", "Yarn", "Mouse", "Feather", "Fish" },
             ThemeNames = new[] { "Warm Amber", "Red Yarn", "Golden Cat" },
             ShadingNames = new[] { "Soft 3D", "Flat", "Velvet" },
@@ -420,7 +424,7 @@ sealed class Locale
             TrayQuickPin = "贴图 (T)",
             TrayQuickOcr = "OCR (O)",
             TrayQuickNote = "便签 (N)",
-            CoatSection = "选择 3D 角色 (36)",
+            CoatSection = "选择 3D 角色 (42)",
             RandomCoat = "随机",
             SizeSection = "宠物体型",
             PowerSection = "GPU 超能力特效",
@@ -502,7 +506,7 @@ sealed class Locale
             Timeout = "启动超时",
             RunningNote = "3D 垂直同步 · D3D11 GPU",
             PausedNote = "已暂停",
-            GroupNames = new[] { "猫咪 (8)", "吉伊卡哇 (8)", "爱宠大机密 (8)", "超级英雄 (6)", "野生动物 (6)" },
+            GroupNames = new[] { "猫咪 (8)", "吉伊卡哇 (8)", "爱宠大机密 (8)", "超级英雄 (12)", "野生动物 (6)" },
             GroupShortNames = new[] { "猫咪", "吉伊", "爱宠", "英雄", "野生" },
             Coats = new[]
             {
@@ -510,7 +514,8 @@ sealed class Locale
                 "吉伊卡哇", "小八", "乌萨奇", "飞鼠莫莫", "海獭师傅", "栗子馒头", "风狮狮萨", "古本屋",
                 "小白兔", "麦克", "杜老大", "啾啾", "冰冰", "小莫", "巴迪", "诺曼",
                 "闪电爪", "烈焰狐", "冰霜兔", "震地熊", "暗影猫", "星辰犬",
-                "红狐狸", "小熊猫", "珊瑚蟹", "金毛犬", "卡皮巴拉", "帝企鹅"
+                "红狐狸", "小熊猫", "珊瑚蟹", "金毛犬", "卡皮巴拉", "帝企鹅",
+                "浪潮企鹅", "花影熊猫", "疾风银狼", "烈阳狮王", "音浪飞鼠", "晶辉水豚"
             },
             Cursors = new[]
             {
@@ -524,9 +529,10 @@ sealed class Locale
                 "钥匙胡萝卜", "网球", "大骨头", "粉色爱心枕", "香烤鸡腿",
                 "松鼠橡果", "打蛋器", "瓜子",
                 "闪电之矢", "烈焰火球", "冰晶雪花", "震地战锤", "暗影面具", "星辰魔杖",
-                "森林浆果", "嫩竹笋", "珍珠贝壳", "飞盘", "金柚子", "银雪鱼"
+                "森林浆果", "嫩竹笋", "珍珠贝壳", "飞盘", "金柚子", "银雪鱼",
+                "浪潮三叉戟", "樱花羽扇", "疾风手里剑", "烈阳圣盾", "音浪麦克风", "棱镜晶石"
             },
-            PowerNames = new[] { "默认", "关闭", "闪电", "火焰", "寒冰", "地震", "暗影", "星辰" },
+            PowerNames = new[] { "默认", "关闭", "闪电", "火焰", "寒冰", "地震", "暗影", "星辰", "水流", "自然", "疾风", "烈阳", "音浪", "水晶" },
             IdleToyNames = new[] { "关闭", "随机", "毛线球", "发条鼠", "逗猫羽", "鱼玩偶" },
             ThemeNames = new[] { "暖琥珀", "红毛线", "金猫爪" },
             ShadingNames = new[] { "柔和光影", "扁平", "绒感" },
@@ -590,7 +596,7 @@ sealed class Locale
             TrayQuickPin = "釘選 (T)",
             TrayQuickOcr = "OCR (O)",
             TrayQuickNote = "便籤 (N)",
-            CoatSection = "選擇 3D 角色 (36)",
+            CoatSection = "選擇 3D 角色 (42)",
             RandomCoat = "隨機",
             SizeSection = "寵物體型",
             PowerSection = "GPU 超能力特效",
@@ -672,7 +678,7 @@ sealed class Locale
             Timeout = "啟動逾時",
             RunningNote = "3D 垂直同步 · D3D11 GPU",
             PausedNote = "已暫停",
-            GroupNames = new[] { "貓咪 (8)", "吉伊卡哇 (8)", "寵物當家 (8)", "超級英雄 (6)", "野生動物 (6)" },
+            GroupNames = new[] { "貓咪 (8)", "吉伊卡哇 (8)", "寵物當家 (8)", "超級英雄 (12)", "野生動物 (6)" },
             GroupShortNames = new[] { "貓咪", "吉伊", "寵物", "英雄", "野生" },
             Coats = new[]
             {
@@ -680,7 +686,8 @@ sealed class Locale
                 "吉伊卡哇", "小八", "烏薩奇", "飛鼠莫莫", "海獺師傅", "栗子饅頭", "風獅獅薩", "古本屋",
                 "雪球兔", "麥斯", "公爵", "小潔", "克蘿伊", "小莫", "巴弟", "諾曼",
                 "閃電爪", "烈焰狐", "冰霜兔", "震地熊", "暗影貓", "星辰犬",
-                "紅狐狸", "小熊貓", "珊瑚蟹", "黃金獵犬", "水豚君", "國王企鵝"
+                "紅狐狸", "小熊貓", "珊瑚蟹", "黃金獵犬", "水豚君", "國王企鵝",
+                "浪潮企鵝", "花影熊貓", "疾風銀狼", "烈陽獅王", "音浪飛鼠", "晶輝水豚"
             },
             Cursors = new[]
             {
@@ -694,9 +701,10 @@ sealed class Locale
                 "鑰匙胡蘿蔔", "網球", "大骨頭", "粉色愛心枕", "香烤雞腿",
                 "松鼠橡果", "打蛋器", "葵花籽",
                 "閃電之矢", "烈焰火球", "冰晶雪花", "震地戰錘", "暗影面具", "星辰魔杖",
-                "森林漿果", "嫩竹筍", "珍珠貝殼", "飛盤", "黃金柚子", "銀雪魚"
+                "森林漿果", "嫩竹筍", "珍珠貝殼", "飛盤", "黃金柚子", "銀雪魚",
+                "浪潮三叉戟", "櫻花羽扇", "疾風手裡劍", "烈陽聖盾", "音浪麥克風", "稜鏡晶石"
             },
-            PowerNames = new[] { "預設", "關閉", "閃電", "火焰", "寒冰", "地震", "暗影", "星辰" },
+            PowerNames = new[] { "預設", "關閉", "閃電", "火焰", "寒冰", "地震", "暗影", "星辰", "水流", "自然", "疾風", "烈陽", "音浪", "水晶" },
             IdleToyNames = new[] { "關閉", "隨機", "毛線球", "發條鼠", "逗貓羽", "魚玩偶" },
             ThemeNames = new[] { "暖琥珀", "紅毛線", "金貓爪" },
             ShadingNames = new[] { "柔和光影", "扁平", "絨感" },
@@ -760,7 +768,7 @@ sealed class Locale
             TrayQuickPin = "ピン (T)",
             TrayQuickOcr = "OCR (O)",
             TrayQuickNote = "付箋 (N)",
-            CoatSection = "3D キャラを選ぶ (36)",
+            CoatSection = "3D キャラを選ぶ (42)",
             RandomCoat = "ランダム",
             SizeSection = "サイズ",
             PowerSection = "GPU スーパーパワー",
@@ -842,7 +850,7 @@ sealed class Locale
             Timeout = "起動タイムアウト",
             RunningNote = "3D VSync · D3D11 GPU",
             PausedNote = "一時停止中",
-            GroupNames = new[] { "ねこ (8)", "ちいかわ (8)", "ペット (8)", "ヒーロー (6)", "野生 (6)" },
+            GroupNames = new[] { "ねこ (8)", "ちいかわ (8)", "ペット (8)", "ヒーロー (12)", "野生 (6)" },
             GroupShortNames = new[] { "ねこ", "ちいかわ", "ペット", "ヒーロー", "野生" },
             Coats = new[]
             {
@@ -850,7 +858,8 @@ sealed class Locale
                 "ちいかわ", "ハチワレ", "うさぎ", "モモンガ", "ラッコ", "くりまんじゅう", "シーサー", "古本屋",
                 "スノーボール", "マックス", "デューク", "ギジェット", "クロエ", "メル", "バディ", "ノーマン",
                 "ボルトポー", "エンバーフォックス", "フロストバン", "ボルダー", "ダスククロウ", "ノヴァハウンド",
-                "アカギツネ", "レッサーパンダ", "サンゴガニ", "ゴールデン", "カピバラ", "ペンギン"
+                "アカギツネ", "レッサーパンダ", "サンゴガニ", "ゴールデン", "カピバラ", "ペンギン",
+                "タイドグイン", "ブルームパン", "ゲイルウルフ", "ソラリオン", "パルスチップ", "プリズムバラ"
             },
             Cursors = new[]
             {
@@ -864,9 +873,10 @@ sealed class Locale
                 "鍵にんじん", "テニスボール", "大きな骨", "ピンクハート枕", "ローストチキン",
                 "どんぐり", "泡立て器", "ひまわりの種",
                 "稲妻ボルト", "炎オーブ", "氷結晶", "地震ハンマー", "影マスク", "星ワンド",
-                "森のベリー", "たけのこ", "真珠の貝殻", "フリスビー", "ゆず", "氷の小魚"
+                "森のベリー", "たけのこ", "真珠の貝殻", "フリスビー", "ゆず", "氷の小魚",
+                "波のトライデント", "桜の扇", "疾風手裏剣", "太陽の盾", "ソニックマイク", "プリズム結晶"
             },
-            PowerNames = new[] { "自動", "なし", "雷撃", "炎", "氷", "地震", "影", "星" },
+            PowerNames = new[] { "自動", "なし", "雷撃", "炎", "氷", "地震", "影", "星", "水流", "自然", "疾風", "太陽", "音波", "結晶" },
             IdleToyNames = new[] { "なし", "おまかせ", "毛糸玉", "ネズミ", "羽", "魚ぬいぐるみ" },
             ThemeNames = new[] { "アンバー", "赤い毛糸", "ゴールド" },
             ShadingNames = new[] { "立体陰影", "フラット", "ベルベット" },
@@ -930,7 +940,7 @@ sealed class Locale
             TrayQuickPin = "핀 (T)",
             TrayQuickOcr = "OCR (O)",
             TrayQuickNote = "메모 (N)",
-            CoatSection = "3D 캐릭터 선택 (36)",
+            CoatSection = "3D 캐릭터 선택 (42)",
             RandomCoat = "랜덤",
             SizeSection = "펫 크기",
             PowerSection = "GPU 슈퍼히어로 파워",
@@ -1012,7 +1022,7 @@ sealed class Locale
             Timeout = "시작 시간 초과",
             RunningNote = "3D VSync · D3D11 GPU",
             PausedNote = "일시정지됨",
-            GroupNames = new[] { "고양이 (8)", "치이카와 (8)", "마이펫 (8)", "히어로 (6)", "야생 (6)" },
+            GroupNames = new[] { "고양이 (8)", "치이카와 (8)", "마이펫 (8)", "히어로 (12)", "야생 (6)" },
             GroupShortNames = new[] { "고양이", "치이카와", "마이펫", "히어로", "야생" },
             Coats = new[]
             {
@@ -1020,7 +1030,8 @@ sealed class Locale
                 "치이카와", "하치와레", "우사기", "모몽가", "랏코", "쿠리만주", "시사", "후루혼야",
                 "스노우볼", "맥스", "듀크", "기젯", "클로이", "멜", "버디", "노먼",
                 "볼트포", "엠버폭스", "프로스트번", "볼더", "더스크클로", "노바하운드",
-                "붉은 여우", "레서판다", "산호 게", "골든 리트리버", "카피바라", "황제펭귄"
+                "붉은 여우", "레서판다", "산호 게", "골든 리트리버", "카피바라", "황제펭귄",
+                "타이드귄", "블룸팬", "게일울프", "솔라리온", "펄스칩", "프리즘바라"
             },
             Cursors = new[]
             {
@@ -1034,9 +1045,10 @@ sealed class Locale
                 "열쇠 당근", "테니스 공", "큰 뼈다귀", "분홍 하트 베개", "로스트 치킨",
                 "다람쥐 도토리", "거품기", "해바라기씨",
                 "번개 볼트", "화염 오브", "얼음 결정", "지진 망치", "그림자 가면", "별 지팡이",
-                "숲속 베리", "대나무 순", "진주 조개", "프리스비", "황금 유자", "은빛 생선"
+                "숲속 베리", "대나무 순", "진주 조개", "프리스비", "황금 유자", "은빛 생선",
+                "파도 삼지창", "벚꽃 부채", "질풍 표창", "태양 방패", "소닉 마이크", "프리즘 수정"
             },
-            PowerNames = new[] { "자동", "끄기", "번개", "화염", "얼음", "지진", "그림자", "별빛" },
+            PowerNames = new[] { "자동", "끄기", "번개", "화염", "얼음", "지진", "그림자", "별빛", "물결", "자연", "질풍", "태양", "음파", "수정" },
             IdleToyNames = new[] { "끄기", "랜덤", "털실 공", "태엽 쥐", "깃털", "물고기" },
             ThemeNames = new[] { "앰버", "레드 얀", "골든 캣" },
             ShadingNames = new[] { "입체 음영", "플랫", "벨벳" },
@@ -1100,6 +1112,12 @@ sealed class Locale
                 case "SNIP!": return "咔嚓!";
                 case "ZEN~": return "佛系~";
                 case "NOOT!": return "噗噗!";
+                case "SPLASH!": return "哗啦！";
+                case "BLOOM!": return "绽放！";
+                case "WHOOSH!": return "呼啸！";
+                case "ROAR!": return "咆哮！";
+                case "BEAT!": return "节拍！";
+                case "PRISM!": return "折射！";
             }
         }
         else if (langId == 3) // Traditional Chinese (strictly Traditional!)
@@ -1135,6 +1153,12 @@ sealed class Locale
                 case "SNIP!": return "咔嚓!";
                 case "ZEN~": return "佛系~";
                 case "NOOT!": return "噗噗!";
+                case "SPLASH!": return "嘩啦！";
+                case "BLOOM!": return "綻放！";
+                case "WHOOSH!": return "呼嘯！";
+                case "ROAR!": return "咆哮！";
+                case "BEAT!": return "節拍！";
+                case "PRISM!": return "折射！";
             }
         }
         else if (langId == 4) // Japanese
@@ -1170,6 +1194,12 @@ sealed class Locale
                 case "SNIP!": return "チョキ!";
                 case "ZEN~": return "まったり〜";
                 case "NOOT!": return "クワッ!";
+                case "SPLASH!": return "ザブーン！";
+                case "BLOOM!": return "ひらり！";
+                case "WHOOSH!": return "ビューッ！";
+                case "ROAR!": return "ガオー！";
+                case "BEAT!": return "ビート！";
+                case "PRISM!": return "キラッ！";
             }
         }
         else if (langId == 5) // Korean
@@ -1205,6 +1235,12 @@ sealed class Locale
                 case "SNIP!": return "싹둑!";
                 case "ZEN~": return "평온~";
                 case "NOOT!": return "뿟!";
+                case "SPLASH!": return "첨벙!";
+                case "BLOOM!": return "활짝!";
+                case "WHOOSH!": return "휘잉!";
+                case "ROAR!": return "어흥!";
+                case "BEAT!": return "비트!";
+                case "PRISM!": return "반짝!";
             }
         }
         else if (langId == 0) // Vietnamese
@@ -1240,6 +1276,12 @@ sealed class Locale
                 case "SNIP!": return "CẠP!";
                 case "ZEN~": return "CHILL~";
                 case "NOOT!": return "NÚT!";
+                case "SPLASH!": return "TŨM!";
+                case "BLOOM!": return "NỞ RỘ!";
+                case "WHOOSH!": return "VÙ VÙ!";
+                case "ROAR!": return "GẦM!";
+                case "BEAT!": return "LÊN NHẠC!";
+                case "PRISM!": return "LẤP LÁNH!";
             }
         }
         return raw;
@@ -1278,13 +1320,13 @@ sealed class Locale
                 throw new InvalidOperationException("Group label mismatch for locale " + i);
             if (loc.GroupShortNames == null || loc.GroupShortNames.Length != 5 || loc.GroupShortNames.Length != Characters.GroupTotal)
                 throw new InvalidOperationException("GroupShortNames mismatch for locale " + i);
-            if (loc.Coats == null || loc.Coats.Length != coatCount || loc.Coats.Length != 36)
+            if (loc.Coats == null || loc.Coats.Length != coatCount || loc.Coats.Length != 42)
                 throw new InvalidOperationException("Coat label mismatch for locale " + i);
             if (loc.Cursors == null || loc.Cursors.Length != CursorToys.Count || loc.Cursors.Length != 14)
                 throw new InvalidOperationException("Cursor label mismatch for locale " + i);
-            if (loc.PropNames == null || loc.PropNames.Length != propCount || loc.PropNames.Length != 30)
+            if (loc.PropNames == null || loc.PropNames.Length != propCount || loc.PropNames.Length != 36)
                 throw new InvalidOperationException("PropNames mismatch for locale " + i);
-            if (loc.PowerNames == null || loc.PowerNames.Length != 8)
+            if (loc.PowerNames == null || loc.PowerNames.Length != Characters.PowerOverrideCount || loc.PowerNames.Length != 14)
                 throw new InvalidOperationException("PowerNames mismatch for locale " + i);
             if (loc.IdleToyNames == null || loc.IdleToyNames.Length != IdleToys.Count)
                 throw new InvalidOperationException("IdleToyNames mismatch for locale " + i);
@@ -1308,7 +1350,7 @@ sealed class Locale
                 throw new InvalidOperationException("Outdated HotkeyHint (1-4) for locale " + i);
             string[][] nonEmptyArrays =
             {
-                loc.GroupNames, loc.GroupShortNames, loc.Coats, loc.Cursors, loc.PropNames,
+                loc.GroupNames, loc.GroupShortNames, loc.Coats, loc.Cursors, loc.PropNames, loc.PowerNames,
                 loc.ShadingNames, loc.OutlineNames, loc.ReactionNames
             };
             for (int ai = 0; ai < nonEmptyArrays.Length; ai++)
@@ -1338,19 +1380,23 @@ sealed class Locale
                     throw new InvalidOperationException("Missing localization field #" + sf + " for locale " + i);
             if (loc.CursorRoleNames == null || loc.CursorRoleNames.Length != CustomCursorSuite.RoleCount)
                 throw new InvalidOperationException("CursorRoleNames mismatch for locale " + i);
-            string[] wildBubbles = { "YIP!", "YUFF!", "SNIP!", "ZEN~", "NOOT!" };
+            string[] wildBubbles = { "YIP!", "YUFF!", "SNIP!", "ZEN~", "NOOT!", "SPLASH!", "BLOOM!", "WHOOSH!", "ROAR!", "BEAT!", "PRISM!" };
             for (int wb = 0; wb < wildBubbles.Length; wb++)
                 if (String.IsNullOrEmpty(LocalizeCallWord(i, wildBubbles[wb])))
-                    throw new InvalidOperationException("Missing Wild call bubble for locale " + i);
+                    throw new InvalidOperationException("Missing call bubble '" + wildBubbles[wb] + "' for locale " + i);
         }
-        // Strict Traditional Chinese check on zh-TW (locale 3): zero Simplified-only chars in Mảng D additions
+        // Strict Traditional Chinese check on zh-TW (locale 3): zero Simplified-only chars
         Locale tw = All[3];
-        string simplifiedForbidden = "红猫盘壳银绒动边细线无还触发开关击滚轮摇键转飞与闲启环让处标记样冲汇浆笋贝鹅呜嘤请组鱼";
+        string simplifiedForbidden = "红猫盘壳银绒动边细线无还触发开关击滚轮摇键转飞与闲启环让处标记样冲汇浆笋贝鹅呜嘤请组鱼风阳狮辉樱剑圣麦棱镜哗绽啸节";
         string[] twCheck =
         {
-            tw.GroupNames[4], tw.GroupShortNames[4],
+            tw.CoatSection, tw.GroupNames[3], tw.GroupNames[4], tw.GroupShortNames[3], tw.GroupShortNames[4],
             tw.Coats[30], tw.Coats[31], tw.Coats[32], tw.Coats[33], tw.Coats[34], tw.Coats[35],
+            tw.Coats[36], tw.Coats[37], tw.Coats[38], tw.Coats[39], tw.Coats[40], tw.Coats[41],
             tw.PropNames[24], tw.PropNames[25], tw.PropNames[26], tw.PropNames[27], tw.PropNames[28], tw.PropNames[29],
+            tw.PropNames[30], tw.PropNames[31], tw.PropNames[32], tw.PropNames[33], tw.PropNames[34], tw.PropNames[35],
+            tw.PowerNames[0], tw.PowerNames[1], tw.PowerNames[2], tw.PowerNames[3], tw.PowerNames[4], tw.PowerNames[5], tw.PowerNames[6],
+            tw.PowerNames[7], tw.PowerNames[8], tw.PowerNames[9], tw.PowerNames[10], tw.PowerNames[11], tw.PowerNames[12], tw.PowerNames[13],
             tw.Cursors[13], tw.ActionTabTriggers, tw.LookFurLabel, tw.LookEyeLabel, tw.LookResetBtn,
             tw.ReactionsResetBtn, tw.ShowcaseBtn, tw.SafeClearanceLabel, tw.MarkerStyleLabel,
             tw.ToggleHotkeyLabel, tw.HotkeyRecordPrompt, tw.HotkeyConflictMsg, tw.DropPackOverlay,
@@ -1359,7 +1405,9 @@ sealed class Locale
             tw.ReactionNames[0], tw.ReactionNames[1], tw.ReactionNames[2], tw.ReactionNames[3],
             tw.ReactionNames[4], tw.ReactionNames[5], tw.ReactionNames[6], tw.ReactionNames[7],
             LocalizeCallWord(3, "YIP!"), LocalizeCallWord(3, "YUFF!"), LocalizeCallWord(3, "SNIP!"),
-            LocalizeCallWord(3, "ZEN~"), LocalizeCallWord(3, "NOOT!")
+            LocalizeCallWord(3, "ZEN~"), LocalizeCallWord(3, "NOOT!"),
+            LocalizeCallWord(3, "SPLASH!"), LocalizeCallWord(3, "BLOOM!"), LocalizeCallWord(3, "WHOOSH!"),
+            LocalizeCallWord(3, "ROAR!"), LocalizeCallWord(3, "BEAT!"), LocalizeCallWord(3, "PRISM!")
         };
         for (int ti = 0; ti < twCheck.Length; ti++)
             for (int ci = 0; ci < twCheck[ti].Length; ci++)

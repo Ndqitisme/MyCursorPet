@@ -35,14 +35,16 @@ internal enum AccKind
     None, SantaHat, HeroCape,
     MomongaCheeks, RakkoCapeSword, ShisaMane, FuruhonyaBand,
     SnowballFluff, MaxCollar, DukeShaggyCollar, GidgetBowRuff, MelCollar, BuddyCollar,
-    CapyYuzu
+    CapyYuzu,
+    HeroHydroPack, HeroTwinScarf, HeroAeroWings, HeroSolarMane, HeroCyberHeadset, HeroPrismCrown
 }
 
 internal enum CostumeKind
 {
     None,
     HeroSuitMask,
-    HeroHood
+    HeroHood,
+    HeroVisor
 }
 
 internal enum PowerKind
@@ -53,7 +55,13 @@ internal enum PowerKind
     Ice = 3,
     Quake = 4,
     Shadow = 5,
-    Stars = 6
+    Stars = 6,
+    Water = 7,
+    Nature = 8,
+    Wind = 9,
+    Solar = 10,
+    Sonic = 11,
+    Crystal = 12
 }
 
 // Signature personal prop for every character (drives the "Follow Pet's Signature Prop" cursor!)
@@ -88,7 +96,13 @@ internal enum PropKind
     Seashell,
     Frisbee,
     Yuzu,
-    IceFish
+    IceFish,
+    HydroTrident,
+    BlossomFan,
+    WindShuriken,
+    SolarShield,
+    SonicMic,
+    PrismGem
 }
 
 internal struct PetLookOptions
@@ -129,7 +143,7 @@ internal struct PetLookOptions
 internal sealed class CharacterSpec
 {
     public readonly int Id;
-    public readonly int Group; // 0 = Cats (8), 1 = Chiikawa (8), 2 = Secret Life of Pets (8), 3 = Superheroes (6), 4 = Wild (6)
+    public readonly int Group; // 0 = Cats (8), 1 = Chiikawa (8), 2 = Secret Life of Pets (8), 3 = Superheroes (12), 4 = Wild (6)
     public readonly string Key;
     public readonly BodyArchetype Body;
     public readonly EarKind Ears;
@@ -201,7 +215,7 @@ internal static class Characters
     public const int Duskclaw   = 28;
     public const int Novahound  = 29;
 
-    // Group 4: 6 Wild 3D Animals (30..35)
+    // Group 4: 6 Wild 3D Animals (30..35, IDs preserved for backward compatibility)
     public const int RedFox     = 30;
     public const int RedPanda   = 31;
     public const int CoralCrab  = 32;
@@ -209,11 +223,29 @@ internal static class Characters
     public const int Capybara   = 34;
     public const int Penguin    = 35;
 
-    public const int Count = 36;
+    // Group 3 (Expanded): 6 New Superheroes (36..41)
+    public const int Tideguin   = 36;
+    public const int Bloompan   = 37;
+    public const int Galewolf   = 38;
+    public const int Solalion   = 39;
+    public const int Pulsechip  = 40;
+    public const int Prismbara  = 41;
+
+    public const int Count = 42;
+    public const int PowerCount = 12;
+    public const int PowerOverrideCount = 14;
     public const int GroupTotal = 5;
 
     public static readonly int[] GroupStart = { 0, 8, 16, 24, 30 };
-    public static readonly int[] GroupCount = { 8, 8, 8, 6, 6 };
+    public static readonly int[] GroupCount = { 8, 8, 8, 12, 6 };
+    public static readonly int[][] GroupMembers =
+    {
+        new[] { 0, 1, 2, 3, 4, 5, 6, 7 },
+        new[] { 8, 9, 10, 11, 12, 13, 14, 15 },
+        new[] { 16, 17, 18, 19, 20, 21, 22, 23 },
+        new[] { 24, 25, 26, 27, 28, 29, 36, 37, 38, 39, 40, 41 },
+        new[] { 30, 31, 32, 33, 34, 35 }
+    };
 
     public static readonly CharacterSpec[] All =
     {
@@ -303,7 +335,27 @@ internal static class Characters
         new CharacterSpec(Capybara,   4, "capybara",    BodyArchetype.Capybara, EarKind.RoundSmall,    TailKind.None,        FaceKind.Capybara, AccKind.CapyYuzu, PropKind.Yuzu,
             0x9c6b43, 0x634024, 0x362216, 0x4d311c, 0xf6f6f3, 0x1c110a, 0x6e4728, 0xc9976b, 0xf7b924, 0x43a847, "voice-bear", "ZEN~"),
         new CharacterSpec(Penguin,    4, "penguin",     BodyArchetype.Penguin,  EarKind.None,          TailKind.ShortWag,    FaceKind.Penguin,  AccKind.None,     PropKind.IceFish,
-            0x222a3a, 0xfdfeff, 0x3a6ea5, 0x111620, 0xf6f6f3, 0x0c0f16, 0x111621, 0x4d5c78, 0xf58b29, 0xf7b731, "chirp", "NOOT!")
+            0x222a3a, 0xfdfeff, 0x3a6ea5, 0x111620, 0xf6f6f3, 0x0c0f16, 0x111621, 0x4d5c78, 0xf58b29, 0xf7b731, "chirp", "NOOT!"),
+
+        // --- Group 3 (Expanded): 6 Brand-New Elemental Superheroes (36..41) ---
+        new CharacterSpec(Tideguin,   3, "tideguin",    BodyArchetype.Penguin,  EarKind.None,          TailKind.ShortWag,    FaceKind.Penguin,  AccKind.HeroHydroPack,    PropKind.HydroTrident,
+            0x163868, 0x1158b8, 0x00f0ff, 0x0c2a5c, 0xfafafa, 0x091a36, 0x0b234a, 0x4688e0, 0x00d8f0, 0xff9e2c, "chirp", "SPLASH!",
+            CostumeKind.HeroVisor, PowerKind.Water, 0x1ca8ff),
+        new CharacterSpec(Bloompan,   3, "bloompan",    BodyArchetype.RedPanda, EarKind.RedPandaRound, TailKind.RingedPlume, FaceKind.RedPanda, AccKind.HeroTwinScarf,    PropKind.BlossomFan,
+            0xd95c2b, 0x1d9958, 0x7cf56a, 0x14663b, 0xfafaf7, 0x152b1e, 0x136e3e, 0xf49664, 0xff6ba8, 0x8af058, "chirp", "BLOOM!",
+            CostumeKind.HeroSuitMask, PowerKind.Nature, 0xff6ba8),
+        new CharacterSpec(Galewolf,   3, "galewolf",    BodyArchetype.Fox,      EarKind.FoxTall,       TailKind.ShaggyBush,  FaceKind.Feline,   AccKind.HeroAeroWings,    PropKind.WindShuriken,
+            0xe8f0f8, 0x165260, 0x34f5b8, 0x0f3a45, 0x466d78, 0x0b242b, 0x0e3b46, 0xffffff, 0x1ee09e, 0xb2ffee, "voice-dog", "WHOOSH!",
+            CostumeKind.HeroVisor, PowerKind.Wind, 0x1ee09e),
+        new CharacterSpec(Solalion,   3, "solalion",    BodyArchetype.Cat,      EarKind.LionCurled,    TailKind.CatLong,     FaceKind.Feline,   AccKind.HeroSolarMane,    PropKind.SolarShield,
+            0xffe094, 0xc4253b, 0xfff4a8, 0x7d1625, 0xfafaf7, 0x2e0b12, 0x8a1829, 0xfff2c6, 0xffb300, 0xfff18a, "voice-bear", "ROAR!",
+            CostumeKind.HeroSuitMask, PowerKind.Solar, 0xffae00),
+        new CharacterSpec(Pulsechip,  3, "pulsechip",   BodyArchetype.Cat,      EarKind.SquirrelCupped,TailKind.SquirrelCloud,FaceKind.Feline,  AccKind.HeroCyberHeadset, PropKind.SonicMic,
+            0xffe4c8, 0x241e4e, 0x00f5ff, 0x181338, 0xfafaf7, 0x100b26, 0x161136, 0xfff2e2, 0xff2e93, 0x00f0ff, "chirp", "BEAT!",
+            CostumeKind.HeroVisor, PowerKind.Sonic, 0xff2e93),
+        new CharacterSpec(Prismbara,  3, "prismbara",   BodyArchetype.Capybara, EarKind.RoundSmall,    TailKind.None,        FaceKind.Capybara, AccKind.HeroPrismCrown,   PropKind.PrismGem,
+            0xa67852, 0x5e2e9e, 0x5ee8ff, 0x3e1d6b, 0xfafaf7, 0x1e1033, 0x421f73, 0xd4a882, 0xc95cff, 0x5ce8ff, "voice-bear", "PRISM!",
+            CostumeKind.HeroSuitMask, PowerKind.Crystal, 0xc95cff)
     };
 
     public static CharacterSpec Get(int id)
@@ -316,11 +368,16 @@ internal static class Characters
         return Get(id).Group;
     }
 
+    public static bool IsHero(int id)
+    {
+        return GroupOf(id) == 3;
+    }
+
     public static PowerKind EffectivePower(int coatId, int powerOverride)
     {
-        // powerOverride: 0 = Character Default (Auto), 1 = Off (None), 2..7 = Lightning..Stars
+        // powerOverride: 0 = Character Default (Auto), 1 = Off (None), 2..13 = Lightning..Crystal
         if (powerOverride == 1) return PowerKind.None;
-        if (powerOverride >= 2 && powerOverride <= 7) return (PowerKind)(powerOverride - 1);
+        if (powerOverride >= 2 && powerOverride <= 13) return (PowerKind)(powerOverride - 1);
         return Get(coatId).DefaultPower;
     }
 }

@@ -811,7 +811,7 @@ partial class DesktopCat : Form
                     if (TryReadInt(parts, 15, out v)) allowSleep = v != 0;
                     if (TryReadInt(parts, 16, out v)) reactSystem = v != 0;
                     if (TryReadInt(parts, 17, out v) && v >= 0 && v < IdleToys.Count) idleToyMode = v;
-                    if (TryReadInt(parts, 18, out v) && v >= 0 && v < 8) powerOverride = v;
+                    if (TryReadInt(parts, 18, out v) && v >= 0 && v < Characters.PowerOverrideCount) powerOverride = v;
                     if (TryReadInt(parts, 19, out v) && v >= 0 && v < 3) studioTheme = v;
                     if (TryReadInt(parts, 20, out v)) captureWithPet = v != 0;
                     if (TryReadInt(parts, 21, out v) && v >= 1 && v <= 3) squadCount = v;
@@ -2462,12 +2462,13 @@ partial class DesktopCat : Form
         if (Math.Abs(rk.x - xBefore) > 5.0 || Math.Abs(rk.y - yBefore) > 5.0)
             throw new InvalidDataException("Kitten jumped on monitor DPI/unit change!");
 
-        // 3. Verify ALL 6 GPU Superhero Powers via D3D11SparkRenderer (Hardware GPU / WARP / GDI+)
+        // 3. Verify ALL 12 GPU Superhero Powers via D3D11SparkRenderer (Hardware GPU / WARP / GDI+)
         Console.WriteLine("GPU Power Backend: " + D3D11SparkRenderer.Shared.BackendName + " (Hardware=" + D3D11SparkRenderer.Shared.IsGpuHardware + ")");
-        for (int pIdx = 1; pIdx <= 6; pIdx++)
+        int[] heroRoster = Characters.GroupMembers[3];
+        for (int pIdx = 1; pIdx <= Characters.PowerCount; pIdx++)
         {
             PowerKind pk = (PowerKind)pIdx;
-            CharacterSpec sp = Characters.Get(Characters.Voltpaw + pIdx - 1);
+            CharacterSpec sp = Characters.Get(heroRoster[pIdx - 1]);
             var pe = new PowerEngine();
             for (int st = 0; st < 10; st++)
                 pe.Step(0.032, pk, sp, 128f + st * 4f, 160f, 1.15f, "run", st == 5 ? 1 : 0, st == 7, 144f, 138f, -120f, 0f, false);
@@ -2499,7 +2500,7 @@ partial class DesktopCat : Form
             throw new InvalidDataException("HidePet mode failed to preserve active Sword cursor");
         SetHidePetMode(false);
 
-        // 5. Verify ALL 13 toy cursors + ALL 30 character Signature props (all 24 PropKinds!) have OPAQUE hotspots!
+        // 5. Verify ALL 13 toy cursors + ALL 42 character Signature props (all 36 PropKinds!) have OPAQUE hotspots!
         for (int toyId = 0; toyId < CursorToys.Count; toyId++)
         {
             if (toyId == CursorToys.Custom) continue;
@@ -2532,10 +2533,10 @@ partial class DesktopCat : Form
         {
             using (var snap = studio.Snapshot(new StudioWindow.State
             {
-                Coat = (id * 6) % Characters.Count,
+                Coat = id == 0 ? Characters.Tideguin : (id * 7) % Characters.Count,
                 Size = id % sizeScales.Length, Volume = 60, OpacityIndex = 4, Lang = id,
                 CursorToy = id == 0 ? CursorToys.PawPrint : id == 1 ? CursorToys.Signature : (id + 1) % CursorToys.Custom,
-                PowerOverride = id == 0 ? 0 : (id % 7),
+                PowerOverride = id == 0 ? 8 : ((id * 2 + 1) % Characters.PowerOverrideCount),
                 IdleToyMode = id % IdleToys.Count,
                 Theme = id % 3,
                 SquadCount = (id % 3) + 1,
@@ -2559,12 +2560,17 @@ partial class DesktopCat : Form
             }
         }
 
-        // 7. Verify Cat-Eared Tray Menu renders cleanly (per-pixel alpha, 5 groups, continuous Volume, PetLookOptions)
+        // 7. Verify Cat-Eared Tray Menu renders cleanly (per-pixel alpha, 5 groups, 12-hero 4x3 dynamic height)
         using (var tm = new TrayCatMenu())
         using (var mb = tm.Snapshot(new TrayCatMenu.MenuState
         {
             Coat = Characters.RedPanda, Size = 2, Volume = 60, Lang = 0, Theme = 1, Dpi = 1.25f,
             Look = PetLookOptions.Create(2, 1, 0xF49AC2, 0x2AB8FF)
+        }))
+        using (var mbHero = tm.Snapshot(new TrayCatMenu.MenuState
+        {
+            Coat = Characters.Tideguin, Size = 2, Volume = 60, Lang = 0, Theme = 0, Dpi = 1.25f,
+            Look = PetLookOptions.Default
         }))
         using (var mbMute = tm.Snapshot(new TrayCatMenu.MenuState
         {
@@ -2573,8 +2579,9 @@ partial class DesktopCat : Form
         }))
         {
             if (mb.Width < 300 || mb.GetPixel(mb.Width / 2, mb.Height / 2).A < 200 || mb.GetPixel(0, 0).A != 0 ||
+                mbHero.Height <= mb.Height || mbHero.GetPixel(mbHero.Width / 2, mbHero.Height / 2).A < 200 || mbHero.GetPixel(0, 0).A != 0 ||
                 mbMute.Width < 300 || mbMute.GetPixel(0, 0).A != 0)
-                throw new InvalidDataException("TrayCatMenu per-pixel alpha snapshot invalid!");
+                throw new InvalidDataException("TrayCatMenu per-pixel alpha or 12-hero expansion snapshot invalid!");
         }
 
         // 8. Verify ALL Suite Subsystems + Full Windows Cursor Pack (.ani / 13 OCR_* / Scroll Cue)
@@ -2596,7 +2603,7 @@ partial class DesktopCat : Form
         // 9. Verify Mảng C: 12 advanced gestures x 4 group coats (0px top clip!), live bongoOnType, live reversal drift, Tab 2 Pages 0 & 1
         string[] advKeys = { "backflip", "drift", "stalk", "chaseTail", "waveHello", "sneeze", "bigYawn", "bellyFlop", "victoryDance", "edgePeek", "bongoPaws", "heroHover" };
         double[] advMidSec = { 0.56, 0.32, 1.35, 1.10, 1.05, 0.90, 1.05, 1.30, 1.20, 1.20, 0.50, 1.25 };
-        int[] repCoats = { Characters.PawBlack, Characters.Usagi, Characters.Snowball, Characters.Frostbun };
+        int[] repCoats = { Characters.PawBlack, Characters.Usagi, Characters.Snowball, Characters.Frostbun, Characters.Tideguin, Characters.Galewolf, Characters.Prismbara };
         const int gSide = 232;
         int[] gBuf = new int[gSide * gSide];
         GCHandle gPin = GCHandle.Alloc(gBuf, GCHandleType.Pinned);
@@ -2717,9 +2724,9 @@ partial class DesktopCat : Form
             }
         }
 
-        // 10. Mảng D Complete Self-Test Suite (D1-D7)
-        if (Characters.Count != 36 || Characters.GroupTotal != 5 || CursorToys.Count != 14 || Enum.GetValues(typeof(PropKind)).Length != 30)
-            throw new InvalidDataException("Mảng D count invariant failed");
+        // 10. Complete Roster & Look Studio Self-Test Suite (42 chars, 12 GPU powers, 36 props)
+        if (Characters.Count != 42 || Characters.GroupTotal != 5 || Characters.PowerCount != 12 || Characters.PowerOverrideCount != 14 || CursorToys.Count != 14 || Enum.GetValues(typeof(PropKind)).Length != 36)
+            throw new InvalidDataException("Character/Power/Prop count invariant failed");
 
         // 10a. Look Studio (3 Shading x 4 Outline x Custom Fur/Eye delta + Outline 1->3 zero ghosting)
         //      & 0px top clip on all 6 Wild pets (30..35) in Backflip & HeroHover
@@ -2798,10 +2805,10 @@ partial class DesktopCat : Form
                     }
                     finally { fPin.Free(); }
 
-                    // 0px top clip on ALL 6 Wild pets (30..35) in Backflip & HeroHover
+                    // 0px top clip on ALL 6 Wild pets (30..35) + ALL 6 new Superheroes (36..41) in Backflip & HeroHover
                     string[] wildGest = { "backflip", "heroHover" };
                     double[] wildTimes = { 0.56, 1.25 };
-                    for (int wc = Characters.RedFox; wc <= Characters.Penguin; wc++)
+                    for (int wc = Characters.RedFox; wc <= Characters.Prismbara; wc++)
                     {
                         for (int wg = 0; wg < wildGest.Length; wg++)
                         {
@@ -3023,8 +3030,8 @@ partial class DesktopCat : Form
         Locale loc = Locale.Get(0);
         using (var cat = new Cat(2))
         {
-            // 1. All 30 3D characters contact sheet (6 cols x 5 rows)
-            int cols = 6, rows = 5, cellW = 216, cellH = 216;
+            // 1. All 42 3D characters contact sheet (7 cols x 6 rows)
+            int cols = 7, rows = 6, cellW = 216, cellH = 216;
             using (var sheet = new Bitmap(cols * cellW, rows * cellH + 48, PixelFormat.Format32bppPArgb))
             using (var g = Graphics.FromImage(sheet))
             using (var titleF = new Font("Segoe UI", 20f, FontStyle.Bold, GraphicsUnit.Pixel))
@@ -3036,9 +3043,9 @@ partial class DesktopCat : Form
                 g.Clear(Color.FromArgb(245, 243, 238));
                 using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, 48);
                 using (var wb = new SolidBrush(Color.White))
-                    g.DrawString("MyCursorPet 3D — All 30 Real-Time 3D Characters (Cats · Chiikawa · Đẳng Cấp Thú Cưng · Siêu Anh Hùng)", titleF, wb, new RectangleF(0, 0, sheet.Width, 48), fmtC);
+                    g.DrawString("MyCursorPet 3D — All 42 Real-Time 3D Characters (Cats · Chiikawa · Đẳng Cấp Thú Cưng · 12 Siêu Anh Hùng · Hoang Dã)", titleF, wb, new RectangleF(0, 0, sheet.Width, 48), fmtC);
 
-                for (int i = 0; i < 30; i++)
+                for (int i = 0; i < Characters.Count; i++)
                 {
                     int c = i % cols, r = i / cols;
                     int x0 = c * cellW, y0 = 48 + r * cellH;
@@ -3048,11 +3055,11 @@ partial class DesktopCat : Form
 
                     Posture pose = Moves.Idle(0.15);
                     pose.yaw = -0.32; pose.smile = 0.65; pose.blush = 0.45; pose.spark = 0.5;
-                    if (Characters.Get(i).Accessory == AccKind.HeroCape) pose.wind = 0.75;
+                    if (Characters.IsHero(i)) pose.wind = 0.75;
                     var st = g.Save();
                     g.SetClip(new Rectangle(x0, y0, cellW, cellH - 28));
                     g.TranslateTransform(x0 + cellW * .5f, y0 + (cellH - 28) * .76f);
-                    g.ScaleTransform(1.18f, 1.18f);
+                    g.ScaleTransform(1.14f, 1.14f);
                     cat.Draw(g, i, pose, 0.5, false);
                     g.Restore(st);
 
@@ -3060,8 +3067,24 @@ partial class DesktopCat : Form
                     using (var tb = new SolidBrush(Color.FromArgb(36, 32, 30)))
                         g.DrawString(string.Format("{0:D2}. {1}", i + 1, loc.Coats[i]), lblF, tb, new RectangleF(x0, y0 + cellH - 28, cellW, 27), fmtC);
                 }
-                sheet.Save(Path.Combine(outDir, "gallery_30_characters.png"), ImageFormat.Png);
+                sheet.Save(Path.Combine(outDir, "gallery_all_characters.png"), ImageFormat.Png);
             }
+
+            // 1b. Multi-angle Hero Audit Sheets (2 sheets x 6 heroes x 8 views: Front, 3/4, Side, Back, Sit Back, Run Back, Sleep, HeroHover)
+            DumpHeroesAnglesSheet(cat, loc,
+                new[] { Characters.Voltpaw, Characters.Emberfox, Characters.Frostbun, Characters.Bouldor, Characters.Duskclaw, Characters.Novahound },
+                "Superheroes 1/2 (Voltpaw–Novahound) — 8-View Zero-Clip Audit",
+                Path.Combine(outDir, "gallery_heroes_angles_1.png"));
+            DumpHeroesAnglesSheet(cat, loc,
+                new[] { Characters.Tideguin, Characters.Bloompan, Characters.Galewolf, Characters.Solalion, Characters.Pulsechip, Characters.Prismbara },
+                "Superheroes 2/2 (Tideguin–Prismbara) — 8-View Zero-Clip Audit",
+                Path.Combine(outDir, "gallery_heroes_angles_2.png"));
+
+            // 1c. Rakko 6-View Cape/Sword Sibling Audit
+            DumpRakkoAnglesSheet(cat, Path.Combine(outDir, "gallery_rakko_angles.png"));
+
+            // 1d. All 12 Heroes Solid Black Silhouette Distinctness Test (4x3 on pure white, 3/4 view)
+            DumpHeroSilhouettesSheet(cat, loc, Path.Combine(outDir, "gallery_hero_silhouettes.png"));
 
             // 2. All 8 Chiikawa characters x 5 poses
             DumpGroupPosesSheet(cat, loc, Characters.Chiikawa, 8, Path.Combine(outDir, "gallery_chiikawa_3d_poses.png"));
@@ -3117,67 +3140,167 @@ partial class DesktopCat : Form
                 sheet.Save(Path.Combine(outDir, "snowball_closeup_3d.png"), ImageFormat.Png);
             }
 
-            // 5. 6 Superheroes with live Direct3D 11 GPU Elemental Powers!
-            int hW = 280, hH = 240;
-            using (var sheet = new Bitmap(3 * hW, 2 * hH + 46, PixelFormat.Format32bppPArgb))
+            // 5. All 12 Superheroes + 12 Live Direct3D 11 GPU Elemental Powers over split Light (#F5F7FA) / Dark (#14161F) backdrop (4x3)!
+            int[] allHeroes = Characters.GroupMembers[3];
+            int hCols = 4, hRows = 3, hW = 316, hH = 268;
+            using (var sheet = new Bitmap(hCols * hW, hRows * hH + 48, PixelFormat.Format32bppPArgb))
             using (var g = Graphics.FromImage(sheet))
-            using (var titleF = new Font("Segoe UI", 18f, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var titleF = new Font("Segoe UI", 18.5f, FontStyle.Bold, GraphicsUnit.Pixel))
             using (var lblF = new Font("Segoe UI", 13.5f, FontStyle.Bold, GraphicsUnit.Pixel))
             using (var fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.Clear(Color.FromArgb(22, 24, 34));
-                using (var hdr = new SolidBrush(Color.FromArgb(14, 15, 22))) g.FillRectangle(hdr, 0, 0, sheet.Width, 46);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.Clear(Color.FromArgb(20, 22, 31));
+                using (var hdr = new SolidBrush(Color.FromArgb(14, 15, 22))) g.FillRectangle(hdr, 0, 0, sheet.Width, 48);
                 using (var wb = new SolidBrush(Color.White))
-                    g.DrawString("6 Superheroes + Live " + D3D11SparkRenderer.Shared.BackendName + " Elemental Powers", titleF, wb, new RectangleF(0, 0, sheet.Width, 46), fmtC);
+                    g.DrawString("12 Superheroes + 12 Live " + D3D11SparkRenderer.Shared.BackendName + " Elemental Powers (Split Light #F5F7FA / Dark #14161F)", titleF, wb, new RectangleF(0, 0, sheet.Width, 48), fmtC);
 
-                for (int i = 0; i < 6; i++)
+                for (int i = 0; i < allHeroes.Length; i++)
                 {
-                    int cid = Characters.Voltpaw + i;
+                    int cid = allHeroes[i];
                     CharacterSpec sp = Characters.Get(cid);
-                    int c = i % 3, r = i / 3;
-                    int x0 = c * hW, y0 = 46 + r * hH;
-                    using (var bg = new SolidBrush(Color.FromArgb(28, 30, 42))) g.FillRectangle(bg, x0 + 2, y0 + 2, hW - 4, hH - 30);
-                    using (var pen = new Pen(Color.FromArgb(56, 60, 78), 1f)) g.DrawRectangle(pen, x0, y0, hW, hH);
+                    int c = i % hCols, r = i / hCols;
+                    int x0 = c * hW, y0 = 48 + r * hH;
+                    int bodyH = hH - 28;
+                    int splitX = (int)Math.Round(hW * 0.44f);
+                    using (var lb = new SolidBrush(Color.FromArgb(245, 247, 250))) g.FillRectangle(lb, x0 + 1, y0 + 1, splitX - 1, bodyH - 1);
+                    using (var db = new SolidBrush(Color.FromArgb(20, 22, 31))) g.FillRectangle(db, x0 + splitX, y0 + 1, hW - splitX - 1, bodyH - 1);
+                    using (var pen = new Pen(Color.FromArgb(72, 76, 94), 1f)) g.DrawRectangle(pen, x0, y0, hW, hH);
 
+                    float heroCx = hW * 0.60f;
                     var pe = new PowerEngine();
-                    for (int f = 0; f < 16; f++)
-                        pe.Step(0.032, sp.DefaultPower, sp, hW * 0.54f, hH * 0.70f, 1.15f, "run", f == 8 ? 1 : 0, f == 12, hW * 0.62f, hH * 0.56f, -185f, 0f, false);
+                    for (int f = 0; f < 20; f++)
+                        pe.Step(0.032, sp.DefaultPower, sp, heroCx, bodyH * 0.72f, 1.15f, "run", f == 10 ? 1 : 0, f == 16, heroCx + 22f, bodyH * 0.56f, -195f, 0f, false);
                     List<SparkGpu> sparks = pe.CollectSparks(sp, 1.15f);
-                    D3D11SparkRenderer.Shared.CompositeOntoGraphics(sparks, 0f, 0f, hW, hH - 28, g, x0, y0);
+                    D3D11SparkRenderer.Shared.CompositeOntoGraphics(sparks, 0f, 0f, hW, bodyH, g, x0, y0);
 
                     Posture pose = Moves.Locomotion(0.25, 0.25, 78);
                     pose.yaw = -0.52;
                     pose.wind = 1.05;
                     pose.spark = 0.85;
                     var st = g.Save();
-                    g.SetClip(new Rectangle(x0, y0, hW, hH - 28));
-                    g.TranslateTransform(x0 + hW * .54f, y0 + (hH - 28) * .76f);
-                    g.ScaleTransform(1.18f, 1.18f);
+                    g.SetClip(new Rectangle(x0, y0, hW, bodyH));
+                    g.TranslateTransform(x0 + heroCx, y0 + bodyH * .76f);
+                    g.ScaleTransform(1.12f, 1.12f);
                     cat.Draw(g, cid, pose, 0.6, false);
                     g.Restore(st);
 
-                    using (var bar = new SolidBrush(Color.FromArgb(18, 20, 28))) g.FillRectangle(bar, x0 + 1, y0 + hH - 28, hW - 2, 27);
+                    using (var bar = new SolidBrush(Color.FromArgb(18, 20, 28))) g.FillRectangle(bar, x0 + 1, y0 + bodyH, hW - 2, 27);
                     string heroLbl = loc.Coats[cid].IndexOf('(') >= 0 ? loc.Coats[cid] : (loc.Coats[cid] + " · " + loc.PowerNames[(int)sp.DefaultPower + 1]);
                     using (var tb = new SolidBrush(Color.White))
-                        g.DrawString(heroLbl, lblF, tb, new RectangleF(x0, y0 + hH - 28, hW, 27), fmtC);
+                        g.DrawString(heroLbl, lblF, tb, new RectangleF(x0, y0 + bodyH, hW, 27), fmtC);
                 }
                 sheet.Save(Path.Combine(outDir, "gallery_superheroes_gpu.png"), ImageFormat.Png);
             }
+
+            // 5b. High-Res Cinematic VFX Showcase for the 6 New Heroes (Dark Cinema Run+Burst · Split Light/Dark Audit · HeroHover Unleash)!
+            int[] newSix = { Characters.Tideguin, Characters.Bloompan, Characters.Galewolf, Characters.Solalion, Characters.Pulsechip, Characters.Prismbara };
+            string[] newSixSub =
+            {
+                "Water · Hydro-Jet Abyssal Surge",
+                "Nature · Anime Sakura Tempest",
+                "Wind · Supersonic Tempest Blade",
+                "Solar · Supernova God-Ray Corona",
+                "Sonic · Cyber Bass Overdrive",
+                "Crystal · Arcane Prism Singularity"
+            };
+            int cCols = 3, cW = 368, cH = 264, hdrH = 74;
+            string[] colNames = { "Dark Cinema · Dash + Burst", "Split Light #F8FAFC / Dark #14161F", "HeroHover Ultimate Unleash" };
+            using (var sheet = new Bitmap(cCols * cW, newSix.Length * cH + hdrH, PixelFormat.Format32bppPArgb))
+            using (var g = Graphics.FromImage(sheet))
+            using (var titleF = new Font("Segoe UI", 20f, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var subF = new Font("Segoe UI", 13.5f, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var lblF = new Font("Segoe UI", 13f, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.Clear(Color.FromArgb(14, 16, 24));
+                using (var hdr = new SolidBrush(Color.FromArgb(11, 13, 20))) g.FillRectangle(hdr, 0, 0, sheet.Width, hdrH);
+                using (var wb = new SolidBrush(Color.White))
+                    g.DrawString("6 New Superheroes — Cinematic " + D3D11SparkRenderer.Shared.BackendName + " VFX Showcase", titleF, wb, new RectangleF(0, 6, sheet.Width, 34), fmtC);
+                using (var mb = new SolidBrush(Color.FromArgb(170, 184, 212)))
+                    for (int c = 0; c < cCols; c++)
+                        g.DrawString(colNames[c], subF, mb, new RectangleF(c * cW, 42, cW, 28), fmtC);
+
+                for (int r = 0; r < newSix.Length; r++)
+                {
+                    int cid = newSix[r];
+                    CharacterSpec sp = Characters.Get(cid);
+                    int y0 = hdrH + r * cH;
+                    int bodyH = cH - 28;
+                    for (int c = 0; c < cCols; c++)
+                    {
+                        int x0 = c * cW;
+                        if (c == 0)
+                        {
+                            using (var bg = new LinearGradientBrush(new Rectangle(x0, y0, cW, bodyH), Color.FromArgb(14, 18, 30), Color.FromArgb(8, 10, 18), LinearGradientMode.Vertical))
+                                g.FillRectangle(bg, x0 + 1, y0 + 1, cW - 2, bodyH - 1);
+                        }
+                        else if (c == 1)
+                        {
+                            int splitX = (int)Math.Round(cW * 0.48f);
+                            using (var lb = new SolidBrush(Color.FromArgb(248, 250, 252))) g.FillRectangle(lb, x0 + 1, y0 + 1, splitX - 1, bodyH - 1);
+                            using (var db = new SolidBrush(Color.FromArgb(20, 22, 31))) g.FillRectangle(db, x0 + splitX, y0 + 1, cW - splitX - 1, bodyH - 1);
+                        }
+                        else
+                        {
+                            using (var bg = new LinearGradientBrush(new Rectangle(x0, y0, cW, bodyH), Color.FromArgb(19, 23, 38), Color.FromArgb(11, 13, 22), LinearGradientMode.Vertical))
+                                g.FillRectangle(bg, x0 + 1, y0 + 1, cW - 2, bodyH - 1);
+                        }
+                        using (var pen = new Pen(Color.FromArgb(52, 58, 78), 1f)) g.DrawRectangle(pen, x0, y0, cW, cH);
+
+                        var pe = new PowerEngine();
+                        float heroCx = c == 2 ? cW * 0.50f : cW * 0.62f;
+                        float feetY = bodyH * (c == 2 ? 0.78f : 0.74f);
+                        float kSc = 1.24f;
+                        if (c < 2)
+                        {
+                            for (int f = 0; f < 20; f++)
+                                pe.Step(0.032, sp.DefaultPower, sp, heroCx, feetY, kSc, "run", f == 10 ? 1 : 0, f == 16, heroCx + 24f, feetY - 30f, -210f, 0f, false, sp.DefaultPower == PowerKind.Sonic ? 0.80f : 0f);
+                        }
+                        else
+                        {
+                            for (int f = 0; f < 18; f++)
+                                pe.Step(0.032, sp.DefaultPower, sp, heroCx, feetY, kSc, "heroHover", f == 13 ? 3 : 0, f == 15, heroCx, feetY - 34f, 0f, 0f, false, sp.DefaultPower == PowerKind.Sonic ? 0.92f : 0f);
+                        }
+                        List<SparkGpu> sparks = pe.CollectSparks(sp, kSc);
+                        D3D11SparkRenderer.Shared.CompositeOntoGraphics(sparks, 0f, 0f, cW, bodyH, g, x0, y0);
+
+                        Posture pose = c == 2 ? Moves.HeroHover(0.50, cid) : Moves.Locomotion(0.25, 0.25, 78);
+                        pose.yaw = c == 2 ? -0.32 : -0.52;
+                        pose.wind = 1.10;
+                        pose.spark = 0.95;
+                        var st = g.Save();
+                        g.SetClip(new Rectangle(x0, y0, cW, bodyH));
+                        g.TranslateTransform(x0 + heroCx, y0 + bodyH * (c == 2 ? 0.80f : 0.77f));
+                        g.ScaleTransform(1.18f, 1.18f);
+                        cat.Draw(g, cid, pose, 0.6, false);
+                        g.Restore(st);
+
+                        using (var bar = new SolidBrush(Color.FromArgb(16, 18, 26))) g.FillRectangle(bar, x0 + 1, y0 + bodyH, cW - 2, 27);
+                        using (var tb = new SolidBrush(Color.FromArgb(236, 240, 248)))
+                            g.DrawString(loc.Coats[cid] + " — " + newSixSub[r], lblF, tb, new RectangleF(x0, y0 + bodyH, cW, 27), fmtC);
+                    }
+                }
+                sheet.Save(Path.Combine(outDir, "gallery_vfx_cinematic_6new.png"), ImageFormat.Png);
+            }
         }
 
-        // 6. All 24 Signature Props + 7 Classic Toy Cursors contact sheet (8 cols x 4 rows)
-        int[] propSampleChars =
+        // 6. All 36 Signature Props + 7 Classic Toy Cursors contact sheet (8 cols x 6 rows)
+        int propTotal = Enum.GetValues(typeof(PropKind)).Length;
+        int[] propSampleChars = new int[propTotal];
+        for (int p = 0; p < propTotal; p++) propSampleChars[p] = -1;
+        for (int cid = 0; cid < Characters.Count; cid++)
         {
-            Characters.PawBlack, Characters.SantaPaws, Characters.Chiikawa, Characters.Hachiware,
-            Characters.Usagi, Characters.Momonga, Characters.Rakko, Characters.Kurimanju,
-            Characters.Shisa, Characters.Furuhonya, Characters.Snowball, Characters.Max,
-            Characters.Duke, Characters.Gidget, Characters.Chloe, Characters.Mel,
-            Characters.Buddy, Characters.Norman, Characters.Voltpaw, Characters.Emberfox,
-            Characters.Frostbun, Characters.Bouldor, Characters.Duskclaw, Characters.Novahound
-        };
+            int pk = (int)Characters.Get(cid).SignatureProp;
+            if (pk >= 0 && pk < propTotal && propSampleChars[pk] < 0)
+                propSampleChars[pk] = cid;
+        }
         int[] classicToys = { CursorToys.Default, CursorToys.Laser, CursorToys.Yarn, CursorToys.Feather, CursorToys.Mouse, CursorToys.Dot, CursorToys.Custom };
-        int pCols = 8, pRows = 4, pW = 152, pH = 148;
+        int totalTiles = propTotal + classicToys.Length;
+        int pCols = 8, pRows = (totalTiles + pCols - 1) / pCols, pW = 152, pH = 148;
         using (var sheet = new Bitmap(pCols * pW, pRows * pH + 44, PixelFormat.Format32bppPArgb))
         using (var g = Graphics.FromImage(sheet))
         using (var titleF = new Font("Segoe UI", 17f, FontStyle.Bold, GraphicsUnit.Pixel))
@@ -3189,9 +3312,9 @@ partial class DesktopCat : Form
             g.Clear(Color.FromArgb(246, 244, 240));
             using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, 44);
             using (var wb = new SolidBrush(Color.White))
-                g.DrawString("All 24 Signature Prop Cursors + 7 Classic Toys (Red Cross = Verified Opaque Hotspot)", titleF, wb, new RectangleF(0, 0, sheet.Width, 44), fmtC);
+                g.DrawString("All " + propTotal + " Signature Prop Cursors + 7 Classic Toys (Red Cross = Verified Opaque Hotspot)", titleF, wb, new RectangleF(0, 0, sheet.Width, 44), fmtC);
 
-            for (int i = 0; i < 31; i++)
+            for (int i = 0; i < totalTiles; i++)
             {
                 int c = i % pCols, r = i / pCols;
                 int x0 = c * pW, y0 = 44 + r * pH;
@@ -3199,8 +3322,8 @@ partial class DesktopCat : Form
                 using (var db = new SolidBrush(Color.FromArgb(34, 36, 46))) g.FillRectangle(db, x0 + pW / 2, y0, pW / 2, pH - 40);
                 using (var pen = new Pen(Color.FromArgb(206, 202, 196), 1f)) g.DrawRectangle(pen, x0, y0, pW, pH);
 
-                int toyId = i < 24 ? CursorToys.Signature : classicToys[i - 24];
-                int charId = i < 24 ? propSampleChars[i] : Characters.Chiikawa;
+                int toyId = i < propTotal ? CursorToys.Signature : classicToys[i - propTotal];
+                int charId = i < propTotal ? Math.Max(0, propSampleChars[i]) : Characters.Chiikawa;
                 int hx, hy;
                 int curPx = 68;
                 using (var cb = CursorToys.RenderCursorBitmap(toyId, charId, curPx, out hx, out hy))
@@ -3215,14 +3338,14 @@ partial class DesktopCat : Form
                     }
                 }
                 using (var bar = new SolidBrush(Color.FromArgb(255, 253, 250))) g.FillRectangle(bar, x0 + 1, y0 + pH - 40, pW - 2, 39);
-                string topTxt = i < 24 ? loc.PropNames[i] : loc.Cursors[toyId];
-                string botTxt = i < 24 ? loc.Coats[charId] : "Đồ chơi cơ bản";
+                string topTxt = i < propTotal ? loc.PropNames[i] : loc.Cursors[toyId];
+                string botTxt = i < propTotal ? loc.Coats[charId] : "Đồ chơi cơ bản";
                 using (var tb = new SolidBrush(Color.FromArgb(34, 30, 28)))
                     g.DrawString(topTxt, lblF, tb, new RectangleF(x0 + 2, y0 + pH - 38, pW - 4, 19), fmtC);
                 using (var sb = new SolidBrush(Color.FromArgb(118, 108, 100)))
                     g.DrawString(botTxt, subF, sb, new RectangleF(x0 + 2, y0 + pH - 20, pW - 4, 17), fmtC);
             }
-            sheet.Save(Path.Combine(outDir, "gallery_cursors_24_props.png"), ImageFormat.Png);
+            sheet.Save(Path.Combine(outDir, "gallery_cursors_props.png"), ImageFormat.Png);
         }
 
         // 7. Studio UI snapshots across 5 tabs, 3 themes & Mảng D features
@@ -3232,6 +3355,10 @@ partial class DesktopCat : Form
                 s0.Save(Path.Combine(outDir, "studio_tab0_slop_light.png"), ImageFormat.Png);
             using (var s0h = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Voltpaw, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 1, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, false))
                 s0h.Save(Path.Combine(outDir, "studio_tab0_heroes_redyarn.png"), ImageFormat.Png);
+            using (var s0hd = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Tideguin, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, PowerOverride = 8, IdleToyMode = IdleToys.Any, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, true))
+                s0hd.Save(Path.Combine(outDir, "studio_tab0_heroes_dark.png"), ImageFormat.Png);
+            using (var s0hj = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Galewolf, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 4, CursorToy = CursorToys.Signature, PowerOverride = 10, IdleToyMode = IdleToys.Any, Theme = 2, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, false))
+                s0hj.Save(Path.Combine(outDir, "studio_tab0_heroes_ja.png"), ImageFormat.Png);
             using (var s0w = stWin.Snapshot(new StudioWindow.State { Coat = Characters.RedPanda, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, ShadingMode = 2, OutlineStyle = 1, CustomFurRgb = 0xF49AC2, CustomEyeRgb = 0x2AB8FF, ReactionMask = ReactionFlags.All, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, true))
                 s0w.Save(Path.Combine(outDir, "studio_tab0_wild_look_dark.png"), ImageFormat.Png);
             using (var s1 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Rakko, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.PawPrint, IdleToyMode = IdleToys.Any, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = 0xE84B3C, MarkerSizeStep = 1, SafeClickClearance = true, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HidePet = true, FullCursorPack = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 1, true))
@@ -3252,13 +3379,17 @@ partial class DesktopCat : Form
         using (var snipDemo = SnipOverlayForm.RenderToolbarDemoSnapshot(Characters.Snowball))
             snipDemo.Save(Path.Combine(outDir, "snip_editor_demo.png"), ImageFormat.Png);
 
-        // 8. Custom Cat-Eared Popover Tray Menu previews (Light + Dark + White-Fur Snowball)
+        // 8. Custom Cat-Eared Popover Tray Menu previews (Light + Dark + White-Fur Snowball + 12-Hero 4x3 strip)
         using (var tm = new TrayCatMenu())
         {
             using (var mb = tm.Snapshot(new TrayCatMenu.MenuState { Coat = Characters.RedPanda, Size = 2, Volume = 60, Lang = 0, Theme = 0, Paused = false, HidePet = false, YarnBallOut = false, Dpi = 1.25f, Look = PetLookOptions.Default }, false))
                 mb.Save(Path.Combine(outDir, "tray_cat_menu_preview.png"), ImageFormat.Png);
             using (var mbDark = tm.Snapshot(new TrayCatMenu.MenuState { Coat = Characters.Snowball, Size = 2, Volume = 60, Lang = 0, Theme = 2, Paused = false, HidePet = false, YarnBallOut = true, Dpi = 1.25f, Look = PetLookOptions.Default }, true))
                 mbDark.Save(Path.Combine(outDir, "tray_cat_menu_dark_snowball.png"), ImageFormat.Png);
+            using (var mbHeroL = tm.Snapshot(new TrayCatMenu.MenuState { Coat = Characters.Tideguin, Size = 2, Volume = 60, Lang = 0, Theme = 0, Paused = false, HidePet = false, YarnBallOut = false, Dpi = 1.25f, Look = PetLookOptions.Default }, false))
+                mbHeroL.Save(Path.Combine(outDir, "tray_cat_menu_heroes_light.png"), ImageFormat.Png);
+            using (var mbHeroD = tm.Snapshot(new TrayCatMenu.MenuState { Coat = Characters.Prismbara, Size = 2, Volume = 60, Lang = 0, Theme = 1, Paused = false, HidePet = false, YarnBallOut = false, Dpi = 1.25f, Look = PetLookOptions.Default }, true))
+                mbHeroD.Save(Path.Combine(outDir, "tray_cat_menu_heroes_dark.png"), ImageFormat.Png);
         }
 
         // 8b. Gallery: 6 Wild 3D Pets (30..35) on clean split Light/Dark showcase
@@ -3439,6 +3570,176 @@ partial class DesktopCat : Form
                     g.DrawString(loc.Coats[cid], subF, sb, new RectangleF(x0 + 4, y0 + agH - 19, agW - 8, 17), fmtC);
             }
             sheet.Save(Path.Combine(outDir, "gallery_advanced_gestures.png"), ImageFormat.Png);
+        }
+    }
+
+    static void DumpHeroesAnglesSheet(Cat cat, Locale loc, int[] heroIds, string title, string path)
+    {
+        int aCols = 8, aRows = heroIds.Length, aW = 196, aH = 192, leftW = 156, hdrH = 66;
+        string[] viewNames = { "Front 0°", "3/4 -35°", "Side 90°", "Back 180°", "Sit Back 155°", "Run Back 160°", "Sleep", "HeroHover" };
+        using (var sheet = new Bitmap(leftW + aCols * aW, hdrH + aRows * aH, PixelFormat.Format32bppPArgb))
+        using (var g = Graphics.FromImage(sheet))
+        using (var titleF = new Font("Segoe UI", 16f, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var lblF = new Font("Segoe UI", 12.5f, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.Clear(Color.FromArgb(242, 240, 236));
+            using (var hdr = new SolidBrush(Color.FromArgb(24, 25, 34))) g.FillRectangle(hdr, 0, 0, sheet.Width, hdrH);
+            using (var wb = new SolidBrush(Color.White))
+            {
+                g.DrawString(title, titleF, wb, new RectangleF(0, 2, sheet.Width, 32), fmtC);
+                for (int c = 0; c < aCols; c++)
+                    g.DrawString(viewNames[c], lblF, wb, new RectangleF(leftW + c * aW, 34, aW, 30), fmtC);
+            }
+
+            for (int r = 0; r < aRows; r++)
+            {
+                int id = heroIds[r];
+                int y0 = hdrH + r * aH;
+                using (var b = new SolidBrush(r % 2 == 0 ? Color.FromArgb(246, 244, 240) : Color.FromArgb(232, 234, 240)))
+                    g.FillRectangle(b, 0, y0, sheet.Width, aH);
+                using (var floorPen = new Pen(Color.FromArgb(65, 110, 120, 140), 1f) { DashStyle = DashStyle.Dot })
+                    g.DrawLine(floorPen, leftW, y0 + aH * 0.79f, sheet.Width, y0 + aH * 0.79f);
+                using (var tb = new SolidBrush(Color.FromArgb(30, 28, 34)))
+                    g.DrawString(loc.Coats[id], lblF, tb, new RectangleF(6, y0, leftW - 12, aH), fmtC);
+
+                for (int c = 0; c < aCols; c++)
+                {
+                    int x0 = leftW + c * aW;
+                    using (var gridP = new Pen(Color.FromArgb(210, 208, 204), 1f))
+                        g.DrawRectangle(gridP, x0, y0, aW, aH);
+
+                    Posture pose;
+                    if (c == 0) { pose = Moves.Idle(0.15); pose.yaw = 0.0; pose.wind = 0.55; pose.smile = 0.65; }
+                    else if (c == 1) { pose = Moves.Idle(0.15); pose.yaw = -35.0 * Math.PI / 180.0; pose.wind = 0.65; pose.smile = 0.65; }
+                    else if (c == 2) { pose = Moves.Locomotion(0.35, 0.25, 55); pose.yaw = -Math.PI * 0.5; pose.wind = 0.85; }
+                    else if (c == 3) { pose = Moves.Idle(0.15); pose.yaw = Math.PI; pose.wind = 0.55; }
+                    else if (c == 4) { pose = Moves.Sit(0.20, false); pose.yaw = 155.0 * Math.PI / 180.0; pose.wind = 0.45; }
+                    else if (c == 5) { pose = Moves.Locomotion(0.95, 0.30, 95); pose.yaw = 160.0 * Math.PI / 180.0; pose.wind = 1.15; }
+                    else if (c == 6) { pose = Moves.Sleep(0.40); pose.yaw = -0.35; pose.wind = 0.08; }
+                    else { pose = Moves.HeroHover(0.50, id); pose.yaw = -0.35; }
+
+                    var st = g.Save();
+                    g.SetClip(new Rectangle(x0, y0, aW, aH));
+                    g.TranslateTransform(x0 + aW * 0.5f, y0 + aH * 0.79f);
+                    g.ScaleTransform(0.98f, 0.98f);
+                    cat.Draw(g, id, pose, 0.55, false);
+                    g.Restore(st);
+                }
+            }
+            sheet.Save(path, ImageFormat.Png);
+        }
+    }
+
+    static void DumpRakkoAnglesSheet(Cat cat, string path)
+    {
+        string[] labels = { "Front 0°", "Side 90°", "Back 180°", "Sit Back 155°", "Sleep", "Swat" };
+        int rCols = 3, rRows = 2, rW = 240, rH = 226, hdrH = 44;
+        using (var sheet = new Bitmap(rCols * rW, rRows * rH + hdrH, PixelFormat.Format32bppPArgb))
+        using (var g = Graphics.FromImage(sheet))
+        using (var titleF = new Font("Segoe UI", 17f, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var lblF = new Font("Segoe UI", 13f, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.Clear(Color.FromArgb(245, 243, 238));
+            using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, hdrH);
+            using (var wb = new SolidBrush(Color.White))
+                g.DrawString("Rakko (Chiikawa) — 6-View RakkoCapeSword Zero-Clip Audit", titleF, wb, new RectangleF(0, 0, sheet.Width, hdrH), fmtC);
+
+            for (int i = 0; i < 6; i++)
+            {
+                int c = i % rCols, r = i / rCols;
+                int x0 = c * rW, y0 = hdrH + r * rH;
+                using (var lb = new SolidBrush(Color.FromArgb(248, 246, 242))) g.FillRectangle(lb, x0, y0, rW / 2, rH - 26);
+                using (var db = new SolidBrush(Color.FromArgb(34, 38, 48))) g.FillRectangle(db, x0 + rW / 2, y0, rW / 2, rH - 26);
+                using (var pen = new Pen(Color.FromArgb(200, 196, 190), 1f)) g.DrawRectangle(pen, x0, y0, rW, rH);
+
+                Posture pose;
+                if (i == 0) { pose = Moves.Idle(0.12); pose.yaw = 0.0; }
+                else if (i == 1) { pose = Moves.Locomotion(0.25, 0.25, 45); pose.yaw = -Math.PI * 0.5; }
+                else if (i == 2) { pose = Moves.Idle(0.12); pose.yaw = Math.PI; }
+                else if (i == 3) { pose = Moves.Sit(0.20, false); pose.yaw = 155.0 * Math.PI / 180.0; }
+                else if (i == 4) { pose = Moves.Sleep(0.40); pose.yaw = -0.35; }
+                else { pose = Moves.Idle(0.10); pose.yaw = -0.30; Moves.Swat(ref pose, 1, 0.34, -0.30, 0); }
+
+                var st = g.Save();
+                g.SetClip(new Rectangle(x0, y0, rW, rH - 26));
+                g.TranslateTransform(x0 + rW * 0.5f, y0 + (rH - 26) * 0.77f);
+                g.ScaleTransform(1.16f, 1.16f);
+                cat.Draw(g, Characters.Rakko, pose, 0.5, false);
+                g.Restore(st);
+
+                using (var bar = new SolidBrush(Color.FromArgb(255, 253, 250))) g.FillRectangle(bar, x0 + 1, y0 + rH - 26, rW - 2, 25);
+                using (var tb = new SolidBrush(Color.FromArgb(36, 32, 30)))
+                    g.DrawString(labels[i], lblF, tb, new RectangleF(x0, y0 + rH - 26, rW, 25), fmtC);
+            }
+            sheet.Save(path, ImageFormat.Png);
+        }
+    }
+
+    static unsafe void DumpHeroSilhouettesSheet(Cat cat, Locale loc, string path)
+    {
+        int[] heroes = Characters.GroupMembers[3];
+        int sCols = 4, sRows = 3, sW = 224, sH = 220, hdrH = 44;
+        PetLookOptions noOutline = PetLookOptions.Create(0, 3, -1, -1);
+        using (var sheet = new Bitmap(sCols * sW, sRows * sH + hdrH, PixelFormat.Format32bppPArgb))
+        using (var g = Graphics.FromImage(sheet))
+        using (var cellBmp = new Bitmap(sW, sH - 28, PixelFormat.Format32bppPArgb))
+        using (var cg = Graphics.FromImage(cellBmp))
+        using (var titleF = new Font("Segoe UI", 17f, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var lblF = new Font("Segoe UI", 12.5f, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.Clear(Color.White);
+            using (var hdr = new SolidBrush(Color.FromArgb(24, 24, 30))) g.FillRectangle(hdr, 0, 0, sheet.Width, hdrH);
+            using (var wb = new SolidBrush(Color.White))
+                g.DrawString("12 Superheroes — Black Silhouette Distinctness Test (3/4 View, -35°, No Outline)", titleF, wb, new RectangleF(0, 0, sheet.Width, hdrH), fmtC);
+
+            cg.SmoothingMode = SmoothingMode.AntiAlias;
+            cg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            int bodyH = sH - 28;
+            for (int i = 0; i < heroes.Length; i++)
+            {
+                int cid = heroes[i];
+                int c = i % sCols, r = i / sCols;
+                int x0 = c * sW, y0 = hdrH + r * sH;
+
+                cg.ResetTransform();
+                cg.Clear(Color.Transparent);
+                Posture pose = Moves.Idle(0.15);
+                pose.yaw = -35.0 * Math.PI / 180.0;
+                pose.wind = 0.72;
+                pose.smile = 0.65;
+                cg.TranslateTransform(sW * 0.5f, bodyH * 0.77f);
+                cg.ScaleTransform(1.10f, 1.10f);
+                cat.Draw(cg, cid, pose, 0.5, false, 0, 0, noOutline);
+
+                BitmapData bd = cellBmp.LockBits(new Rectangle(0, 0, sW, bodyH), ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+                try
+                {
+                    for (int py = 0; py < bodyH; py++)
+                    {
+                        int* row = (int*)((byte*)bd.Scan0 + py * bd.Stride);
+                        for (int px = 0; px < sW; px++)
+                            row[px] &= unchecked((int)0xFF000000);
+                    }
+                }
+                finally { cellBmp.UnlockBits(bd); }
+
+                using (var wb = new SolidBrush(Color.White)) g.FillRectangle(wb, x0, y0, sW, bodyH);
+                g.DrawImage(cellBmp, x0, y0);
+                using (var pen = new Pen(Color.FromArgb(215, 215, 220), 1f)) g.DrawRectangle(pen, x0, y0, sW, sH);
+                using (var bar = new SolidBrush(Color.FromArgb(248, 248, 250))) g.FillRectangle(bar, x0 + 1, y0 + bodyH, sW - 2, 27);
+                using (var tb = new SolidBrush(Color.FromArgb(24, 24, 30)))
+                    g.DrawString(string.Format("{0:D2}. {1}", i + 1, loc.Coats[cid]), lblF, tb, new RectangleF(x0 + 2, y0 + bodyH, sW - 4, 27), fmtC);
+            }
+            sheet.Save(path, ImageFormat.Png);
         }
     }
 

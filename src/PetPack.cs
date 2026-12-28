@@ -288,7 +288,7 @@ static class PetPackManager
                         else if (k == "author" && v.Length > 0) m.Author = v.Length > 64 ? v.Substring(0, 64) : v;
                         else if (k == "coat" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv < Characters.Count) m.Coat = iv;
                         else if (k == "size" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv < 5) m.Size = iv;
-                        else if (k == "power" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv < 8) m.PowerOverride = iv;
+                        else if (k == "power" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv < Characters.PowerOverrideCount) m.PowerOverride = iv;
                         else if (k == "idleToy" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv < IdleToys.Count) m.IdleToyMode = iv;
                         else if (k == "theme" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv < 3) m.Theme = iv;
                         else if (k == "cursorToy" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv < CursorToys.Count) m.CursorToy = iv;
@@ -426,7 +426,7 @@ static class PetPackManager
 
             var m = new PetPackManifest
             {
-                Name = "SnowballTest", Coat = Characters.RedPanda, Size = 3, PowerOverride = 2,
+                Name = "SnowballTest", Coat = Characters.Prismbara, Size = 3, PowerOverride = 13,
                 Theme = 1, CursorToy = CursorToys.PawPrint, WearGlasses = true,
                 ShadingMode = 1, OutlineStyle = 2, CustomFurRgb = 0x1188CC, CustomEyeRgb = 0x00E5FF,
                 ReactionMask = 0xAF, MarkerRgb = 0xE84B3C, MarkerSizeStep = 2, SafeClickClearance = true
@@ -437,7 +437,7 @@ static class PetPackManager
             string extracted, err;
             if (!ImportPackInternal(packFile, isolatedPacks, 1, out loaded, out extracted, out err))
                 throw new InvalidDataException("PetPack v2 import failed: " + err);
-            if (loaded.Coat != Characters.RedPanda || loaded.Size != 3 || !loaded.WearGlasses ||
+            if (loaded.Coat != Characters.Prismbara || loaded.Size != 3 || loaded.PowerOverride != 13 || !loaded.WearGlasses ||
                 loaded.CursorToy != CursorToys.PawPrint ||
                 loaded.ShadingMode != 1 || loaded.OutlineStyle != 2 ||
                 loaded.CustomFurRgb != 0x1188CC || loaded.CustomEyeRgb != 0x00E5FF ||

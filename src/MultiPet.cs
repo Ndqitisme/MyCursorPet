@@ -415,6 +415,12 @@ static class MultiPetSquad
         if (primaryCoat == Characters.Snowball) return slot == 1 ? Characters.Max : Characters.Gidget;
         if (primaryCoat == Characters.Chiikawa) return slot == 1 ? Characters.Hachiware : Characters.Usagi;
         if (primaryCoat == Characters.Voltpaw) return slot == 1 ? Characters.Emberfox : Characters.Frostbun;
+        if (primaryCoat == Characters.Tideguin) return slot == 1 ? Characters.Galewolf : Characters.Prismbara;
+        if (primaryCoat == Characters.Bloompan) return slot == 1 ? Characters.Solalion : Characters.Pulsechip;
+        if (primaryCoat == Characters.Galewolf) return slot == 1 ? Characters.Tideguin : Characters.Voltpaw;
+        if (primaryCoat == Characters.Solalion) return slot == 1 ? Characters.Emberfox : Characters.Bloompan;
+        if (primaryCoat == Characters.Pulsechip) return slot == 1 ? Characters.Voltpaw : Characters.Novahound;
+        if (primaryCoat == Characters.Prismbara) return slot == 1 ? Characters.Frostbun : Characters.Tideguin;
         if (primaryCoat == Characters.RedPanda) return slot == 1 ? Characters.RedFox : Characters.Capybara;
         if (primaryCoat == Characters.CoralCrab) return slot == 1 ? Characters.Penguin : Characters.Capybara;
         if (primaryCoat == Characters.RedFox) return slot == 1 ? Characters.RedPanda : Characters.GoldenDog;
@@ -422,10 +428,10 @@ static class MultiPetSquad
         if (primaryCoat == Characters.Penguin) return slot == 1 ? Characters.Capybara : Characters.CoralCrab;
         if (primaryCoat == Characters.GoldenDog) return slot == 1 ? Characters.RedFox : Characters.Capybara;
         int group = Characters.GroupOf(primaryCoat);
-        int start = Characters.GroupStart[group];
-        int count = Characters.GroupCount[group];
-        int rel = (primaryCoat - start + slot) % count;
-        return start + rel;
+        int[] members = Characters.GroupMembers[group];
+        int idx = Array.IndexOf(members, primaryCoat);
+        if (idx < 0) idx = 0;
+        return members[(idx + slot) % members.Length];
     }
 
     public static void RunSelfTest()
@@ -443,6 +449,11 @@ static class MultiPetSquad
                 PickCompanionCoat(Characters.CoralCrab, 1) != Characters.Penguin ||
                 PickCompanionCoat(Characters.CoralCrab, 2) != Characters.Capybara)
                 throw new InvalidDataException("Wild squad pairing mismatch");
+            if (PickCompanionCoat(Characters.Tideguin, 1) != Characters.Galewolf ||
+                PickCompanionCoat(Characters.Tideguin, 2) != Characters.Prismbara ||
+                PickCompanionCoat(Characters.Novahound, 1) != Characters.Tideguin ||
+                !Characters.IsHero(PickCompanionCoat(Characters.Duskclaw, 2)))
+                throw new InvalidDataException("Expanded Hero squad pairing mismatch");
             for (int f = 0; f < 4; f++)
             {
                 m1.StepAndRender(f * 0.032, 0.032, c1, 240, area, 1f, 1f, 1f, 1.0, false, true, 0, 0, 0, false, 640, 360, "idle", new Point(640, 360), IntPtr.Zero, true);
