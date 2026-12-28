@@ -277,6 +277,7 @@ internal sealed partial class Cat : IDisposable
         if (y < bottom) head += Axes.Camera.up * (bottom - y);
 
         for (int i = 0; i < 4; i++) SolveLeg(i, flat, mChest, mHips, isChibi, isSnowball);
+        ReachKeyboard();
         SolveTail(flat, mHips);
     }
 
@@ -3589,6 +3590,7 @@ internal sealed partial class Cat : IDisposable
         Solve();
         Palette();
         Build();
+        if (KeyboardOut) DrawKeyboard(g);
         Shadow(g);
         Paint(g);
         Accents(g);

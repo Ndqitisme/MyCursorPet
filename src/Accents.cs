@@ -25,6 +25,7 @@ internal sealed partial class Cat
 
     void DisposeAccents()
     {
+        DisposeKeyboard();
         if (shadowBrush != null) { shadowBrush.Dispose(); shadowBrush = null; }
         if (meowFont != null) { meowFont.Dispose(); meowFont = null; }
         if (meowFmt != null) { meowFmt.Dispose(); meowFmt = null; }
@@ -580,6 +581,7 @@ internal sealed partial class Cat
 
     void Accents(Graphics g)
     {
+        if (KeyboardOut) DrawKeyCaps(g);
         DrawYarnThread(g);
         if (p.idleToyShow > .02)
         {

@@ -120,7 +120,9 @@ partial class DesktopCat : Form
         public PointF aside;
         public int press, scroll, volume, toy, disabledReactions;
         public bool grab, busy, reset, toyReaction, typed, bongoOnType, wearGlasses, sweatDrop, safeClickClearance;
-        public string demo, customBubble;
+        public string demo, customBubble, keyText;
+        public int key;
+        public bool keyHeld;
         public double time, dt, musicPeak;
         public PetLookOptions look;
     }
@@ -1902,11 +1904,15 @@ partial class DesktopCat : Form
                     clearPublishedOverlays();
                     releaseSurface();
                 };
+                var keys = new KeySense();
+                Stopwatch clock = Stopwatch.StartNew();
                 win.OnRawInput = delegate(IntPtr lParam)
                 {
                     uint offset = (uint)(8 + 2 * IntPtr.Size), len = 64;
                     uint read = GetRawInputData(lParam, 0x10000003, rawBuf, ref len, offset);
-                    if (read == UInt32.MaxValue || read < offset + 8 || len > 64 || rawBuf[0] != 0) return;
+                    if (read == UInt32.MaxValue || read < offset + 8 || len > 64) return;
+                    if (rawBuf[0] == 1 && read >= offset + 16) keys.Read(rawBuf, (int)offset, BitConverter.ToInt64(rawBuf, 8) == 0, clock.Elapsed.TotalSeconds);
+                    if (rawBuf[0] != 0) return;
                     rawMouseEvents++;
                     int pos = (int)offset + 4;
                     ushort flags = BitConverter.ToUInt16(rawBuf, pos);
@@ -1922,10 +1928,10 @@ partial class DesktopCat : Form
                 if (!test)
                     RegisterRawInputDevices(new[] { new Device { page = 1, usage = 2, flags = 0x100, target = win.Handle } }, 1, (uint)Marshal.SizeOf(typeof(Device)));
 
-                Stopwatch clock = Stopwatch.StartNew();
                 double lastTime = 0, raiseAt = 0, senseAt = 0, audioSenseAt = 0, ctxSenseAt = 0, lastVolKey = -1, lastTypingAt = -100, fireworkUntil = -1;
                 int priorButtons = 0, priorVol = 0, frameCount = 0, highCpuStreak = 0;
                 var guard = new SpaceGuard();
+                bool seated = false;
                 Point dragAnchor = Point.Empty, prevStatsPt = Point.Empty;
                 bool dragging = false, ideActive = false, lowBattOrHot = false;
                 float lastRawPeak = 0f, musicPeakSmooth = 0f;
@@ -2150,12 +2156,20 @@ partial class DesktopCat : Form
                     }
 
                     bool typedThisFrame = false;
+                    KeySense.Stroke stroke = default(KeySense.Stroke);
                     if (!test)
                     {
                         bool volKeyHeld = Down(0xAF) || Down(0xAE) || Down(0xAD);
                         bool watchTyping = hideWhileTyping || bongoOnType;
+                        keys.Listen(win.Handle, bongoOnType && !hidePet);
                         uint li = DesktopSense.GetLastInputTime();
-                        if (li != lastInputTick)
+                        if (keys.Active)
+                        {
+                            if (hearing != HearingLevel.All || studioVisibleFlag || trayMenuVisibleFlag || queuedDemo != "") keys.Forget();
+                            else typedThisFrame = keys.Next(now, out stroke);
+                            if (typedThisFrame) lastTypingAt = now;
+                        }
+                        else if (li != lastInputTick)
                         {
                             lastInputTick = li;
                             if (hearing == HearingLevel.All && rawMouseEvents == 0 && watchTyping &&
@@ -2219,6 +2233,9 @@ partial class DesktopCat : Form
                         liveInput.toyReaction = toyReaction;
                         liveInput.typed = typedThisFrame;
                         liveInput.bongoOnType = bongoOnType;
+                        liveInput.key = stroke.Scan;
+                        liveInput.keyText = stroke.Text;
+                        liveInput.keyHeld = keys.Held;
                         liveInput.disabledReactions = (~reactionMask) & ReactionFlags.All;
                         liveInput.safeClickClearance = safeClickClearance;
                         liveInput.look = CurrentLook();
@@ -2336,11 +2353,12 @@ partial class DesktopCat : Form
                         // A pinned screenshot or the yarn ball already gives the pet a place of its own.
                         if (input.pointer == cursor.pos && ready && !studioVisibleFlag && !trayMenuVisibleFlag && (avoidText || findSpace))
                         {
-                            input.aside = guard.Step(now, dt, cursor.pos, curVis ? SpaceGuard.Classify(cursor.cursor) : PointerKind.Arrow,
-                                (edge & 1) != 0, (buttons & 1) != 0, frameVWheel != 0 || frameHWheel != 0, typedThisFrame,
+                            input.aside = guard.Step(now, dt, cursor.pos, curVis ? SpaceGuard.Classify(cursor.cursor) : (PointerKind?)null,
+                                (edge & 1) != 0, (buttons & 1) != 0, frameVWheel != 0 || frameHWheel != 0, typedThisFrame, seated,
                                 new PointF((float)stage.PetScreenX, (float)stage.PetScreenY), !hideFromCapture || tempExposeForCapture,
                                 sizeScales[Math.Max(0, Math.Min(sizeScales.Length - 1, selected))] * dpi, dpi, avoidText, findSpace);
                             if (guard.Selecting) input.grab = false;
+                            if (guard.Choosing) input.typed = false;
                         }
                         else
                         {
@@ -2397,6 +2415,7 @@ partial class DesktopCat : Form
                         coat, showBones, allowSleep, test, idleToyMode, lang, studioTheme, input, out pose);
                     bmpGraphics.Flush(FlushIntention.Sync);
                     DesktopSense.FlushGdi();
+                    seated = pose.state == "bongoPaws";
 
                     if (!fullscreenNow)
                         effects.Step(pose.state, input.time, Characters.Get(coat).VoiceCue, pose.hit, pose.voice);
@@ -2849,7 +2868,7 @@ partial class DesktopCat : Form
             if (bk.state != "bongoPaws")
                 throw new InvalidDataException("Live bongoOnType failed to enter bongoPaws: state=" + bk.state);
             bf.typed = false;
-            for (int s = 0; s < 65; s++) { bf.time += 0.02; bk.Step(bf); }
+            for (int s = 0; s < 215; s++) { bf.time += 0.02; bk.Step(bf); }
             if (bk.state != "sit")
                 throw new InvalidDataException("Live bongoOnType failed to exit to sit after timeout: state=" + bk.state);
         }

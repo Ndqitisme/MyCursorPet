@@ -328,6 +328,15 @@ internal sealed partial class Cat
         Palette();
         Build();
 
+        if (KeyboardOut && g != null)
+        {
+            g.ResetTransform();
+            g.TranslateTransform(drawX, drawY);
+            g.ScaleTransform(unit, unit);
+            DrawKeyboard(g);
+            g.Flush(FlushIntention.Sync); // the pet is blended straight into the same pixels next
+        }
+
         int dMinX = dstW, dMinY = dstH, dMaxX = -1, dMaxY = -1;
         ShadowDirect((int*)dibPixels, dstW, dstH, drawX, drawY, unit, ref dMinX, ref dMinY, ref dMaxX, ref dMaxY);
 
@@ -460,7 +469,7 @@ internal sealed partial class Cat
             }
         }
 
-        bool hasAccents = showBones || p.slapL > .02 || p.slapR > .02 || p.spinner > .02 || p.snooze > .02 ||
+        bool hasAccents = showBones || KeyboardOut || p.slapL > .02 || p.slapR > .02 || p.spinner > .02 || p.snooze > .02 ||
             p.hearts > .02 || p.stars > .02 || p.call > .02 || yarnRadius >= 3 || p.idleToyShow > .02 ||
             p.wearGlasses || p.sweatDrop || p.musicPeak > .05 || !string.IsNullOrEmpty(p.customBubble) ||
             p.snowDust > .02 || p.snowAngerFx > .02 || p.snowSparkle > .02;

@@ -10,7 +10,7 @@ internal enum HearingLevel { All, Administrator, Elsewhere }
 // Desktop awareness utilities unified from cat-cursor v1.4 & MyCursorPet:
 // - DwmFlush hardware VSync + timeBeginPeriod(1)
 // - Admin-window & Secure Desktop awareness (OpenInputDesktop + TokenElevation -> never false-fades in Admin apps!)
-// - Privacy-safe typing detection (GetLastInputInfo, never reads keys!)
+// - Privacy-safe typing detection (GetLastInputInfo, reads no keys; the pet's keyboard uses KeySense)
 // - Menu-open detection (GetGUIThreadInfo -> shrinks pet to 62% so menus stay clear)
 // - Fullscreen game/movie detection (SHQueryUserNotificationState == 2 || 3)
 // - Cached COM Windows Master Volume observer (zero per-tick COM Activate spam & leak-free try/finally!)

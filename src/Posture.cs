@@ -91,6 +91,7 @@ internal struct Posture
     public double musicPeak;
     public bool wearGlasses, sweatDrop;
     public string customBubble;
+    public Keyboard desk;
 
     public V Foot(int i) { return i==0?fl:i==1?fr:i==2?bl:br; }
     public double Curl(int i) { return i==0?curlFL:i==1?curlFR:i==2?curlBL:curlBR; }

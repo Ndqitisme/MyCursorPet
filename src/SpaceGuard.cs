@@ -17,12 +17,19 @@ sealed class SpaceGuard
     PointF offset, parked;
     PointF? found;
     Point anchor, last;
-    double textFor, arrowFor, stillSince, sampledAt = -10;
+    double textFor, arrowFor, stillSince, sampledAt = -10, typingUntil;
     bool yielding, selecting, wantSample = true;
     volatile bool sampling;
     int generation;
+    int keys;       // pressed since the page was last looked at
+    int arrivals;   // looks in a row that found fresh typing at the pet
+    int[] page;     // the page at the previous look, in cells of pageArea
+    Rectangle pageArea;
 
     public bool Selecting { get { return selecting; } }
+
+    // Typing has begun but the place for it is still being picked: the keyboard stays away until it is known.
+    public bool Choosing { get; private set; }
 
     public static PointerKind Classify(IntPtr cursor)
     {
@@ -36,8 +43,8 @@ sealed class SpaceGuard
     public void Reset()
     {
         offset = PointF.Empty;
-        textFor = arrowFor = 0;
-        yielding = selecting = false;
+        textFor = arrowFor = typingUntil = 0;
+        yielding = selecting = Choosing = false;
         Forget();
     }
 
@@ -47,11 +54,27 @@ sealed class SpaceGuard
         wantSample = true;
     }
 
-    public PointF Step(double now, double dt, Point cursor, PointerKind kind, bool pressed, bool held, bool scrolled, bool typed,
+    // A null kind means the pointer is hidden, which many editors do while the user types.
+    public PointF Step(double now, double dt, Point cursor, PointerKind? kind, bool pressed, bool held, bool scrolled, bool typed, bool seated,
         PointF pet, bool petInCapture, float unit, float dpi, bool avoidText, bool findSpace)
     {
-        if (kind == PointerKind.Arrow) { arrowFor += dt; textFor = 0; }
-        else { textFor += dt; arrowFor = 0; }
+        double slack = now < typingUntil ? Kitten.PointerSlack * dpi : 3;
+        bool pointerMoved = Distance(cursor, last) > slack;
+        if (pointerMoved || pressed || scrolled) { typingUntil = 0; Choosing = false; }
+        else if (typed)
+        {
+            if (now >= typingUntil) { Choosing = findSpace && (wantSample || sampling); page = null; }
+            keys++;
+            typingUntil = now + Kitten.KeyboardHold;
+        }
+        // Once seated the pet keeps its place, and only the user's own text arriving there makes it move.
+        bool typing = now < typingUntil;
+
+        // A pointer that is not being moved says nothing new, whatever shape the program gives it meanwhile.
+        if (pointerMoved) stillSince = now;
+        if (typing || now - stillSince > .5) { }
+        else if (kind == PointerKind.Arrow) { arrowFor += dt; textFor = 0; }
+        else if (kind.HasValue) { textFor += dt; arrowFor = 0; }
         // The pointer flickers between the I-beam and the arrow from line to line, so leaving takes longer than entering.
         if (textFor > .12) yielding = true;
         else if (arrowFor > .30) yielding = false;
@@ -69,7 +92,7 @@ sealed class SpaceGuard
             return offset;
         }
 
-        if (Math.Abs(cursor.X - last.X) + Math.Abs(cursor.Y - last.Y) > 3 || scrolled)
+        if (pointerMoved || scrolled)
         {
             last = cursor; stillSince = now;
             if (scrolled || Distance(cursor, anchor) > 48 * dpi) Forget();
@@ -78,17 +101,26 @@ sealed class SpaceGuard
         PointF? spot = null;
         if (findSpace)
         {
-            lock (gate) spot = found;
-            if (typed && now - sampledAt > 3) wantSample = true; // the page grows under the pet while it is being written
-            if (wantSample && !held && !sampling && now - stillSince > .55 && now - sampledAt > 1.0)
+            Point from;
+            lock (gate) { spot = found; from = anchor; }
+            if (wantSample && !held && !sampling && (Choosing || !typing && now - stillSince > .55 && now - sampledAt > 1.0))
             {
-                sampledAt = now; wantSample = false; anchor = cursor;
-                Sample(cursor, pet, petInCapture, unit, dpi, avoidText && yielding);
+                sampledAt = now; wantSample = false;
+                Sample(cursor, pet, petInCapture, unit, dpi, avoidText && yielding, 0);
             }
+            else if (Choosing) Choosing = sampling;
+            else if (typing && seated && keys > 0 && !petInCapture && !sampling && now - sampledAt > .6)
+            {
+                sampledAt = now;
+                Sample(cursor, pet, false, unit, dpi, false, keys);
+                keys = 0;
+            }
+            if (spot.HasValue) spot = new PointF(spot.Value.X - from.X, spot.Value.Y - from.Y);
         }
+        else Choosing = false;
 
         PointF goal = PointF.Empty;
-        if (spot.HasValue) goal = new PointF(spot.Value.X - anchor.X, spot.Value.Y - anchor.Y);
+        if (spot.HasValue) goal = spot.Value;
         else if (avoidText && yielding) goal = Aside(cursor, unit, dpi, Screen.FromPoint(cursor).WorkingArea);
 
         float gx = goal.X - offset.X, gy = goal.Y - offset.Y;
@@ -105,17 +137,18 @@ sealed class SpaceGuard
         return new PointF(0, cursor.Y + under + Below * unit <= work.Bottom ? under : -(18 * dpi + Below * unit));
     }
 
-    static double Distance(Point a, Point b)
+    static double Distance(PointF a, PointF b)
     {
         double x = a.X - b.X, y = a.Y - b.Y;
         return Math.Sqrt(x * x + y * y);
     }
 
     // Reading the desktop waits for the compositor, so it never runs on the render thread. Nothing is kept or sent.
-    void Sample(Point cursor, PointF pet, bool petInCapture, float unit, float dpi, bool overText)
+    void Sample(Point cursor, PointF pet, bool petInCapture, float unit, float dpi, bool overText, int typedKeys)
     {
+        bool writing = typedKeys > 0, room = Choosing;
         int ticket;
-        lock (gate) ticket = generation;
+        lock (gate) { ticket = generation; if (!writing) anchor = cursor; }
         sampling = true;
         bool away = !offset.IsEmpty;
         var area = Rectangle.Intersect(Screen.FromPoint(cursor).WorkingArea,
@@ -126,29 +159,81 @@ sealed class SpaceGuard
             try
             {
                 int[] pixels = Grab(area);
-                if (pixels != null) spot = Choose(pixels, area, cursor, pet, petInCapture, away, unit, dpi, overText);
+                if (pixels != null)
+                    spot = writing ? Escape(pixels, area, cursor, pet, unit, dpi, typedKeys) : Choose(pixels, area, cursor, pet, petInCapture, away, unit, dpi, overText, room);
             }
             catch (OutOfMemoryException) { }
             finally
             {
-                lock (gate) if (ticket == generation) found = spot;
+                lock (gate)
+                    if (ticket == generation && (spot.HasValue || !writing))
+                    {
+                        found = spot; anchor = cursor;
+                    }
                 sampling = false;
             }
         });
     }
 
-    const double Blank = .010;
-
-    // Finds the emptiest standing place near the pointer. Null leaves the pet where it would stand anyway.
-    internal static PointF? Choose(int[] pixels, Rectangle area, Point cursor, PointF pet, bool petInCapture, bool away, float unit, float dpi, bool overText)
+    // Text the user types shows up as a small patch that fits the keys pressed since the last look. Anything larger is
+    // the page scrolling or a program printing, which is no reason to leave. Two looks in a row rule out a coincidence.
+    PointF? Escape(int[] pixels, Rectangle area, Point cursor, PointF pet, float unit, float dpi, int typedKeys)
     {
-        const int Cell = 8;
         int cols = area.Width / Cell, rows = area.Height / Cell;
         if (cols < 4 || rows < 4) return null;
+        int[] before = pageArea == area ? page : null, now = Detail(pixels, area, cols, rows);
+        page = now; pageArea = area;
+        if (before == null) { arrivals = 0; return null; }
+        float half = HalfWidth * unit, near = 20 * dpi;
+        int fresh = 0, atPet = 0;
+        for (int r = 0; r < rows; r++)
+            for (int c = 0; c < cols; c++)
+            {
+                if (now[r * cols + c] == 0 || before[r * cols + c] != 0) continue;
+                fresh++;
+                float x = area.X + (c + .5f) * Cell, y = area.Y + (r + .5f) * Cell;
+                if (x > pet.X - half - near && x < pet.X + half && y > pet.Y - Above * unit && y < pet.Y + Below * unit) atPet++;
+            }
+        const double Letter = 5; // cells one character may touch at 96 dpi, generously
+        if (atPet == 0 || fresh > (typedKeys + 3) * Letter * dpi * dpi) { arrivals = 0; return null; }
+        if (++arrivals < 2) return null;
+        arrivals = 0; page = null;
+        return Choose(pixels, area, cursor, pet, false, true, unit, dpi, false, true);
+    }
+
+    const double Blank = .010;
+    const int Cell = 8;
+
+    static int[] Detail(int[] pixels, Rectangle area, int cols, int rows)
+    {
         var cells = new int[cols * rows];
         for (int r = 0; r < rows; r++)
             for (int c = 0; c < cols; c++)
                 cells[r * cols + c] = Edges(pixels, area.Width, area.Height, c * Cell, r * Cell, Cell);
+        return cells;
+    }
+
+    static int[] Totals(int[] cells, int cols, int rows)
+    {
+        var sum = new int[(cols + 1) * (rows + 1)];
+        for (int r = 0; r < rows; r++)
+        {
+            int run = 0;
+            for (int c = 0; c < cols; c++)
+            {
+                run += cells[r * cols + c];
+                sum[(r + 1) * (cols + 1) + c + 1] = sum[r * (cols + 1) + c + 1] + run;
+            }
+        }
+        return sum;
+    }
+
+    // Finds the emptiest standing place near the pointer. Null leaves the pet where it would stand anyway.
+    internal static PointF? Choose(int[] pixels, Rectangle area, Point cursor, PointF pet, bool petInCapture, bool away, float unit, float dpi, bool overText, bool writing)
+    {
+        int cols = area.Width / Cell, rows = area.Height / Cell;
+        if (cols < 4 || rows < 4) return null;
+        int[] cells = Detail(pixels, area, cols, rows);
 
         float left = HalfWidth * unit, top = Above * unit, bottom = Below * unit;
         if (petInCapture)
@@ -163,20 +248,11 @@ sealed class SpaceGuard
             }
         }
 
-        var sum = new int[(cols + 1) * (rows + 1)];
-        for (int r = 0; r < rows; r++)
-        {
-            int run = 0;
-            for (int c = 0; c < cols; c++)
-            {
-                run += cells[r * cols + c];
-                sum[(r + 1) * (cols + 1) + c + 1] = sum[r * (cols + 1) + c + 1] + run;
-            }
-        }
+        int[] sum = Totals(cells, cols, rows);
 
         float cx = cursor.X - area.X, cy = cursor.Y - area.Y, keep = 16 * dpi;
         float px = pet.X - area.X, py = pet.Y - area.Y;
-        double here = Busy(sum, cols, rows, Cell, px, py, left, top, bottom);
+        double here = Busy(sum, cols, rows, px, py, left, top, bottom);
         if (here <= Blank)
         {
             // Already clear: stay put, whether beside the pointer or in a place found earlier.
@@ -190,13 +266,17 @@ sealed class SpaceGuard
             for (float x = left; x + left <= area.Width; x += Cell * 2)
             {
                 if (Touches(x, y, left, top, bottom, cx, cy, keep)) continue;
-                double busy = Busy(sum, cols, rows, Cell, x, y, left, top, bottom);
+                double busy = Busy(sum, cols, rows, x, y, left, top, bottom);
                 double far = Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / (300 * unit);
                 double cost = busy + .06 * far;
+                // Writing runs on to the right and down: leave it room, or the pet would be moving again a line later.
+                if (writing) cost += .1 * Math.Min(1, Busy(sum, cols, rows, x - left, y, left * 2, top * 2, bottom) / Blank);
                 if (cost < bestCost) { bestCost = cost; bestBusy = busy; best = new PointF(area.X + x, area.Y + y); }
             }
         bool worthIt = bestCost < double.MaxValue && (bestBusy <= Blank || bestBusy < here * .4);
-        return worthIt ? (PointF?)best : null;
+        if (worthIt) return best;
+        // Nowhere better: stay rather than walk back beside the pointer.
+        return away && !Touches(px, py, left, top, bottom, cx, cy, keep) ? (PointF?)pet : null;
     }
 
     static bool Touches(float x, float y, float half, float top, float bottom, float cx, float cy, float keep)
@@ -205,14 +285,14 @@ sealed class SpaceGuard
     }
 
     // Share of the silhouette that sits on visible detail, 0..1.
-    static double Busy(int[] sum, int cols, int rows, int cell, double x, double y, float half, float top, float bottom)
+    static double Busy(int[] sum, int cols, int rows, double x, double y, float half, float top, float bottom)
     {
-        int c0 = Clamp((int)((x - half) / cell), cols), c1 = Clamp((int)Math.Ceiling((x + half) / cell), cols);
-        int r0 = Clamp((int)((y - top) / cell), rows), r1 = Clamp((int)Math.Ceiling((y + bottom) / cell), rows);
+        int c0 = Clamp((int)((x - half) / Cell), cols), c1 = Clamp((int)Math.Ceiling((x + half) / Cell), cols);
+        int r0 = Clamp((int)((y - top) / Cell), rows), r1 = Clamp((int)Math.Ceiling((y + bottom) / Cell), rows);
         if (c1 <= c0 || r1 <= r0) return 1;
         int w = cols + 1;
         int hits = sum[r1 * w + c1] - sum[r0 * w + c1] - sum[r1 * w + c0] + sum[r0 * w + c0];
-        return hits / (double)((c1 - c0) * (r1 - r0) * (cell / 2) * (cell / 2));
+        return hits / (double)((c1 - c0) * (r1 - r0) * (Cell / 2) * (Cell / 2));
     }
 
     static int Clamp(int v, int max) { return v < 0 ? 0 : v > max ? max : v; }
@@ -265,16 +345,16 @@ sealed class SpaceGuard
         var beside = new PointF(cursor.X + 30, cursor.Y + 16);
         var page = new int[W * H];
         for (int i = 0; i < page.Length; i++) page[i] = 0xFFFFFF;
-        if (Choose(page, area, cursor, beside, false, false, 1f, 1f, false) != null)
+        if (Choose(page, area, cursor, beside, false, false, 1f, 1f, false, false) != null)
             throw new InvalidOperationException("SpaceGuard moved the pet off an empty page");
         // Lines of text everywhere except the right-hand margin.
         for (int y = 0; y < H; y++)
             for (int x = 0; x < 420; x++)
                 if (y % 18 < 9 && x % 6 < 2) page[y * W + x] = 0;
-        PointF? spot = Choose(page, area, cursor, beside, false, false, 1f, 1f, false);
+        PointF? spot = Choose(page, area, cursor, beside, false, false, 1f, 1f, false, false);
         if (spot == null || spot.Value.X - HalfWidth < 100 + 420 - 8)
             throw new InvalidOperationException("SpaceGuard ignored the empty margin: " + spot);
-        if (Choose(page, area, cursor, spot.Value, false, true, 1f, 1f, false) != spot)
+        if (Choose(page, area, cursor, spot.Value, false, true, 1f, 1f, false, false) != spot)
             throw new InvalidOperationException("SpaceGuard left a clear place it had already found");
 
         // Over text the pet stands clear of the line; a selection holds it still; leaving the text brings it back.
@@ -283,13 +363,19 @@ sealed class SpaceGuard
         var p = new Point(work.X + work.Width / 2, work.Y + work.Height / 3);
         double t = 1;
         PointF o = PointF.Empty;
-        for (int i = 0; i < 60; i++) o = guard.Step(t += .016, .016, p, PointerKind.Text, false, false, false, false, p, false, 1f, 1f, true, false);
+        for (int i = 0; i < 60; i++) o = guard.Step(t += .016, .016, p, PointerKind.Text, false, false, false, false, false, p, false, 1f, 1f, true, false);
         if (o.Y - Above < 20) throw new InvalidOperationException("SpaceGuard covers the line under the pointer: " + o);
         float stand = p.X + o.X;
-        guard.Step(t += .016, .016, p, PointerKind.Text, true, true, false, false, p, false, 1f, 1f, true, false);
-        for (int i = 0; i < 40; i++) { p.X += 5; o = guard.Step(t += .016, .016, p, PointerKind.Text, false, true, false, false, p, false, 1f, 1f, true, false); }
+        guard.Step(t += .016, .016, p, PointerKind.Text, true, true, false, false, false, p, false, 1f, 1f, true, false);
+        for (int i = 0; i < 40; i++) { p.X += 5; o = guard.Step(t += .016, .016, p, PointerKind.Text, false, true, false, false, false, p, false, 1f, 1f, true, false); }
         if (!guard.Selecting || Math.Abs(p.X + o.X - stand) > .5f) throw new InvalidOperationException("SpaceGuard followed a text selection");
-        for (int i = 0; i < 90; i++) o = guard.Step(t += .016, .016, p, PointerKind.Arrow, false, false, false, false, p, false, 1f, 1f, true, false);
+        // Typing holds the pet in place even though the editor changes or hides the pointer.
+        for (int i = 0; i < 60; i++) o = guard.Step(t += .016, .016, p, PointerKind.Text, false, false, false, false, false, p, false, 1f, 1f, true, false);
+        PointF held = o;
+        for (int i = 0; i < 90; i++) o = guard.Step(t += .016, .016, p, i < 45 ? PointerKind.Arrow : (PointerKind?)null, false, false, false, i % 9 == 0, false, p, false, 1f, 1f, true, false);
+        if (Distance(o, held) > .5) throw new InvalidOperationException("SpaceGuard moved the pet while typing: " + o);
+        t += Kitten.KeyboardHold;
+        for (int i = 0; i < 90; i++) o = guard.Step(t += .016, .016, i < 40 ? new Point(p.X += 4, p.Y) : p, PointerKind.Arrow, false, false, false, false, false, p, false, 1f, 1f, true, false);
         if (guard.Selecting || !o.IsEmpty) throw new InvalidOperationException("SpaceGuard did not release the pet: " + o);
     }
 

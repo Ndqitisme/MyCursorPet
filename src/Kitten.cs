@@ -22,6 +22,9 @@ internal struct FrameInput
     public int press,scroll,volume,toy,idleToyMode,coat,disabledReactions;
     public bool grab,busy,reset,fastRest,toyReaction,allowSleep,typed,bongoOnType,wearGlasses,sweatDrop,safeClickClearance;
     public string demo,customBubble;
+    public int key; // scan code of the key typed this frame, 0 when it must not be shown
+    public string keyText;
+    public bool keyHeld;
 }
 
 internal sealed partial class Kitten
@@ -51,7 +54,11 @@ internal sealed partial class Kitten
     double prevUnit,windSmooth,calmTime,playFrom,playFor,idleToyClock,idleToyFade;
     double snowPsychoClock,snowPsychoNext,snowPsychoDur,snowNoseClock,snowNoseNext;
     int snowMoodVariant;
-    double driftCooldown,bongoHoldTime,bongoTapAge;
+    double driftCooldown,bongoHoldTime,bongoTapAge,pointerStill,placeStill;
+    internal const double KeyboardHold=4; // seconds the keyboard stays out after the last key
+    internal const double PointerSlack=6; // pixels at 96 dpi the mouse may tremble while the keyboard is out
+    readonly Keyboard desk=new Keyboard();
+    V pointerAnchor,place;
     int paw,pending,wheelSign,blinkKind,earTwitchSide,activeToy,activeIdleToy,activeCoat=Characters.Solalion;
     int driftSign=1,bongoSide=1;
     string action,manual;
@@ -75,7 +82,7 @@ internal sealed partial class Kitten
         swatTime=tapDelay=queued=volume=duration=stillTime=0;calling=-1;
         earSpring=earVel=prevSpeed=peakCursorSpeed=gaitMix=0;
         jumpFrom=jumpTo=point;jumpSlideVel=new V();driftSlideVel=new V();jumpDuration=.58;jumpHeight=44;jumpYaw=path.yaw;pounceCooldown=0;
-        driftCooldown=0;driftSign=1;driftPreview=false;bongoHoldTime=bongoTapAge=0;bongoSide=1;
+        driftCooldown=0;driftSign=1;driftPreview=false;bongoHoldTime=bongoTapAge=0;bongoSide=1;pointerStill=placeStill=1;pointerAnchor=new V(double.NaN,0,0);desk.Reset();
         runApproachTime=0;idleQuirkCooldown=6;idleQuirkAt=0;
         petCharge=petPhase=petLean=startleCooldown=sleepPeek=pupilSmooth=0;energy=.85;
         blinkTimer=0;nextBlink=2.6;blinkDur=.18;blinkKind=0;
@@ -693,20 +700,32 @@ internal sealed partial class Kitten
         if(!allowVol&&f.volume==0)queued=0;
         OverlayVoice(f.volume,dt);
         bool willHold=(f.grab||manual=="stretch")&&!playing&&!pouncing&&!petting&&!startling&&!adv;
-        // Organic Trigger A: Privacy-safe Bongo Paws drumming while user types!
-        if(!f.fastRest&&f.bongoOnType&&f.typed&&!playing&&!pouncing&&!startling&&!willHold&&
+        // The keyboard comes out for typing and goes away as soon as the mouse is used.
+        if(double.IsNaN(pointerAnchor.x))pointerAnchor=pixels;
+        bool pointerMoved=(pixels-pointerAnchor).Length>(bongo?PointerSlack:1.5)*(f.dpi>0?f.dpi:1);
+        if(pointerMoved||!bongo)
+        {
+            pointerStill=pointerMoved?0:pointerStill+dt;
+            if(pointerMoved)pointerAnchor=pixels;
+        }
+        // On its way to another place it arrives first, or the keyboard would come out and go away again mid-walk.
+        placeStill=(watch-place).Length>.01?0:placeStill+dt;
+        place=watch;
+        bool settled=bongo||pointerStill>.25&&placeStill>.25&&(path.curb<9||visibleGap<=path.RestRadius+(stepAside?8:40));
+        if(!f.fastRest&&f.bongoOnType&&f.typed&&settled&&!pointerMoved&&!playing&&!pouncing&&!startling&&!willHold&&
             action!="roll"&&(manual==""||idleQuirkPlaying)&&(!adv||action=="bongoPaws"||idleQuirkPlaying))
         {
             idleQuirkPlaying=false;
             manual="";
             driftPreview=false;
-            bongoSide=-bongoSide;
+            bongoSide=desk.Press(f.key,f.keyText);
             bongoTapAge=0;
-            bongoHoldTime=1.15;
+            bongoHoldTime=KeyboardHold;
             petCharge=0;
             path.pivoting=false;
             if(action!="bongoPaws")
             {
+                pointerAnchor=pixels;
                 Change("bongoPaws",.12);
                 age=0;
             }
@@ -717,9 +736,10 @@ internal sealed partial class Kitten
         {
             bongoTapAge+=dt;
             bongoHoldTime-=dt;
-            if(bongoHoldTime<=0||moved||eventNow||!f.bongoOnType)
+            if(bongoHoldTime<=0||moved||pointerMoved||eventNow||!f.bongoOnType)
             {
-                if(moved||eventNow)
+                path.LandAt(path.center,path.yaw,new V());
+                if(moved||pointerMoved||eventNow)
                 {
                     Change("idle",.18);
                 }
@@ -733,6 +753,17 @@ internal sealed partial class Kitten
                 adv=false;
             }
         }
+        else if(bongo&&(bongoTapAge+=dt)>.145)
+        {
+            bongoSide=desk.Press(16+rng.Next(10)+14*rng.Next(2),null);
+            bongoTapAge=0;
+        }
+        if(bongo)
+        {
+            double facing=Math.Sin(path.yaw)>=0?.24:-.24;
+            path.yaw+=Ease.Delta(facing-path.yaw)*Ease.Follow(9,dt);
+        }
+        desk.Step(dt,bongo,f.keyHeld);
         // Organic Trigger B: High-speed >135-deg cursor reversal -> anime power Drift brake!
         if(allowPounce&&!f.fastRest&&driftCooldown<=0&&!playing&&!pouncing&&!petting&&!startling&&!adv&&
             !willHold&&action!="roll"&&action!="sleep"&&action!="wake"&&manual==""&&shakes.Count<2&&
@@ -1067,9 +1098,12 @@ internal sealed partial class Kitten
             case "bellyFlop": return Moves.BellyFlop(Ease.Limit(age/2.65));
             case "victoryDance": return Moves.VictoryDance(Ease.Limit(age/2.50));
             case "edgePeek": return Moves.EdgePeek(Ease.Limit(age/2.40));
-            case "bongoPaws": return manual=="bongoPaws"
-                ? Moves.BongoPaws(age%.145,((int)Math.Floor(age/.145)&1)==0?1:-1)
-                : Moves.BongoPaws(bongoTapAge,bongoSide);
+            case "bongoPaws":
+            {
+                Posture tp=Moves.BongoPaws(bongoTapAge,bongoSide);
+                tp.slapL=tp.slapR=0;
+                return tp;
+            }
             case "heroHover": return Moves.HeroHover(Ease.Limit(age/2.50),activeCoat);
             default: return Moves.Idle(age);
         }
@@ -1582,6 +1616,8 @@ internal sealed partial class Kitten
         double dt=Ease.Bound(f.dt,.001,.06);
         double unit=f.unit>0?f.unit:1;
         V pixels=new V(f.x,0,f.y);
+        // Typing shakes the desk: a mouse that only trembles has not been used, so the pet stays at its keyboard.
+        if(action=="bongoPaws"&&!f.reset&&(pixels-pointerAnchor).Length<=PointerSlack*(f.dpi>0?f.dpi:1))pixels=pointerAnchor;
         V aside=Plane(new V(f.asideX,0,f.asideY),unit);
         V point=Plane(pixels,unit)+aside;
         watch=new V()-aside;
@@ -1683,6 +1719,7 @@ internal sealed partial class Kitten
         p.wearGlasses=f.wearGlasses;
         p.sweatDrop=f.sweatDrop;
         p.customBubble=f.customBubble;
+        p.desk=desk;
         if(f.musicPeak>0.04&&action!="sleep")
         {
             double mp=Ease.Limit(f.musicPeak);

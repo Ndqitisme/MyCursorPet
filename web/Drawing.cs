@@ -47,11 +47,14 @@ namespace System.Drawing
         }
     }
 
+    internal enum FlushIntention { Flush, Sync }
+
     internal sealed class Graphics
     {
         public readonly CommandList Commands = new CommandList();
         readonly GraphicsPath shape = new GraphicsPath();
 
+        public void Flush(FlushIntention intention) { } // commands are replayed after the pixels; nothing to wait for
         public void ResetTransform() { Commands.Add(Op.Reset); }
         public void TranslateTransform(float x, float y) { Commands.Add(Op.Transform, 1, 0, 0, 1, x, y); }
         public void ScaleTransform(float x, float y) { Commands.Add(Op.Transform, x, 0, 0, y, 0, 0); }

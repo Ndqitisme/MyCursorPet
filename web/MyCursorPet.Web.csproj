@@ -13,6 +13,6 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Character core shared with the Windows app. Drawing.cs supplies System.Drawing for it. -->
-    <Compile Include="..\src\Cat.cs;..\src\Fur.cs;..\src\Surface.cs;..\src\Characters.cs;..\src\Posture.cs;..\src\Pursuit.cs;..\src\Footwork.cs;..\src\Movement.cs;..\src\Gestures.cs;..\src\Kitten.cs;..\src\Accents.cs;..\src\IdleToys.cs" LinkBase="core" />
+    <Compile Include="..\src\Cat.cs;..\src\Fur.cs;..\src\Surface.cs;..\src\Characters.cs;..\src\Posture.cs;..\src\Pursuit.cs;..\src\Footwork.cs;..\src\Movement.cs;..\src\Gestures.cs;..\src\Kitten.cs;..\src\Keyboard.cs;..\src\Accents.cs;..\src\IdleToys.cs" LinkBase="core" />
   </ItemGroup>
 </Project>

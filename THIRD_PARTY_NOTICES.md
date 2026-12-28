@@ -6,9 +6,8 @@ Nguồn: https://github.com/miniongk/PawCursor.
 
 Dùng ở đâu:
 
-- Hình và âm thanh của các skin `paw-black`, `paw-orange`, `paw-white`, `paw-calico`, `paw-silver`, `paw-tabby`, `paw-siamese`. Hình được dựng bằng chính mã vẽ mèo của PawCursor qua `tools/pawcursor-import`. Riêng `step.wav` do dự án này tạo.
-- Hình con trỏ đồ chơi trong `apps/desktop-win/assets/pointers` và `apps/desktop-mac/Resources/pointers`.
-- Ý tưởng và một phần con số của các động tác phụ (vuốt ve, rửa mặt, nhồi chân, gãi tai, ngó con bọ, nhảy vồ, giật mình) và của phần đọc trạng thái máy trên Windows.
+- Phần chuyển động và dựng hình mèo 3D trong `src/`: `Pursuit.cs`, `Movement.cs`, `Posture.cs`, `Footwork.cs`, `Surface.cs`, `Gestures.cs`, `Kitten.cs`, `Accents.cs`. Các tệp này bắt đầu từ mã của PawCursor (bản phát hành theo giấy phép MIT) và đã được dự án sửa đổi, mở rộng.
+- 11 tệp âm thanh trong `sounds/`: `both`, `chirp`, `drop`, `fall`, `meow`, `pat`, `purr`, `roll`, `rub`, `sleep`, `tap`.
 
 ```
 MIT License
