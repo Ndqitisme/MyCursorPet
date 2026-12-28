@@ -62,13 +62,20 @@ sealed class YarnBall : IDisposable
     double x, y, vx, vy, spin, lx, ly, dpi = 1.0;
     double batCooldown;
     int autoBatsRemaining;
-    bool grabbed, gone, captureHidden, tempHidden, visible, affinitySet, appliedCapHide;
+    bool grabbed, gone, captureHidden, tempHidden, visible, affinitySet, appliedCapHide, justShown;
     const double R = 17.0;
 
     public bool Present { get { return win != null && win.Handle != IntPtr.Zero; } }
     public bool Held { get { return grabbed; } }
     public bool Moving { get { return Present && !tempHidden && (grabbed || Math.Sqrt(vx * vx + vy * vy) > 3.0); } }
     public Point Position { get { return new Point((int)Math.Round(x), (int)Math.Round(y)); } }
+
+    public bool ConsumeJustShown()
+    {
+        bool v = justShown;
+        justShown = false;
+        return v;
+    }
 
     public void SetTemporarilyHidden(bool hide)
     {
@@ -85,6 +92,7 @@ sealed class YarnBall : IDisposable
             {
                 ShowWindow(win.Handle, 8);
                 visible = true;
+                justShown = true;
                 if (!affinitySet || appliedCapHide != captureHidden)
                     SetCaptureHide(captureHidden);
             }
@@ -107,7 +115,7 @@ sealed class YarnBall : IDisposable
         }
     }
 
-    public void Toss(Point cursor, float monDpi, bool hideFromCapture, int theme)
+    public void Toss(Point cursor, float monDpi, bool hideFromCapture, int theme, bool keepBehindTopMostPanels = false)
     {
         dpi = Math.Max(1f, monDpi);
         gone = false;
@@ -134,9 +142,11 @@ sealed class YarnBall : IDisposable
         lastTheme = theme;
         if (Paint(theme))
         {
+            if (keepBehindTopMostPanels)
+                SetWindowPos(win.Handle, new IntPtr(-2), 0, 0, 0, 0, 0x041B);
             ShowWindow(win.Handle, 8);
             visible = true;
-            SetWindowPos(win.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+            justShown = true;
             if (!tempHidden && win != null && win.Handle != IntPtr.Zero)
             {
                 appliedCapHide = captureHidden;
@@ -253,6 +263,7 @@ sealed class YarnBall : IDisposable
             {
                 ShowWindow(win.Handle, 8);
                 visible = true;
+                justShown = true;
             }
         }
     }
@@ -261,6 +272,22 @@ sealed class YarnBall : IDisposable
     {
         if (win != null && win.Handle != IntPtr.Zero && !tempHidden)
             SetWindowPos(win.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+    }
+
+    public void RaiseBehind(IntPtr afterHwnd)
+    {
+        if (win != null && win.Handle != IntPtr.Zero && !tempHidden && afterHwnd != IntPtr.Zero)
+        {
+            if (!DesktopSense.IsWindowTopMost(win.Handle))
+                SetWindowPos(win.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+            SetWindowPos(win.Handle, afterHwnd, 0, 0, 0, 0, 0x041B);
+        }
+    }
+
+    public void DemoteBelowTopMost()
+    {
+        if (win != null && win.Handle != IntPtr.Zero && !tempHidden && DesktopSense.IsWindowTopMost(win.Handle))
+            SetWindowPos(win.Handle, new IntPtr(-2), 0, 0, 0, 0, 0x041B);
     }
 
     void EnsureSurface(int n)

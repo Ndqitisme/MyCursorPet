@@ -1,7 +1,7 @@
-// <script src="/pet/pet.js" data-pet="paw-orange" data-scale="1" async></script>
+// <script src="/pet/pet.js" data-pet="solalion" data-scale="1" async></script>
 (() => {
   const script = document.currentScript;
-  const pet = script.dataset.pet || 'paw-orange';
+  const pet = script.dataset.pet || 'solalion';
   const scale = Number(script.dataset.scale || 1);
 
   if (script.dataset.motion !== 'always' && matchMedia('(prefers-reduced-motion: reduce)').matches) {

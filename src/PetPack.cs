@@ -13,7 +13,7 @@ sealed class PetPackManifest
 {
     public string Name = "MyCursorPet Pack";
     public string Author = "Community";
-    public int Coat = Characters.Snowball;
+    public int Coat = Characters.Solalion;
     public int Size = 2;
     public int PowerOverride = 0;
     public int IdleToyMode = IdleToys.Any;

@@ -2728,9 +2728,16 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
     Point lastOrigin;
     Size lastSize;
     byte lastOpacity = 255;
-    bool visible, affinitySet, currentHide;
+    bool visible, affinitySet, currentHide, justShown;
 
     public bool Active { get { return visible; } }
+
+    public bool ConsumeJustShown()
+    {
+        bool v = justShown;
+        justShown = false;
+        return v;
+    }
 
     void EnsureWindow()
     {
@@ -2829,10 +2836,20 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
         if (visible && Handle != IntPtr.Zero) { ShowWindow(Handle, 0); visible = false; }
     }
 
+    public void RaiseTopMost()
+    {
+        if (visible && Handle != IntPtr.Zero)
+            SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+    }
+
     public void RaiseBehind(IntPtr petHwnd)
     {
         if (visible && Handle != IntPtr.Zero && petHwnd != IntPtr.Zero)
+        {
+            if (!DesktopSense.IsWindowTopMost(Handle))
+                SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
             SetWindowPos(Handle, petHwnd, 0, 0, 0, 0, 0x041B);
+        }
     }
 
     public void Step(
@@ -2923,7 +2940,8 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
             {
                 ShowWindow(Handle, 8);
                 visible = true;
-                if (petHwnd != IntPtr.Zero) SetWindowPos(Handle, petHwnd, 0, 0, 0, 0, 0x041B);
+                justShown = true;
+                if (petHwnd != IntPtr.Zero) RaiseBehind(petHwnd);
             }
             if (!affinitySet || currentHide != hideFromCapture)
             {

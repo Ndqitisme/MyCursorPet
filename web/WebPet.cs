@@ -16,7 +16,7 @@ public static partial class WebPet
     static readonly Graphics graphics = new Graphics();
     static readonly double[] result = GC.AllocateArray<double>(7, true);
     static Cat model;
-    static int density, coat, side;
+    static int density, coat = Characters.Solalion, side;
     static int[] pixels;
     static bool started;
 

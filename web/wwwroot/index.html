@@ -58,7 +58,7 @@
   };
   const sizes = [['0.7', 'Nhỏ'], ['1', 'Vừa'], ['1.4', 'Lớn']];
   const query = new URLSearchParams(location.search);
-  const pet = query.get('pet') ?? 'paw-orange', scale = query.get('scale') ?? '1';
+  const pet = query.get('pet') ?? 'solalion', scale = query.get('scale') ?? '1';
   const option = (name, value, text, current) =>
     `<label><input type="radio" name="${name}" value="${value}"${value === current ? ' checked' : ''}>${text}</label>`;
   const $ = id => document.getElementById(id);

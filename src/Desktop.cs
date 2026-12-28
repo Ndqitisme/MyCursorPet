@@ -207,6 +207,11 @@ partial class DesktopCat : Form
     Form activeCaptureOverlay;
     readonly List<Form> activeToolWindows = new List<Form>();
     readonly ManualResetEventSlim captureSyncAck = new ManualResetEventSlim(false);
+    readonly AutoResetEvent overlayRaiseEvent = new AutoResetEvent(false);
+    static readonly IntPtr[] EmptyHwndArray = new IntPtr[0];
+    int overlayRaiseRequested;
+    long petOverlayAnchorHwnd;
+    volatile IntPtr[] petOverlayHandles = EmptyHwndArray;
     int captureHideRefCount;
     int scrollCaptureBusy;
     readonly PomodoroManager pomodoro = new PomodoroManager();
@@ -216,7 +221,7 @@ partial class DesktopCat : Form
     volatile bool paused, hidePet, yarn = true, hideFromCapture = true, laserTrail = true, toyReaction = true;
     volatile bool hideWhileTyping = true, bongoOnType, hideOnFullscreen = true, shrinkOnMenu = true, showBones;
     volatile bool allowSleep = true, reactSystem = true;
-    volatile int coat = Characters.Chiikawa, selected = 2, opacityIdx = 4, lang, cursorToy = CursorToys.Signature;
+    volatile int coat = Characters.Solalion, selected = 2, opacityIdx = 4, lang, cursorToy = CursorToys.Signature;
     volatile int idleToyMode = IdleToys.Any, powerOverride = 0, studioTheme = 0;
     volatile int shadingMode = 0, outlineStyle = 0, customFurRgb = -1, customEyeRgb = -1;
     volatile int reactionMask = ReactionFlags.All;
@@ -237,6 +242,7 @@ partial class DesktopCat : Form
     string savedWebhookUrl = "";
 
     readonly HashSet<string> seen = new HashSet<string>();
+    readonly int initialDefaultCoat;
     int testCount;
     Exception renderError;
 
@@ -590,7 +596,7 @@ partial class DesktopCat : Form
         bool wasTop = studio.TopMost;
         try
         {
-            studio.TopMost = false;
+            studio.SetTopMost(false);
             using (var dlg = new OpenFileDialog())
             {
                 dlg.Title = Locale.Get(lang).CursorDialogTitle;
@@ -625,7 +631,7 @@ partial class DesktopCat : Form
         }
         finally
         {
-            if (!studio.IsDisposed) studio.TopMost = wasTop;
+            if (!studio.IsDisposed) studio.SetTopMost(wasTop);
         }
     }
 
@@ -635,7 +641,7 @@ partial class DesktopCat : Form
         bool wasTop = !studio.IsDisposed && studio.TopMost;
         try
         {
-            if (!studio.IsDisposed) studio.TopMost = false;
+            if (!studio.IsDisposed) studio.SetTopMost(false);
             customSuite.Normal.Path = customCursorPath ?? customSuite.Normal.Path;
             float monDpi = GetMonitorDpi(Cursor.Position);
             bool isDark = StudioWindow.DetectDarkTheme();
@@ -662,7 +668,7 @@ partial class DesktopCat : Form
         }
         finally
         {
-            if (!studio.IsDisposed) studio.TopMost = wasTop;
+            if (!studio.IsDisposed) studio.SetTopMost(wasTop);
         }
     }
 
@@ -689,6 +695,117 @@ partial class DesktopCat : Form
         trayCatMenu.OpenAt(anchor, BuildMenuState(monDpi));
     }
 
+    IntPtr GetPetOverlayAnchor()
+    {
+        return new IntPtr(Interlocked.Read(ref petOverlayAnchorHwnd));
+    }
+
+    IntPtr[] GetPetOverlayHandles()
+    {
+        return petOverlayHandles;
+    }
+
+    void RequestPetOverlayRaise()
+    {
+        Interlocked.Exchange(ref overlayRaiseRequested, 1);
+        if (!desktopDisposed)
+        {
+            try { overlayRaiseEvent.Set(); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    void PublishOverlayHandles(
+        IntPtr h0, IntPtr h1, IntPtr h2, IntPtr h3, IntPtr h4, IntPtr h5,
+        ref IntPtr c0, ref IntPtr c1, ref IntPtr c2, ref IntPtr c3, ref IntPtr c4, ref IntPtr c5)
+    {
+        if (h0 == c0 && h1 == c1 && h2 == c2 && h3 == c3 && h4 == c4 && h5 == c5) return;
+        c0 = h0; c1 = h1; c2 = h2; c3 = h3; c4 = h4; c5 = h5;
+        int n = 0;
+        IntPtr anchor = IntPtr.Zero;
+        if (h0 != IntPtr.Zero) { n++; anchor = h0; }
+        if (h1 != IntPtr.Zero) { n++; anchor = h1; }
+        if (h2 != IntPtr.Zero) { n++; anchor = h2; }
+        if (h3 != IntPtr.Zero) { n++; anchor = h3; }
+        if (h4 != IntPtr.Zero) { n++; anchor = h4; }
+        if (h5 != IntPtr.Zero) { n++; anchor = h5; }
+        if (n == 0)
+        {
+            petOverlayHandles = EmptyHwndArray;
+            Interlocked.Exchange(ref petOverlayAnchorHwnd, 0L);
+            return;
+        }
+        var arr = new IntPtr[n];
+        int k = 0;
+        if (h0 != IntPtr.Zero) arr[k++] = h0;
+        if (h1 != IntPtr.Zero) arr[k++] = h1;
+        if (h2 != IntPtr.Zero) arr[k++] = h2;
+        if (h3 != IntPtr.Zero) arr[k++] = h3;
+        if (h4 != IntPtr.Zero) arr[k++] = h4;
+        if (h5 != IntPtr.Zero) arr[k++] = h5;
+        petOverlayHandles = arr;
+        Interlocked.Exchange(ref petOverlayAnchorHwnd, anchor.ToInt64());
+    }
+
+    // Strict Win32 topmost stack (top -> bottom):
+    // Primary Pet -> PowerOverlay -> Squad1 -> Squad2 -> LaserOverlay -> ScrollCursorOverlay (-> YarnBall when panels closed)
+    // All calls pass SWP_NOSIZE|SWP_NOMOVE|SWP_NOREDRAW|SWP_NOACTIVATE|SWP_NOSENDCHANGING (0x041B): zero focus steal & zero flicker.
+    static void RaiseOverlayStack(
+        IntPtr petHwnd, bool petVisible,
+        PowerOverlay powerOverlay,
+        SquadMemberOverlay squad1, SquadMemberOverlay squad2,
+        LaserOverlay laserOverlay, ScrollCursorOverlay scrollOverlay,
+        YarnBall yarnBall, bool allowYarnOnTop)
+    {
+        IntPtr prev = IntPtr.Zero;
+        if (petVisible && petHwnd != IntPtr.Zero)
+        {
+            SetWindowPos(petHwnd, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+            prev = petHwnd;
+        }
+        if (powerOverlay != null && powerOverlay.Active && powerOverlay.Handle != IntPtr.Zero)
+        {
+            if (prev != IntPtr.Zero) powerOverlay.RaiseBehind(prev);
+            else powerOverlay.RaiseTopMost();
+            prev = powerOverlay.Handle;
+        }
+        if (squad1 != null && squad1.Active && squad1.Handle != IntPtr.Zero)
+        {
+            if (prev != IntPtr.Zero) squad1.RaiseBehind(prev);
+            else squad1.RaiseTopMost();
+            prev = squad1.Handle;
+        }
+        if (squad2 != null && squad2.Active && squad2.Handle != IntPtr.Zero)
+        {
+            if (prev != IntPtr.Zero) squad2.RaiseBehind(prev);
+            else squad2.RaiseTopMost();
+            prev = squad2.Handle;
+        }
+        if (laserOverlay != null && laserOverlay.Active && laserOverlay.Handle != IntPtr.Zero)
+        {
+            if (prev != IntPtr.Zero) laserOverlay.RaiseBehind(prev);
+            else laserOverlay.Raise();
+            prev = laserOverlay.Handle;
+        }
+        if (scrollOverlay != null && scrollOverlay.Active && scrollOverlay.Handle != IntPtr.Zero)
+        {
+            if (prev != IntPtr.Zero) scrollOverlay.RaiseBehind(prev);
+            else scrollOverlay.Raise();
+            prev = scrollOverlay.Handle;
+        }
+        if (yarnBall != null && yarnBall.Present)
+        {
+            if (allowYarnOnTop)
+            {
+                if (prev != IntPtr.Zero) yarnBall.RaiseBehind(prev);
+                else yarnBall.Raise();
+            }
+            else
+            {
+                yarnBall.DemoteBelowTopMost();
+            }
+        }
+    }
+
     void OpenOrFocusStudio()
     {
         if (test || desktopDisposed || IsDisposed || studio.IsDisposed) return;
@@ -698,6 +815,7 @@ partial class DesktopCat : Form
             studio.SyncState(BuildStudioState(GetMonitorDpi(Cursor.Position)));
             studio.Activate();
             studio.BringToFront();
+            RequestPetOverlayRaise();
             return;
         }
         Point pt = Cursor.Position;
@@ -949,7 +1067,11 @@ partial class DesktopCat : Form
         };
 
         // Cat-Eared Tray Menu events
-        trayCatMenu.VisibleChanged += delegate { trayMenuVisibleFlag = trayCatMenu.Visible; };
+        trayCatMenu.VisibleChanged += delegate
+        {
+            trayMenuVisibleFlag = trayCatMenu.Visible;
+            if (yarnBallOutFlag) RequestPetOverlayRaise();
+        };
         trayCatMenu.TogglePauseRequested += delegate { TogglePause(); };
         trayCatMenu.CoatPicked += id => { SelectCoat(id); };
         trayCatMenu.ThrowYarnRequested += delegate { EnqueueToggleYarn(); };
@@ -972,9 +1094,20 @@ partial class DesktopCat : Form
         trayCatMenu.OpenStudioRequested += delegate { OpenOrFocusStudio(); };
         trayCatMenu.QuitRequested += delegate { Close(); };
 
-        studio.VisibleChanged += delegate { studioVisibleFlag = studio.Visible; UpdateStudioBounds(studio.Bounds); };
+        studio.VisibleChanged += delegate
+        {
+            studioVisibleFlag = studio.Visible;
+            UpdateStudioBounds(studio.Bounds);
+            if (yarnBallOutFlag) RequestPetOverlayRaise();
+        };
         studio.Move += delegate { UpdateStudioBounds(studio.Bounds); };
         studio.Resize += delegate { UpdateStudioBounds(studio.Bounds); };
+        studio.GetPetOverlayAnchor = GetPetOverlayAnchor;
+        studio.GetPetOverlayHandles = GetPetOverlayHandles;
+        studio.RequestPetOverlayRaise = RequestPetOverlayRaise;
+        trayCatMenu.GetPetOverlayAnchor = GetPetOverlayAnchor;
+        trayCatMenu.GetPetOverlayHandles = GetPetOverlayHandles;
+        trayCatMenu.RequestPetOverlayRaise = RequestPetOverlayRaise;
 
         effects = new Effects(test);
         studio.CoatPicked += id => { SelectCoat(id); };
@@ -1136,6 +1269,7 @@ partial class DesktopCat : Form
         }
 
         LoadOptions();
+        initialDefaultCoat = coat;
         tray.Visible = !test;
 
         Shown += delegate
@@ -1547,7 +1681,7 @@ partial class DesktopCat : Form
         bool wasTop = !studio.IsDisposed && studio.TopMost;
         try
         {
-            if (!studio.IsDisposed) studio.TopMost = false;
+            if (!studio.IsDisposed) studio.SetTopMost(false);
             using (var sfd = new SaveFileDialog
             {
                 Title = lang == 0 ? "Xuất gói .petpack" : "Export .petpack",
@@ -1581,7 +1715,7 @@ partial class DesktopCat : Form
         }
         finally
         {
-            if (!studio.IsDisposed) studio.TopMost = wasTop;
+            if (!studio.IsDisposed) studio.SetTopMost(wasTop);
         }
     }
 
@@ -1590,7 +1724,7 @@ partial class DesktopCat : Form
         bool wasTop = !studio.IsDisposed && studio.TopMost;
         try
         {
-            if (!studio.IsDisposed) studio.TopMost = false;
+            if (!studio.IsDisposed) studio.SetTopMost(false);
             using (var ofd = new OpenFileDialog
             {
                 Title = lang == 0 ? "Nhập gói .petpack" : "Import .petpack",
@@ -1603,7 +1737,7 @@ partial class DesktopCat : Form
         }
         finally
         {
-            if (!studio.IsDisposed) studio.TopMost = wasTop;
+            if (!studio.IsDisposed) studio.SetTopMost(wasTop);
         }
     }
 
@@ -1660,6 +1794,7 @@ partial class DesktopCat : Form
     void EnqueueToggleYarn()
     {
         toggleYarnRequested = true;
+        RequestPetOverlayRaise();
     }
 
     void StartRenderThread()
@@ -1674,6 +1809,7 @@ partial class DesktopCat : Form
     bool StopRenderThread()
     {
         stopRender = true;
+        try { overlayRaiseEvent.Set(); } catch (ObjectDisposedException) { }
         if (renderThread != null)
         {
             if (renderThread.IsAlive && Thread.CurrentThread != renderThread)
@@ -1736,6 +1872,12 @@ partial class DesktopCat : Form
         bool surfaceResetPending = false;
         int wheelAcc = 0, hWheelAcc = 0, rawMouseEvents = 0, rawLeftClicks = 0, rawRightClicks = 0, rawMidClicks = 0;
         byte[] rawBuf = new byte[64];
+        IntPtr pubH0 = IntPtr.Zero, pubH1 = IntPtr.Zero, pubH2 = IntPtr.Zero, pubH3 = IntPtr.Zero, pubH4 = IntPtr.Zero, pubH5 = IntPtr.Zero;
+        Action clearPublishedOverlays = delegate
+        {
+            PublishOverlayHandles(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
+                ref pubH0, ref pubH1, ref pubH2, ref pubH3, ref pubH4, ref pubH5);
+        };
 
         Action releaseSurface = delegate
         {
@@ -1764,6 +1906,7 @@ partial class DesktopCat : Form
                     visible = false;
                     affinitySynced = false;
                     surfaceResetPending = true;
+                    clearPublishedOverlays();
                     releaseSurface();
                 };
                 win.OnRawInput = delegate(IntPtr lParam)
@@ -1817,7 +1960,7 @@ partial class DesktopCat : Form
                         else if (!paused && !hidePet && !fullscreenNow && hearing != HearingLevel.Elsewhere)
                         {
                             Point yp;
-                            if (GetCursorPos(out yp)) yarnBall.Toss(yp, GetMonitorDpi(yp), hideFromCapture, studioTheme);
+                            if (GetCursorPos(out yp)) yarnBall.Toss(yp, GetMonitorDpi(yp), hideFromCapture, studioTheme, studioVisibleFlag || trayMenuVisibleFlag);
                         }
                         yarnBallOutFlag = yarnBall.Present;
                         if (!test) SafeBeginInvoke(new Action(SyncStudio));
@@ -1842,11 +1985,12 @@ partial class DesktopCat : Form
                         laserOverlay.HideOverlay();
                         scrollOverlay.HideOverlay();
                         powerOverlay.HideOverlay();
+                        clearPublishedOverlays();
                         if (hideForCaptureNow) captureSyncAck.Set();
                         if (paused) ready = false;
                         wheelAcc = hWheelAcc = 0;
                         rawLeftClicks = rawRightClicks = rawMidClicks = rawMouseEvents = 0;
-                        Thread.Sleep(hideForCaptureNow ? 12 : 60);
+                        overlayRaiseEvent.WaitOne(hideForCaptureNow ? 12 : 60);
                         lastTime = clock.Elapsed.TotalSeconds;
                         continue;
                     }
@@ -1902,8 +2046,9 @@ partial class DesktopCat : Form
                         {
                             laserOverlay.HideOverlay();
                             scrollOverlay.HideOverlay();
+                            clearPublishedOverlays();
                             wheelAcc = hWheelAcc = 0;
-                            Thread.Sleep(80);
+                            overlayRaiseEvent.WaitOne(80);
                             lastTime = clock.Elapsed.TotalSeconds;
                             continue;
                         }
@@ -1917,18 +2062,25 @@ partial class DesktopCat : Form
                         {
                             if (laserOnly) laserOverlay.Step(cursor.pos, nowTick, dL, true, hideFromCapture);
                             else laserOverlay.HideOverlay();
-                            if (nowTick > raiseAt && !studioVisibleFlag && !trayMenuVisibleFlag)
+                            bool needRaiseHide = laserOverlay.ConsumeJustShown() || scrollOverlay.ConsumeJustShown() ||
+                                Interlocked.Exchange(ref overlayRaiseRequested, 0) != 0 || nowTick > raiseAt;
+                            if (needRaiseHide)
                             {
-                                laserOverlay.Raise();
-                                scrollOverlay.Raise();
+                                RaiseOverlayStack(IntPtr.Zero, false, null, null, null, laserOverlay, scrollOverlay, null, false);
                                 raiseAt = nowTick + 0.5;
                             }
-                            if (DesktopSense.DwmFlush() != 0) Thread.Sleep(12);
+                            PublishOverlayHandles(
+                                IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
+                                laserOverlay.Active ? laserOverlay.Handle : IntPtr.Zero,
+                                scrollOverlay.Active ? scrollOverlay.Handle : IntPtr.Zero,
+                                ref pubH0, ref pubH1, ref pubH2, ref pubH3, ref pubH4, ref pubH5);
+                            if (DesktopSense.DwmFlush() != 0) overlayRaiseEvent.WaitOne(12);
                         }
                         else
                         {
                             laserOverlay.HideOverlay();
-                            Thread.Sleep(80);
+                            clearPublishedOverlays();
+                            overlayRaiseEvent.WaitOne(80);
                         }
                         lastTime = clock.Elapsed.TotalSeconds;
                         continue;
@@ -1942,12 +2094,13 @@ partial class DesktopCat : Form
                         powerOverlay.HideOverlay();
                         squad1.HideOverlay();
                         squad2.HideOverlay();
+                        clearPublishedOverlays();
                         yarnBall.SetTemporarilyHidden(true);
                         ready = false;
                         wheelAcc = hWheelAcc = 0;
                         rawLeftClicks = rawRightClicks = rawMidClicks = rawMouseEvents = 0;
                         effects.Stop();
-                        Thread.Sleep(80);
+                        overlayRaiseEvent.WaitOne(80);
                         lastTime = clock.Elapsed.TotalSeconds;
                         continue;
                     }
@@ -1992,11 +2145,12 @@ partial class DesktopCat : Form
                         powerOverlay.HideOverlay();
                         squad1.HideOverlay();
                         squad2.HideOverlay();
+                        clearPublishedOverlays();
                         yarnBall.SetTemporarilyHidden(true);
                         effects.Stop();
                         wheelAcc = hWheelAcc = 0;
                         rawLeftClicks = rawRightClicks = rawMidClicks = rawMouseEvents = 0;
-                        Thread.Sleep(80);
+                        overlayRaiseEvent.WaitOne(80);
                         lastTime = clock.Elapsed.TotalSeconds;
                         continue;
                     }
@@ -2041,11 +2195,12 @@ partial class DesktopCat : Form
                         powerOverlay.HideOverlay();
                         squad1.HideOverlay();
                         squad2.HideOverlay();
+                        clearPublishedOverlays();
                         yarnBall.SetTemporarilyHidden(true);
                         effects.Stop();
                         wheelAcc = hWheelAcc = 0;
                         rawLeftClicks = rawRightClicks = rawMidClicks = 0;
-                        Thread.Sleep(110);
+                        overlayRaiseEvent.WaitOne(110);
                         lastTime = clock.Elapsed.TotalSeconds;
                         continue;
                     }
@@ -2285,14 +2440,17 @@ partial class DesktopCat : Form
                         // Hide stale HWND cleanly on transient UAC/desktop-switch failure so an empty square never sticks!
                         if (test) throw new Win32Exception(Marshal.GetLastWin32Error());
                         if (visible) { ShowWindow(win.Handle, 0); visible = false; }
-                        Thread.Sleep(60);
+                        clearPublishedOverlays();
+                        overlayRaiseEvent.WaitOne(60);
                         lastTime = clock.Elapsed.TotalSeconds;
                         continue;
                     }
+                    bool justBecameVisible = false;
                     if (!visible)
                     {
                         ShowWindow(win.Handle, 8);
                         visible = true;
+                        justBecameVisible = true;
                         DesktopSense.HardenLayeredHwnd(win.Handle);
                     }
                     if (!test && (!affinitySynced || effCaptureHide != lastCapHide))
@@ -2310,17 +2468,31 @@ partial class DesktopCat : Form
                     }
                     if (!test && tempExposeForCapture) captureSyncAck.Set();
 
-                    if (!test && visible && now > raiseAt && !studioVisibleFlag && !trayMenuVisibleFlag && pose.state != "roll")
+                    if (!test && visible)
                     {
-                        // SWP_NOSIZE|SWP_NOMOVE|SWP_NOREDRAW|SWP_NOACTIVATE|SWP_NOSENDCHANGING -> 0 spurious WM_WINDOWPOSCHANGING!
-                        if (win.Handle != IntPtr.Zero) SetWindowPos(win.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
-                        powerOverlay.RaiseBehind(win.Handle);
-                        squad1.RaiseBehind(win.Handle);
-                        squad2.RaiseBehind(win.Handle);
-                        yarnBall.Raise();
-                        laserOverlay.Raise();
-                        scrollOverlay.Raise();
-                        raiseAt = now + 0.5;
+                        bool anyJustShown = justBecameVisible
+                            || powerOverlay.ConsumeJustShown()
+                            || squad1.ConsumeJustShown()
+                            || squad2.ConsumeJustShown()
+                            || laserOverlay.ConsumeJustShown()
+                            || scrollOverlay.ConsumeJustShown()
+                            || yarnBall.ConsumeJustShown();
+                        bool raiseNow = anyJustShown || Interlocked.Exchange(ref overlayRaiseRequested, 0) != 0 || now > raiseAt;
+                        if (raiseNow)
+                        {
+                            RaiseOverlayStack(
+                                win.Handle, true, powerOverlay, squad1, squad2,
+                                laserOverlay, scrollOverlay, yarnBall, !studioVisibleFlag && !trayMenuVisibleFlag);
+                            raiseAt = now + 0.5;
+                        }
+                        PublishOverlayHandles(
+                            win.Handle,
+                            powerOverlay.Active ? powerOverlay.Handle : IntPtr.Zero,
+                            squad1.Active ? squad1.Handle : IntPtr.Zero,
+                            squad2.Active ? squad2.Handle : IntPtr.Zero,
+                            laserOverlay.Active ? laserOverlay.Handle : IntPtr.Zero,
+                            scrollOverlay.Active ? scrollOverlay.Handle : IntPtr.Zero,
+                            ref pubH0, ref pubH1, ref pubH2, ref pubH3, ref pubH4, ref pubH5);
                     }
 
                     frameCount++;
@@ -2337,9 +2509,9 @@ partial class DesktopCat : Form
                     }
 
                     bool calm = (pose.state == "idle" || pose.state == "sit") && input.press == 0 && input.scroll == 0 && !input.grab && !yarnBall.Moving && !powerOverlay.Active && !scrollOverlay.Active;
-                    if (pose.state == "sleep" || fadeAlpha < 0.02) Thread.Sleep(45);
-                    else if (calm && !laserActive) Thread.Sleep(28);
-                    else if (DesktopSense.DwmFlush() != 0) Thread.Sleep(14);
+                    if (pose.state == "sleep" || fadeAlpha < 0.02) overlayRaiseEvent.WaitOne(45);
+                    else if (calm && !laserActive) overlayRaiseEvent.WaitOne(28);
+                    else if (DesktopSense.DwmFlush() != 0) overlayRaiseEvent.WaitOne(14);
                 }
             }
         }
@@ -2350,6 +2522,7 @@ partial class DesktopCat : Form
         }
         finally
         {
+            clearPublishedOverlays();
             releaseSurface();
             if (!test)
             {
@@ -2970,6 +3143,103 @@ partial class DesktopCat : Form
             IsValidToggleHotkey(5, 0x43) || IsValidToggleHotkey(5, 0x53) ||
             !IsValidToggleHotkey(3, 0x43) || !IsValidToggleHotkey(7, 0x43) || !IsValidToggleHotkey(5, 0x50))
             throw new InvalidDataException("IsValidToggleHotkey rules mismatch!");
+
+        // 10e. Verify fresh default character is Solalion (39, "solalion", Solar Hero, Group 3) without reordering IDs
+        if (initialDefaultCoat != Characters.Solalion ||
+            Characters.Solalion != 39 ||
+            Characters.PawBlack != 0 ||
+            Characters.Get(0).Key != "paw-black" ||
+            Characters.Get(-1).Id != 0 ||
+            Characters.Get(Characters.Count).Id != 0 ||
+            Characters.Get(Characters.Solalion).Key != "solalion" ||
+            Characters.Get(Characters.Solalion).DefaultPower != PowerKind.Solar ||
+            Characters.GroupOf(Characters.Solalion) != 3 ||
+            new StudioWindow.State().Coat != Characters.Solalion ||
+            new TrayCatMenu.MenuState().Coat != Characters.Solalion ||
+            new PetPackManifest().Coat != Characters.Solalion)
+            throw new InvalidDataException("Default character Solalion invariant failed (initialDefaultCoat=" + initialDefaultCoat + ")");
+        using (var freshStudio = new StudioWindow())
+        using (var freshMenu = new TrayCatMenu())
+        {
+            if (freshStudio.ActiveGroup != Characters.GroupOf(Characters.Solalion) ||
+                freshMenu.ActiveGroup != Characters.GroupOf(Characters.Solalion))
+                throw new InvalidDataException("Fresh Studio/TrayMenu activeGroup did not default to Heroes (3)");
+        }
+
+        // 10f. Real Win32 TopMost Z-Order & Click-Through invariant test (offscreen 1x1 SW_SHOWNA: zero flash, zero focus steal)
+        VerifyWin32ZOrderSelfTest();
+    }
+
+    sealed class ZTestPanelWindow : NativeWindow, IDisposable
+    {
+        public Func<IntPtr> GetAnchor;
+        public Func<IntPtr[]> GetSet;
+        public Action OnRaise;
+        public ZTestPanelWindow()
+        {
+            CreateHandle(new CreateParams
+            {
+                Caption = "MyCursorPet ZTest Panel",
+                X = -24000, Y = -24000, Width = 1, Height = 1,
+                Style = unchecked((int)0x80000000),
+                ExStyle = 0x80000 | 0x8 | 0x80 | 0x08000000
+            });
+        }
+        protected override void WndProc(ref Message m)
+        {
+            DesktopSense.KeepBehindTopMostOverlay(ref m, Handle, GetAnchor, GetSet, OnRaise);
+            base.WndProc(ref m);
+        }
+        public void Dispose() { if (Handle != IntPtr.Zero) DestroyHandle(); }
+    }
+
+    static void VerifyWin32ZOrderSelfTest()
+    {
+        const long RequiredOverlayEx = 0x08000028L; // WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOPMOST
+        using (var zPet = new OverlayHostWindow())
+        using (var zPow = new OverlayHostWindow())
+        using (var zPanel = new ZTestPanelWindow())
+        {
+            SetWindowPos(zPet.Handle, new IntPtr(-1), -24000, -24000, 1, 1, 0x0010);
+            SetWindowPos(zPow.Handle, zPet.Handle, -24000, -24000, 1, 1, 0x0010);
+            ShowWindow(zPet.Handle, 8);
+            ShowWindow(zPow.Handle, 8);
+            ShowWindow(zPanel.Handle, 8);
+
+            IntPtr[] overlaySet = new[] { zPet.Handle, zPow.Handle };
+            bool raiseFired = false;
+            zPanel.GetAnchor = delegate { return zPow.Handle; };
+            zPanel.GetSet = delegate { return overlaySet; };
+            zPanel.OnRaise = delegate { raiseFired = true; };
+
+            // Assert Pet -> PowerOverlay -> Panel stacking
+            SetWindowPos(zPet.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+            SetWindowPos(zPow.Handle, zPet.Handle, 0, 0, 0, 0, 0x041B);
+
+            long petEx = DesktopSense.GetWindowExStyle(zPet.Handle);
+            long powEx = DesktopSense.GetWindowExStyle(zPow.Handle);
+            if ((petEx & RequiredOverlayEx) != RequiredOverlayEx || (powEx & RequiredOverlayEx) != RequiredOverlayEx)
+                throw new InvalidDataException(string.Format("Overlay exStyle missing TOPMOST|TRANSPARENT|NOACTIVATE: pet=0x{0:X} pow=0x{1:X}", petEx, powEx));
+
+            // Simulate StudioWindow / TrayCatMenu attempting to promote itself to HWND_TOP / HWND_TOPMOST
+            // both before and after a pet stack re-raise (verifies concrete/cross-band hwndInsertAfter clamping!)
+            for (int iter = 0; iter < 2; iter++)
+            {
+                raiseFired = false;
+                SetWindowPos(zPanel.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0013);
+                if (raiseFired)
+                {
+                    SetWindowPos(zPet.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+                    SetWindowPos(zPow.Handle, zPet.Handle, 0, 0, 0, 0, 0x041B);
+                }
+                if (!DesktopSense.IsAboveInZOrder(zPet.Handle, zPow.Handle) ||
+                    !DesktopSense.IsAboveInZOrder(zPow.Handle, zPanel.Handle) ||
+                    !DesktopSense.IsAboveInZOrder(zPet.Handle, zPanel.Handle))
+                    throw new InvalidDataException("Win32 Z-Order invariant violated at iter " + iter + ": Pet must be strictly above PowerOverlay and both strictly above Panel!");
+                SetWindowPos(zPet.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+                SetWindowPos(zPow.Handle, zPet.Handle, 0, 0, 0, 0, 0x041B);
+            }
+        }
     }
 
     protected override void Dispose(bool disposing)
@@ -3018,6 +3288,7 @@ partial class DesktopCat : Form
             if (joinedCleanly)
             {
                 captureSyncAck.Dispose();
+                overlayRaiseEvent.Dispose();
                 D3D11SparkRenderer.ShutdownShared();
             }
         }

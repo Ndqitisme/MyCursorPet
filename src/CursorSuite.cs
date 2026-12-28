@@ -1248,12 +1248,19 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
     Point lastOrigin;
     Size lastSize;
     byte lastOpacity = 255;
-    bool visible, affinitySet, currentHide, disposed;
+    bool visible, affinitySet, currentHide, disposed, justShown;
     double activeStart = -10.0;
     int dirV; // -1 up, +1 down, 2 both (middle-click)
     int dirH; // -1 left, +1 right
 
     public bool Active { get { return visible; } }
+
+    public bool ConsumeJustShown()
+    {
+        bool v = justShown;
+        justShown = false;
+        return v;
+    }
 
     protected override void WndProc(ref Message m)
     {
@@ -1365,6 +1372,16 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
             SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
     }
 
+    public void RaiseBehind(IntPtr afterHwnd)
+    {
+        if (visible && Handle != IntPtr.Zero && afterHwnd != IntPtr.Zero)
+        {
+            if (!DesktopSense.IsWindowTopMost(Handle))
+                SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+            SetWindowPos(Handle, afterHwnd, 0, 0, 0, 0, 0x041B);
+        }
+    }
+
     public void Step(Point cursorPos, double now, float dpi, int vDelta, int hDelta, bool middleScroll, int theme, int coatId, bool enabled, bool hideFromCapture)
     {
         if (disposed || !enabled) { HideOverlay(); return; }
@@ -1417,7 +1434,7 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
             lastOrigin = origin;
             lastSize = size;
             lastOpacity = op;
-            if (!visible) { ShowWindow(Handle, 8); visible = true; }
+            if (!visible) { ShowWindow(Handle, 8); visible = true; justShown = true; }
             if (!affinitySet || currentHide != hideFromCapture)
             {
                 currentHide = hideFromCapture;

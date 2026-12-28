@@ -31,7 +31,7 @@ sealed class StudioWindow : Form
 
     public sealed class State
     {
-        public int Coat, Size, Volume, OpacityIndex, Lang, CursorToy;
+        public int Coat = Characters.Solalion, Size, Volume, OpacityIndex, Lang, CursorToy;
         public int PowerOverride, IdleToyMode, Theme, SquadCount;
         public int ShadingMode, OutlineStyle, CustomFurRgb, CustomEyeRgb, ReactionMask;
         public int ToggleHkMods, ToggleHkVk, MarkerRgb, MarkerSizeStep;
@@ -109,6 +109,25 @@ sealed class StudioWindow : Form
     public event Action ImportPackRequested;
     public event Action<string> PetPackDropped;
 
+    internal Func<IntPtr> GetPetOverlayAnchor;
+    internal Func<IntPtr[]> GetPetOverlayHandles;
+    internal Action RequestPetOverlayRaise;
+    bool suppressZClamp;
+
+    internal void SetTopMost(bool value)
+    {
+        if (IsDisposed) return;
+        if (!value)
+        {
+            suppressZClamp = true;
+            try { TopMost = false; }
+            finally { suppressZClamp = false; }
+            return;
+        }
+        TopMost = true;
+        if (RequestPetOverlayRaise != null) RequestPetOverlayRaise();
+    }
+
     struct HitZone
     {
         public RectangleF Rect;
@@ -165,7 +184,7 @@ sealed class StudioWindow : Form
     PetLookOptions roundBadgeLook;
     State current = new State
     {
-        Dpi = 1f, Size = 2, Volume = 35, OpacityIndex = 4, CursorToy = CursorToys.Signature,
+        Coat = Characters.Solalion, Dpi = 1f, Size = 2, Volume = 35, OpacityIndex = 4, CursorToy = CursorToys.Signature,
         IdleToyMode = IdleToys.Any, LaserTrail = true, ToyReaction = true, AllowSleep = true, ReactSystem = true,
         CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All,
         ToggleHkMods = 7, ToggleHkVk = 0x43, MarkerRgb = -1, MarkerSizeStep = 1
@@ -178,8 +197,9 @@ sealed class StudioWindow : Form
     float dpi = 1f;
     bool dark;
     int activeTab;        // 0 = Characters, 1 = Cursor, 2 = Actions & Toys, 3 = Settings, 4 = Tools
-    int activeGroup = 1;  // 0 = Cats, 1 = Chiikawa, 2 = SLOP, 3 = Heroes, 4 = Wild
+    int activeGroup = Characters.GroupOf(Characters.Solalion);  // 0 = Cats, 1 = Chiikawa, 2 = SLOP, 3 = Heroes, 4 = Wild
     int activeActionPage; // 0 = Classic (16), 1 = Advanced 3D (12), 2 = Triggers (8)
+    internal int ActiveGroup { get { return activeGroup; } }
     string hoverTag = "";
     int hoverIndex = -1;
     double lastTick;
@@ -503,6 +523,8 @@ sealed class StudioWindow : Form
 
     protected override void WndProc(ref Message m)
     {
+        if (!suppressZClamp)
+            DesktopSense.KeepBehindTopMostOverlay(ref m, Handle, GetPetOverlayAnchor, GetPetOverlayHandles, RequestPetOverlayRaise);
         if (m.Msg == WM_DPICHANGED)
         {
             int newDpiX = m.WParam.ToInt32() & 0xFFFF;
@@ -537,6 +559,17 @@ sealed class StudioWindow : Form
             volDragging = false;
             if (VolumeChanged != null) VolumeChanged(current.Volume);
             MarkStaticDirty();
+        }
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        if (RequestPetOverlayRaise != null)
+        {
+            IntPtr anchor = GetPetOverlayAnchor != null ? GetPetOverlayAnchor() : IntPtr.Zero;
+            if (anchor != IntPtr.Zero && !DesktopSense.IsAboveInZOrder(anchor, Handle))
+                RequestPetOverlayRaise();
         }
     }
 
@@ -683,6 +716,7 @@ sealed class StudioWindow : Form
         if (!Visible) Show();
         Activate();
         BringToFront();
+        if (RequestPetOverlayRaise != null) RequestPetOverlayRaise();
         stageTimer.Start();
         Invalidate();
     }
@@ -968,7 +1002,7 @@ sealed class StudioWindow : Form
         bool wasTop = TopMost;
         try
         {
-            TopMost = false;
+            SetTopMost(false);
             using (var dlg = new ColorDialog())
             {
                 dlg.FullOpen = true;
@@ -980,7 +1014,7 @@ sealed class StudioWindow : Form
         }
         finally
         {
-            if (!IsDisposed) TopMost = wasTop;
+            if (!IsDisposed) SetTopMost(wasTop);
         }
         return -2;
     }

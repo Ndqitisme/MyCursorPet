@@ -91,7 +91,7 @@ internal static class CursorToys
     static bool lastAppliedFullPack;
     static int tempGen;
     static int currentId = Default;
-    static int currentCoatId;
+    static int currentCoatId = Characters.Solalion;
     static string currentCustomPath = "";
     static bool currentFullPack = true;
     static int currentThemeId;
@@ -2680,8 +2680,17 @@ internal sealed class LaserOverlay : NativeWindow, IDisposable
     Graphics bmpG;
     Point lastOrigin;
     Size lastSize;
-    bool visible, affinityApplied, currentHide;
+    bool visible, affinityApplied, currentHide, justShown;
     double lastIdlePaint = -1;
+
+    public bool Active { get { return visible; } }
+
+    public bool ConsumeJustShown()
+    {
+        bool v = justShown;
+        justShown = false;
+        return v;
+    }
 
     void EnsureWindow()
     {
@@ -2788,6 +2797,16 @@ internal sealed class LaserOverlay : NativeWindow, IDisposable
     {
         if (visible && Handle != IntPtr.Zero)
             SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+    }
+
+    public void RaiseBehind(IntPtr afterHwnd)
+    {
+        if (visible && Handle != IntPtr.Zero && afterHwnd != IntPtr.Zero)
+        {
+            if (!DesktopSense.IsWindowTopMost(Handle))
+                SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+            SetWindowPos(Handle, afterHwnd, 0, 0, 0, 0, 0x041B);
+        }
     }
 
     public void Step(Point cursorPos, double time, float dpi, bool enabled, bool hideFromCapture)
@@ -2897,7 +2916,7 @@ internal sealed class LaserOverlay : NativeWindow, IDisposable
         {
             lastOrigin = origin;
             lastSize = size;
-            if (!visible) { ShowWindow(Handle, 8); visible = true; }
+            if (!visible) { ShowWindow(Handle, 8); visible = true; justShown = true; }
             if (!affinityApplied || currentHide != hideFromCapture)
             {
                 currentHide = hideFromCapture;

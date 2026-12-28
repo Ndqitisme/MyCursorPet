@@ -36,7 +36,7 @@ sealed class TrayCatMenu : Form
 
     public sealed class MenuState
     {
-        public int Coat, Size, Volume, Lang, Theme;
+        public int Coat = Characters.Solalion, Size, Volume, Lang, Theme;
         public bool Paused, HidePet, YarnBallOut;
         public float Dpi;
         public PetLookOptions Look;
@@ -55,6 +55,10 @@ sealed class TrayCatMenu : Form
     public event Action OpenStudioRequested;
     public event Action QuitRequested;
 
+    internal Func<IntPtr> GetPetOverlayAnchor;
+    internal Func<IntPtr[]> GetPetOverlayHandles;
+    internal Action RequestPetOverlayRaise;
+
     struct HitZone
     {
         public RectangleF Rect;
@@ -68,8 +72,9 @@ sealed class TrayCatMenu : Form
     int heroBmpCoat = -1;
     PetLookOptions heroBmpLook;
     Cat miniCat, heroCat;
-    MenuState state = new MenuState { Dpi = 1f, Size = 2, Volume = 35 };
-    int activeGroup;
+    MenuState state = new MenuState { Coat = Characters.Solalion, Dpi = 1f, Size = 2, Volume = 35 };
+    int activeGroup = Characters.GroupOf(Characters.Solalion);
+    internal int ActiveGroup { get { return activeGroup; } }
     float dpi = 1f;
     bool dark;
     string hoverTag = "";
@@ -119,6 +124,7 @@ sealed class TrayCatMenu : Form
 
     protected override void WndProc(ref Message m)
     {
+        DesktopSense.KeepBehindTopMostOverlay(ref m, Handle, GetPetOverlayAnchor, GetPetOverlayHandles, RequestPetOverlayRaise);
         if (DesktopSense.HandleLayeredWndProc(ref m, Handle, clickThrough: false, noActivate: false, onReset: Redraw)) return;
         base.WndProc(ref m);
     }
@@ -313,6 +319,7 @@ sealed class TrayCatMenu : Form
         if (!Visible) Show();
         SetForegroundWindow(Handle);
         Activate();
+        if (RequestPetOverlayRaise != null) RequestPetOverlayRaise();
     }
 
     public void RefreshTheme()

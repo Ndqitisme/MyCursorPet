@@ -50,7 +50,7 @@ internal sealed partial class Kitten
     double snowPsychoClock,snowPsychoNext,snowPsychoDur,snowNoseClock,snowNoseNext;
     int snowMoodVariant;
     double driftCooldown,bongoHoldTime,bongoTapAge;
-    int paw,pending,wheelSign,blinkKind,earTwitchSide,activeToy,activeIdleToy,activeCoat;
+    int paw,pending,wheelSign,blinkKind,earTwitchSide,activeToy,activeIdleToy,activeCoat=Characters.Solalion;
     int driftSign=1,bongoSide=1;
     string action,manual;
     double duration;

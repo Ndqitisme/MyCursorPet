@@ -42,10 +42,25 @@ static class DesktopSense
         public int BatteryFullLifeTime;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct WINDOWPOS
+    {
+        public IntPtr hwnd, hwndInsertAfter;
+        public int x, y, cx, cy;
+        public uint flags;
+    }
+
     [DllImport("dwmapi.dll")] public static extern int DwmFlush();
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int val, int size);
     [DllImport("gdi32.dll")] static extern bool GdiFlush();
     [DllImport("user32.dll")] static extern bool ValidateRect(IntPtr hwnd, IntPtr rect);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")] static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLong")] static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
     [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
     [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
     [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
@@ -219,6 +234,153 @@ static class DesktopSense
             if (onReset != null) onReset();
         }
         return false;
+    }
+
+    public static long GetWindowExStyle(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return 0L;
+        return IntPtr.Size == 8 ? GetWindowLongPtr64(hwnd, -20).ToInt64() : (long)GetWindowLong32(hwnd, -20);
+    }
+
+    public static bool IsWindowTopMost(IntPtr hwnd)
+    {
+        return (GetWindowExStyle(hwnd) & 0x8L) != 0L;
+    }
+
+    // Returns true iff upper is strictly above lower in Win32 top-level z-order.
+    public static bool IsAboveInZOrder(IntPtr upper, IntPtr lower)
+    {
+        if (upper == IntPtr.Zero || lower == IntPtr.Zero || upper == lower) return false;
+        IntPtr cur = GetWindow(lower, 3u); // GW_HWNDPREV walks upward toward z-order top
+        for (int hops = 0; cur != IntPtr.Zero && hops < 512; hops++)
+        {
+            if (cur == upper) return true;
+            cur = GetWindow(cur, 3u);
+        }
+        return false;
+    }
+
+    // Returns true iff no foreign visible, uncloaked, non-empty window sits above anchor.
+    public static bool IsOverlayAnchorAtTop(IntPtr anchor, IntPtr[] ourOverlays)
+    {
+        return IsOverlayAnchorAtTop(anchor, ourOverlays, IntPtr.Zero);
+    }
+
+    public static bool IsOverlayAnchorAtTop(IntPtr anchor, IntPtr[] ourOverlays, IntPtr ignoreHwnd)
+    {
+        if (anchor == IntPtr.Zero || !IsWindow(anchor) || !IsWindowVisible(anchor)) return false;
+        IntPtr cur = GetWindow(anchor, 3u);
+        for (int hops = 0; cur != IntPtr.Zero && hops < 512; hops++)
+        {
+            if (cur != ignoreHwnd && IsWindowVisible(cur))
+            {
+                bool ours = false;
+                if (ourOverlays != null)
+                {
+                    for (int i = 0; i < ourOverlays.Length; i++)
+                    {
+                        if (ourOverlays[i] == cur) { ours = true; break; }
+                    }
+                }
+                if (!ours)
+                {
+                    RECT r;
+                    bool nonEmpty = GetWindowRect(cur, out r) && (r.r > r.l) && (r.b > r.t);
+                    if (nonEmpty)
+                    {
+                        int cloaked = 0;
+                        bool isCloaked = false;
+                        try { isCloaked = DwmGetWindowAttribute(cur, 14, out cloaked, 4) == 0 && cloaked != 0; }
+                        catch (Exception) { }
+                        if (!isCloaked) return false;
+                    }
+                }
+            }
+            cur = GetWindow(cur, 3u);
+        }
+        return true;
+    }
+
+    // Resolves the lowest currently-visible, topmost overlay HWND from the published stack so a transient
+    // hide of a lower FX layer (PowerOverlay/Laser/Scroll) never opens a race window for panels to jump above Pet.
+    static IntPtr ResolveVisibleTopMostAnchor(IntPtr hintAnchor, IntPtr[] ours, IntPtr selfHwnd)
+    {
+        if (hintAnchor != IntPtr.Zero && hintAnchor != selfHwnd && IsWindow(hintAnchor) && IsWindowVisible(hintAnchor) && IsWindowTopMost(hintAnchor))
+            return hintAnchor;
+        if (ours != null)
+        {
+            for (int i = ours.Length - 1; i >= 0; i--)
+            {
+                IntPtr h = ours[i];
+                if (h != IntPtr.Zero && h != selfHwnd && IsWindow(h) && IsWindowVisible(h) && IsWindowTopMost(h))
+                    return h;
+            }
+        }
+        return IntPtr.Zero;
+    }
+
+    // Keeps interactive topmost app panels (StudioWindow / TrayCatMenu) strictly beneath the click-through
+    // pet overlay stack (Pet -> PowerOverlay -> Squad/FX) while still floating above the Taskbar and apps.
+    public static void KeepBehindTopMostOverlay(
+        ref Message m, IntPtr selfHwnd,
+        Func<IntPtr> getAnchor, Func<IntPtr[]> getOverlaySet, Action requestOverlayRaise)
+    {
+        const int WM_WINDOWPOSCHANGING = 0x0046;
+        const int WM_WINDOWPOSCHANGED = 0x0047;
+        const uint SWP_NOZORDER = 0x0004u;
+        const uint SWP_SHOWWINDOW = 0x0040u;
+
+        if (selfHwnd == IntPtr.Zero || m.LParam == IntPtr.Zero) return;
+        if (m.Msg == WM_WINDOWPOSCHANGING)
+        {
+            WINDOWPOS wp = (WINDOWPOS)Marshal.PtrToStructure(m.LParam, typeof(WINDOWPOS));
+            if ((wp.flags & SWP_NOZORDER) == 0)
+            {
+                IntPtr[] ours = getOverlaySet != null ? getOverlaySet() : null;
+                IntPtr hint = getAnchor != null ? getAnchor() : IntPtr.Zero;
+                IntPtr anchor = ResolveVisibleTopMostAnchor(hint, ours, selfHwnd);
+                if (anchor != IntPtr.Zero)
+                {
+                    // Win32 can resolve HWND_TOP before WM_WINDOWPOSCHANGING to a concrete, cross-band, or hidden IME HWND.
+                    // Only treat the move as safe if hwndInsertAfter is provably anchor itself, bottom/non-topmost,
+                    // or a visible window strictly beneath anchor.
+                    bool staysBelowAnchor = wp.hwndInsertAfter == anchor
+                        || wp.hwndInsertAfter == new IntPtr(1)
+                        || wp.hwndInsertAfter == new IntPtr(-2)
+                        || (IsWindowVisible(wp.hwndInsertAfter) && IsAboveInZOrder(anchor, wp.hwndInsertAfter));
+                    if (!staysBelowAnchor)
+                    {
+                        if (IsWindowTopMost(selfHwnd) && IsOverlayAnchorAtTop(anchor, ours, selfHwnd))
+                        {
+                            wp.hwndInsertAfter = anchor;
+                            Marshal.StructureToPtr(wp, m.LParam, false);
+                        }
+                        else if (requestOverlayRaise != null)
+                        {
+                            requestOverlayRaise();
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        if (m.Msg == WM_WINDOWPOSCHANGED)
+        {
+            WINDOWPOS wp = (WINDOWPOS)Marshal.PtrToStructure(m.LParam, typeof(WINDOWPOS));
+            bool zOrShow = (wp.flags & SWP_NOZORDER) == 0 || (wp.flags & SWP_SHOWWINDOW) != 0;
+            if (zOrShow && IsWindowVisible(selfHwnd) && requestOverlayRaise != null)
+            {
+                IntPtr[] ours = getOverlaySet != null ? getOverlaySet() : null;
+                IntPtr hint = getAnchor != null ? getAnchor() : IntPtr.Zero;
+                IntPtr anchor = ResolveVisibleTopMostAnchor(hint, ours, selfHwnd);
+                if (anchor != IntPtr.Zero)
+                {
+                    IntPtr topOverlay = (ours != null && ours.Length > 0) ? ours[0] : anchor;
+                    if (!IsAboveInZOrder(anchor, selfHwnd) || (topOverlay != IntPtr.Zero && topOverlay != selfHwnd && IsWindowVisible(topOverlay) && !IsAboveInZOrder(topOverlay, selfHwnd)))
+                        requestOverlayRaise();
+                }
+            }
+        }
     }
 
     public static void ReleaseCom()

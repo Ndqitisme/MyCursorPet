@@ -43,7 +43,7 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
     Point lastOrigin;
     Size lastSize;
     byte lastOpacity = 255;
-    bool visible, ready, lastCapHide, affinityApplied;
+    bool visible, ready, lastCapHide, affinityApplied, justShown;
     volatile bool disposed;
     static readonly string[] SquadBanter = { "waveHello", "victoryDance", "backflip", "meow", "pounce", "heroHover", "bellyFlop" };
 
@@ -55,6 +55,15 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
     double mirrorAt;
     double nextGreetAt = 16.0;
     string lastPoseState = "idle";
+
+    public bool Active { get { return visible; } }
+
+    public bool ConsumeJustShown()
+    {
+        bool v = justShown;
+        justShown = false;
+        return v;
+    }
 
     public string PendingLeadEcho { get; private set; }
     public string LastState { get { return lastPoseState; } }
@@ -220,10 +229,20 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
         lastPoseState = "idle";
     }
 
+    public void RaiseTopMost()
+    {
+        if (visible && Handle != IntPtr.Zero)
+            SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+    }
+
     public void RaiseBehind(IntPtr leadHwnd)
     {
         if (visible && Handle != IntPtr.Zero && leadHwnd != IntPtr.Zero)
+        {
+            if (!DesktopSense.IsWindowTopMost(Handle))
+                SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
             SetWindowPos(Handle, leadHwnd, 0, 0, 0, 0, 0x041B);
+        }
     }
 
     // Companion AI: follows primary pet at playful social spacing, rests when lead rests, exchanges banter when near!
@@ -363,6 +382,7 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
             {
                 ShowWindow(Handle, 8);
                 visible = true;
+                justShown = true;
                 RaiseBehind(leadHwnd);
             }
             if (!affinityApplied || hideFromCapture != lastCapHide)
