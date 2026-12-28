@@ -2440,7 +2440,7 @@ sealed class StudioWindow : Form
         if (tag == "safeClearance") { if (SafeClearanceToggled != null) SafeClearanceToggled(); return; }
         if (tag == "volMute") { if (VolumeMuteToggled != null) VolumeMuteToggled(); return; }
         if (tag == "hotkeyRecord") { recordingHotkey = recordingHotkey == idx ? 0 : idx; hotkeyWarning = ""; MarkStaticDirty(); return; }
-        if (tag == "hotkeyReset") { recordingHotkey = 0; hotkeyWarning = ""; if (HotkeyChanged != null) HotkeyChanged(idx, Hotkeys.DefaultMods, Hotkeys.DefaultKey(idx)); MarkStaticDirty(); return; }
+        if (tag == "hotkeyReset") { recordingHotkey = 0; hotkeyWarning = ""; if (HotkeyChanged != null) HotkeyChanged(idx, Hotkeys.DefaultMods(idx), Hotkeys.DefaultKey(idx)); MarkStaticDirty(); return; }
         if (tag == "opac") { if (OpacityPicked != null) OpacityPicked(idx); return; }
         if (tag == "yarn") { if (YarnToggled != null) YarnToggled(); return; }
         if (tag == "captureHide") { if (CaptureHideToggled != null) CaptureHideToggled(); return; }

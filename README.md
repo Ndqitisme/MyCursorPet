@@ -134,17 +134,17 @@ Mọi phím tắt toàn cục đều sửa được: mở **Studio → Cài đ�
 
 | Phím tắt mặc định | Chức năng |
 |---|---|
-| `Alt + P` | Mở / ẩn bảng điều khiển Studio |
+| `Ctrl + Alt + P` | Mở / ẩn bảng điều khiển Studio |
 | `Alt + X` | Tạm dừng / tiếp tục và trả con trỏ hệ thống ngay |
 | `Alt + S` | Chụp màn hình & vẽ chú thích |
-| `Alt + T` | Ghim ảnh hoặc văn bản từ Clipboard lên màn hình |
-| `Alt + O` | Quét chữ ngoại tuyến (Windows OCR) |
+| `Ctrl + Alt + T` | Ghim ảnh hoặc văn bản từ Clipboard lên màn hình |
+| `Ctrl + Alt + O` | Quét chữ ngoại tuyến (Windows OCR) |
 | `Alt + C` | Hút màu màn hình |
 | `Alt + R` | Thước đo pixel tự bắt cạnh |
-| `Alt + V` | Mở lịch sử Clipboard |
-| `Alt + D` | Bảng vẽ trực tiếp lên màn hình |
+| (chưa gán) | Mở lịch sử Clipboard, gán phím trong **Cài đặt → Phím tắt** |
+| `Ctrl + Alt + D` | Bảng vẽ trực tiếp lên màn hình |
 | `Alt + L` | Bật / tắt đèn rọi Spotlight |
-| `Alt + M` | Bật / tắt kính lúp phóng đại trực tiếp |
+| `Ctrl + Alt + M` | Bật / tắt kính lúp phóng đại trực tiếp |
 | `Alt + K` | Đổi mức phóng kính lúp / cỡ đèn rọi khi đang bật |
 | `Alt + N` | Tạo ghi chú dán / checklist mới |
 
@@ -217,5 +217,5 @@ build.ps1              Kịch bản biên dịch một lệnh bằng csc.exe
   ```powershell
   powershell -ExecutionPolicy Bypass -File .\build.ps1 -Test
   ```
-- **Shortcuts:** `Alt+P` Studio · `Alt+X` pause/restore · `Alt+S/T/O/C/R/V/D/L/M/K/N` quick tools, all editable in Studio → Settings → Hotkeys · continuous `0–100%` volume slider · UI available in 6 languages (`vi`, `en`, `zh-CN`, `zh-TW`, `ja`, `ko`).
+- **Shortcuts:** `Ctrl+Alt+P` Studio · `Alt+X` pause/restore · `Alt+S/C/R/L/K/N` and `Ctrl+Alt+T/O/D/M` quick tools, all editable in Studio → Settings → Hotkeys · continuous `0–100%` volume slider · UI available in 6 languages (`vi`, `en`, `zh-CN`, `zh-TW`, `ja`, `ko`).
 - **Notices:** See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Fan-tribute characters are for personal, non-commercial use only.

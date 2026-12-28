@@ -1289,7 +1289,7 @@ sealed class ClipboardPopupForm : Form
         fBody = new Font("Segoe UI", 11.5f, FontStyle.Regular, GraphicsUnit.Pixel);
         fBtn = new Font("Segoe UI", 10.5f, FontStyle.Bold, GraphicsUnit.Pixel);
 
-        var lbl = new Label { Text = (vi ? "Lịch sử Clipboard (" : "Clipboard History (") + Hotkeys.Text(Hotkeys.Clipboard) + ")", Font = fTitle, Bounds = new Rectangle(12, 10, 260, 22) };
+        var lbl = new Label { Text = (vi ? "Lịch sử Clipboard" : "Clipboard History") + (Hotkeys.Key(Hotkeys.Clipboard) == 0 ? "" : " (" + Hotkeys.Text(Hotkeys.Clipboard) + ")"), Font = fTitle, Bounds = new Rectangle(12, 10, 260, 22) };
         var bClose = new Button { Text = "×", FlatStyle = FlatStyle.Flat, BackColor = Color.Transparent, ForeColor = Color.FromArgb(110, 102, 95), Font = fTitle, Bounds = new Rectangle(Width - 32, 6, 26, 26) };
         bClose.FlatAppearance.BorderSize = 0;
         bClose.Click += delegate { Close(); };

@@ -338,6 +338,7 @@ partial class DesktopCat : Form
     bool RegisterHotkey(int id)
     {
         const uint MOD_NOREPEAT = 0x4000;
+        if (Hotkeys.Key(id) == 0) { Hotkeys.Taken[id] = false; return true; }
         hotkeyActive[id] = RegisterHotKey(Handle, id, (uint)Hotkeys.Mods(id) | MOD_NOREPEAT, (uint)Hotkeys.Key(id));
         Hotkeys.Taken[id] = !hotkeyActive[id];
         return hotkeyActive[id];
