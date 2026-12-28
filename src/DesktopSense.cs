@@ -214,11 +214,21 @@ static class DesktopSense
         return HandleLayeredWndProc(ref m, hwnd, clickThrough, true, onReset);
     }
 
+    // The click-through overlays are the only windows Task Manager and taskkill can see, so their WM_CLOSE means "quit the app".
+    // Ignoring it gets the process killed before it can give the user's cursors back.
+    public static Action OverlayCloseRequested;
+
     public static bool HandleLayeredWndProc(ref Message m, IntPtr hwnd, bool clickThrough, bool noActivate, Action onReset)
     {
-        const int WM_PAINT = 0x000F, WM_ERASEBKGND = 0x0014, WM_MOUSEACTIVATE = 0x0021;
+        const int WM_CLOSE = 0x0010, WM_PAINT = 0x000F, WM_ERASEBKGND = 0x0014, WM_MOUSEACTIVATE = 0x0021;
         const int WM_NCHITTEST = 0x0084, WM_NCPAINT = 0x0085, WM_DWMCOMPOSITIONCHANGED = 0x031E, WM_DISPLAYCHANGE = 0x007E;
         if (clickThrough && m.Msg == WM_NCHITTEST) { m.Result = new IntPtr(-1); return true; }
+        if (clickThrough && m.Msg == WM_CLOSE)
+        {
+            Action quit = OverlayCloseRequested;
+            if (quit != null) quit();
+            return true;
+        }
         if (m.Msg == WM_ERASEBKGND) { m.Result = new IntPtr(1); return true; }
         if (m.Msg == WM_NCPAINT) { m.Result = IntPtr.Zero; return true; }
         if (m.Msg == WM_PAINT)

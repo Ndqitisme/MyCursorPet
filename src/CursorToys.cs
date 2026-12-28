@@ -234,7 +234,8 @@ internal static class CursorToys
         hooksRegistered = true;
         AppDomain.CurrentDomain.ProcessExit += delegate { Restore(); };
         AppDomain.CurrentDomain.UnhandledException += delegate { Restore(); };
-        try { SystemEvents.SessionEnding += delegate { Restore(); }; }
+        // SessionEnded, not SessionEnding: the user can still cancel the shutdown at that point.
+        try { SystemEvents.SessionEnded += delegate { Restore(); }; }
         catch (Exception) { }
     }
 
@@ -485,6 +486,7 @@ internal static class CursorToys
 
             IntPtr hNormalToInstall = hNormal;
             hNormal = IntPtr.Zero;
+            applied = true; // from here on a failure half-way must still be restorable
             if (!InstallSlotHandle(OCR_NORMAL, hNormalToInstall))
             {
                 DeleteFilesBestEffort(nextTemps);

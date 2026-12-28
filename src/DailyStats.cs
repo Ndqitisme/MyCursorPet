@@ -24,6 +24,9 @@ static class DailyStats
     static long lastSaveUtcTicks;
     static int savingFlag;
 
+    // Set by --test so the self-test never writes into the user's real statistics.
+    public static bool ReadOnly;
+
     static int ComputeDayStamp(DateTime localNow)
     {
         return localNow.Year * 10000 + localNow.Month * 100 + localNow.Day;
@@ -116,6 +119,7 @@ static class DailyStats
 
     static void SaveThrottled(bool forceSync)
     {
+        if (ReadOnly) return;
         long utc = DateTime.UtcNow.Ticks;
         if (!forceSync && utc - lastSaveUtcTicks < 20L * TimeSpan.TicksPerSecond) return;
         lastSaveUtcTicks = utc;

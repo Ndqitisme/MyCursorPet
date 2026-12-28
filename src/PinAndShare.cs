@@ -683,13 +683,21 @@ static class CaptureStore
 
     public static string NextFilePath(string ext)
     {
-        Directory.CreateDirectory(CaptureDir);
+        try { Directory.CreateDirectory(CaptureDir); } catch (Exception) { } // the save itself reports the failure
         string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
         string baseName = "MyCursorPet_" + stamp;
         string p = Path.Combine(CaptureDir, baseName + "." + ext);
         for (int n = 1; File.Exists(p) && n < 99; n++)
             p = Path.Combine(CaptureDir, string.Format(CultureInfo.InvariantCulture, "{0}_{1:D2}.{2}", baseName, n, ext));
         return p;
+    }
+
+    public static void ShowSaveError(IWin32Window owner, int langId)
+    {
+        MessageBox.Show(owner,
+            langId == 0 ? "Không thể lưu ảnh. Kiểm tra dung lượng đĩa và quyền ghi của thư mục, sau đó lưu lại."
+                        : "The image cannot be saved. Check disk space and folder permissions, then save again.",
+            "MyCursorPet", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     public static string SaveBitmap(Bitmap bmp, string ext)
@@ -1146,8 +1154,12 @@ sealed class PinImageForm : Form
             if (sfd.ShowDialog(this) == DialogResult.OK)
             {
                 ImageFormat fmt = sfd.FileName.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ? ImageFormat.Jpeg : ImageFormat.Png;
-                img.Save(sfd.FileName, fmt);
-                ShowHud(langId == 0 ? "Đã lưu!" : "Saved!");
+                try
+                {
+                    img.Save(sfd.FileName, fmt);
+                    ShowHud(langId == 0 ? "Đã lưu!" : "Saved!");
+                }
+                catch (Exception) { CaptureStore.ShowSaveError(this, langId); }
             }
         }
     }
@@ -1352,8 +1364,12 @@ sealed class CaptureHistoryForm : Form
         btnFolder.FlatAppearance.BorderSize = 0;
         btnFolder.Click += delegate
         {
-            Directory.CreateDirectory(CaptureStore.CaptureDir);
-            Process.Start("explorer.exe", CaptureStore.CaptureDir);
+            try
+            {
+                Directory.CreateDirectory(CaptureStore.CaptureDir);
+                Process.Start("explorer.exe", CaptureStore.CaptureDir);
+            }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "MyCursorPet", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         };
         var btnRefresh = new Button
         {

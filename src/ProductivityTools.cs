@@ -1251,8 +1251,8 @@ sealed class ClipboardPopupForm : Form
 {
     [StructLayout(LayoutKind.Sequential)]
     struct INPUT { public uint type; public KEYBDINPUT ki; }
-    [StructLayout(LayoutKind.Sequential)]
-    struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr dwExtraInfo; public long pad1; public int pad2; }
+    [StructLayout(LayoutKind.Sequential, Size = 32)] // the Win32 union is as large as MOUSEINPUT (x64)
+    struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr dwExtraInfo; }
 
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);

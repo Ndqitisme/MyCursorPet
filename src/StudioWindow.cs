@@ -734,6 +734,20 @@ sealed class StudioWindow : Form
         if (Visible) Hide();
     }
 
+    // Created once for the app's lifetime: Alt+F4 hides it, "End task" quits the app.
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.TaskManagerClosing)
+        {
+            e.Cancel = true;
+            HidePanel();
+            Action quit = DesktopSense.OverlayCloseRequested;
+            if (e.CloseReason == CloseReason.TaskManagerClosing && quit != null) quit();
+            return;
+        }
+        base.OnFormClosing(e);
+    }
+
     static bool IsModifierKey(Keys k)
     {
         return k == Keys.ControlKey || k == Keys.LControlKey || k == Keys.RControlKey ||

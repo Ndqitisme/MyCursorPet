@@ -346,6 +346,20 @@ sealed class TrayCatMenu : Form
         }
     }
 
+    // Created once for the app's lifetime: Alt+F4 hides it, "End task" quits the app.
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.TaskManagerClosing)
+        {
+            e.Cancel = true;
+            CloseMenu();
+            Action quit = DesktopSense.OverlayCloseRequested;
+            if (e.CloseReason == CloseReason.TaskManagerClosing && quit != null) quit();
+            return;
+        }
+        base.OnFormClosing(e);
+    }
+
     protected override void OnDeactivate(EventArgs e)
     {
         base.OnDeactivate(e);

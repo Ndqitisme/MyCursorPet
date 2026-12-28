@@ -1296,6 +1296,8 @@ partial class DesktopCat : Form
                     }
                     catch (Exception) { }
                 }
+                DesktopSense.OverlayCloseRequested = delegate { SafeBeginInvoke(new Action(Close)); };
+                CursorToys.ForceRestoreSystemCursors(); // cursors left behind by a killed session
                 ApplyCursorToy();
                 if (showSignal != null)
                     showWait = ThreadPool.RegisterWaitForSingleObject(showSignal, delegate { SafeBeginInvoke(new Action(OpenOrFocusStudio)); }, null, -1, false);
@@ -1308,8 +1310,10 @@ partial class DesktopCat : Form
             StartRenderThread();
         };
 
-        FormClosing += delegate
+        FormClosing += (s, e) =>
         {
+            // The shutdown can still be cancelled; when it goes ahead FormClosed and Dispose clean up.
+            if (e.CloseReason == CloseReason.WindowsShutDown) return;
             UnregisterAllHotkeysSafe();
             companionTimer.Stop();
             trayClickTimer.Stop();
@@ -1334,8 +1338,10 @@ partial class DesktopCat : Form
 
         FormClosed += delegate
         {
+            DesktopSense.OverlayCloseRequested = null;
+            CursorToys.Restore(); // before the join below, which can take up to 2.5 s
             StopRenderThread();
-            CursorToys.Restore();
+            GifRecorderForm.WaitForExport(15000);
         };
     }
 
@@ -3254,7 +3260,7 @@ partial class DesktopCat : Form
             trayIconDebounce.Stop(); trayIconDebounce.Dispose();
             CloseTrackedToolWindows();
             PinManager.CloseAll();
-            StickyNoteManager.CloseAll();
+            if (!test) StickyNoteManager.CloseAll(); // --test never loads the notes, saving would erase them
             DailyStats.Flush();
             if (dropShelf != null) { dropShelf.Dispose(); dropShelf = null; }
             if (clipMonitor != null) { clipMonitor.Dispose(); clipMonitor = null; }
@@ -4062,6 +4068,37 @@ partial class DesktopCat : Form
         }
     }
 
+    // The watchdog must outlive the app, including "End task" on the whole group, "End process tree" and taskkill /IM or /T:
+    // it runs from its own copy under another image name, and is started through a launcher that exits so it has no live parent.
+    static void StartGuard()
+    {
+        int pid;
+        string exe, guardExe = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyCursorPet", "MyCursorPetGuard.exe");
+        using (var self = Process.GetCurrentProcess())
+        {
+            pid = self.Id;
+            exe = self.MainModule.FileName;
+        }
+        try
+        {
+            FileInfo src = new FileInfo(exe), dst = new FileInfo(guardExe);
+            if (!dst.Exists || dst.Length != src.Length || dst.LastWriteTimeUtc != src.LastWriteTimeUtc)
+            {
+                dst.Directory.Create();
+                src.CopyTo(guardExe, true);
+            }
+        }
+        catch (Exception) { } // still running from a previous session: that copy does the same job
+        try { SpawnHidden(File.Exists(guardExe) ? guardExe : exe, "--guard-launch " + pid); }
+        catch (Exception) { try { SpawnHidden(exe, "--guard-launch " + pid); } catch (Exception) { } }
+    }
+
+    static void SpawnHidden(string exe, string arguments)
+    {
+        using (Process.Start(new ProcessStartInfo(exe, arguments) { UseShellExecute = false, CreateNoWindow = true })) { }
+    }
+
     static int RunGuard(int parentPid)
     {
         try
@@ -4090,6 +4127,11 @@ partial class DesktopCat : Form
             try { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
             catch (EntryPointNotFoundException) { SetProcessDPIAware(); }
 
+            if (args.Length == 2 && args[0] == "--guard-launch")
+            {
+                SpawnHidden(Application.ExecutablePath, "--guard " + args[1]);
+                return 0;
+            }
             if (args.Length == 2 && args[0] == "--guard")
                 return RunGuard(int.Parse(args[1], CultureInfo.InvariantCulture));
 
@@ -4111,20 +4153,9 @@ partial class DesktopCat : Form
                     showEvt.Set();
                     return 0;
                 }
-                if (!test)
-                {
-                    try
-                    {
-                        string exe = Process.GetCurrentProcess().MainModule.FileName;
-                        using (var guardProc = Process.Start(new ProcessStartInfo(exe, "--guard " + Process.GetCurrentProcess().Id)
-                        {
-                            UseShellExecute = false,
-                            CreateNoWindow = true
-                        })) { }
-                    }
-                    catch (Exception) { }
-                }
+                if (!test) StartGuard();
 
+                DailyStats.ReadOnly = test;
                 Application.EnableVisualStyles();
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
                 using (var app = new DesktopCat(test ? null : showEvt, test, bg))

@@ -215,7 +215,7 @@ static class StickyNoteManager
         "MyCursorPet", "notes.txt");
     static readonly List<StickyNoteForm> openNotes = new List<StickyNoteForm>();
     static readonly System.Windows.Forms.Timer saveDebounce = new System.Windows.Forms.Timer { Interval = 350 };
-    static bool debounceHooked;
+    static bool debounceHooked, loadFailed, sessionEnded;
 
     public static Action OnTaskCheckedFireworks { get; set; }
 
@@ -310,8 +310,14 @@ static class StickyNoteManager
         });
         f.FormClosed += delegate(object s, FormClosedEventArgs e)
         {
-            if (e.CloseReason == CloseReason.WindowsShutDown || e.CloseReason == CloseReason.ApplicationExitCall)
+            if (e.CloseReason == CloseReason.WindowsShutDown)
+            {
+                // Windows destroys the notes one by one: save while all of them are still alive, then keep that file.
+                if (!sessionEnded) SaveAll();
+                sessionEnded = true;
                 return;
+            }
+            if (e.CloseReason == CloseReason.ApplicationExitCall) return;
             if (openNotes.Remove(f)) SaveAll();
         };
         openNotes.Add(f);
@@ -320,6 +326,13 @@ static class StickyNoteManager
 
     public static void SaveAll()
     {
+        if (sessionEnded) return;
+        if (loadFailed)
+        {
+            // The saved notes could not be read at startup: keep them aside before the first overwrite.
+            try { File.Copy(NotesPath, NotesPath + ".bak", true); loadFailed = false; }
+            catch (Exception) { return; }
+        }
         var list = new List<StickyNoteData>(openNotes.Count);
         for (int i = 0; i < openNotes.Count; i++)
             if (!openNotes[i].IsDisposed) list.Add(openNotes[i].GetData());
@@ -389,7 +402,7 @@ static class StickyNoteManager
                 catch (Exception) { /* skip malformed line without losing other notes */ }
             }
         }
-        catch (Exception) { }
+        catch (Exception) { loadFailed = true; }
         return list;
     }
 

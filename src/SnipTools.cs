@@ -985,7 +985,8 @@ sealed class SnipOverlayForm : Form
         {
             if (outBmp != null)
             {
-                CaptureStore.SaveBitmap(outBmp, "png");
+                try { CaptureStore.SaveBitmap(outBmp, "png"); }
+                catch (Exception) { CaptureStore.ShowSaveError(this, langId); return; } // stay open so the capture is not lost
                 try { Clipboard.SetImage(outBmp); } catch (Exception) { }
                 if (OnShutterSound != null) OnShutterSound();
             }

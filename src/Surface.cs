@@ -11,6 +11,7 @@ internal sealed partial class Cat
     readonly float[] depth;
     readonly byte[] parts, partsCopy;
     readonly int[] pixels, rim, rimThin, integral;
+    readonly bool[] sampledCols, sampledRows; // source pixels the DrawDirect downscale actually reads this frame
     Bitmap surface;
     int xMin, xMax, yMin, yMax;
     int dirtyX0, dirtyX1, dirtyY0, dirtyY1;
@@ -24,6 +25,8 @@ internal sealed partial class Cat
         partsCopy = new byte[w * h];
         pixels = new int[w * h];
         integral = new int[w * h];
+        sampledCols = new bool[w];
+        sampledRows = new bool[h];
         radius = (int)Math.Round(3.15 * samples);
         radiusThin = Math.Max(2, (int)Math.Round(1.70 * samples));
         softD = (int)Math.Round(2.05 * samples);
@@ -312,6 +315,7 @@ internal sealed partial class Cat
         }
     }
 
+    // Below 1:1 the bilinear downscale reads only 2x2 of every source cell, so only those pixels are outlined and coloured.
     // Direct zero-copy DIBSection path returning the tight dirty screen rect so ClearDib clears ~75% fewer pixels!
     public unsafe Rectangle DrawDirect(IntPtr dibPixels, int dstW, int dstH, Graphics g, float drawX, float drawY, float unit, int id, Posture pose, double clock, bool showBones = false, int langId = 0, int theme = 0, PetLookOptions look = default(PetLookOptions))
     {
@@ -331,7 +335,37 @@ internal sealed partial class Cat
         {
             Soften();
             int outPad = look.OutlineStyle == 3 ? 0 : radius;
-            if (look.OutlineStyle != 3) Outline(border);
+            int sxMin = Math.Max(0, xMin - outPad - 2);
+            int syMin = Math.Max(0, yMin - outPad - 2);
+            int sxMax = Math.Min(w - 2, xMax + outPad + 2);
+            int syMax = Math.Min(h - 2, yMax + outPad + 2);
+
+            float scaleToScreen = unit / samples;
+            int dx0 = Math.Max(0, (int)Math.Floor(drawX + (sxMin - X0 * samples) * scaleToScreen));
+            int dy0 = Math.Max(0, (int)Math.Floor(drawY + (syMin - Y0 * samples) * scaleToScreen));
+            int dx1 = Math.Min(dstW - 1, (int)Math.Ceiling(drawX + (sxMax - X0 * samples) * scaleToScreen));
+            int dy1 = Math.Min(dstH - 1, (int)Math.Ceiling(drawY + (syMax - Y0 * samples) * scaleToScreen));
+
+            double invScale = samples / (double)unit;
+            int stepX16 = (int)Math.Round(invScale * 65536.0);
+            double baseSx = ((dx0 + 0.5 - drawX) * invScale + X0 * samples - 0.5);
+            double baseSy = ((dy0 + 0.5 - drawY) * invScale + Y0 * samples - 0.5);
+            int startSx16 = (int)Math.Round(baseSx * 65536.0);
+            int maxSx = w - 2, maxSy = h - 2;
+            Array.Clear(sampledCols, 0, w);
+            Array.Clear(sampledRows, 0, h);
+            for (int dx = dx0, sx16 = startSx16; dx <= dx1; dx++, sx16 += stepX16)
+            {
+                int sx = sx16 >> 16;
+                if (sx >= 0 && sx <= maxSx) sampledCols[sx] = sampledCols[sx + 1] = true;
+            }
+            for (int dy = dy0; dy <= dy1; dy++)
+            {
+                int sy = (int)Math.Round((baseSy + (dy - dy0) * invScale) * 65536.0) >> 16;
+                if (sy >= 0 && sy <= maxSy) sampledRows[sy] = sampledRows[sy + 1] = true;
+            }
+
+            if (look.OutlineStyle != 3) Outline(border, sampledRows);
             int pad = outPad + softD + 2;
             dirtyX0 = xMin - pad; dirtyX1 = xMax + pad;
             dirtyY0 = yMin - pad; dirtyY1 = yMax + pad;
@@ -351,36 +385,18 @@ internal sealed partial class Cat
                 {
                     int ys = yMin + c * step;
                     int ye = Math.Min(yMax, ys + step - 1);
-                    if (ys <= ye) PaintRows(ys, ye, gap, gapW, k, nz);
+                    if (ys <= ye) PaintRows(ys, ye, gap, gapW, k, nz, sampledCols, sampledRows);
                 });
             }
             else
             {
-                PaintRows(yMin, yMax, gap, gapW, k, nz);
+                PaintRows(yMin, yMax, gap, gapW, k, nz, sampledCols, sampledRows);
             }
-
-            int sxMin = Math.Max(0, xMin - outPad - 2);
-            int syMin = Math.Max(0, yMin - outPad - 2);
-            int sxMax = Math.Min(w - 2, xMax + outPad + 2);
-            int syMax = Math.Min(h - 2, yMax + outPad + 2);
-
-            float scaleToScreen = unit / samples;
-            int dx0 = Math.Max(0, (int)Math.Floor(drawX + (sxMin - X0 * samples) * scaleToScreen));
-            int dy0 = Math.Max(0, (int)Math.Floor(drawY + (syMin - Y0 * samples) * scaleToScreen));
-            int dx1 = Math.Min(dstW - 1, (int)Math.Ceiling(drawX + (sxMax - X0 * samples) * scaleToScreen));
-            int dy1 = Math.Min(dstH - 1, (int)Math.Ceiling(drawY + (syMax - Y0 * samples) * scaleToScreen));
 
             if (dx0 <= dx1 && dy0 <= dy1)
             {
                 if (dx0 < dMinX) dMinX = dx0; if (dx1 > dMaxX) dMaxX = dx1;
                 if (dy0 < dMinY) dMinY = dy0; if (dy1 > dMaxY) dMaxY = dy1;
-
-                double invScale = samples / (double)unit;
-                int stepX16 = (int)Math.Round(invScale * 65536.0);
-                double baseSx = ((dx0 + 0.5 - drawX) * invScale + X0 * samples - 0.5);
-                double baseSy = ((dy0 + 0.5 - drawY) * invScale + Y0 * samples - 0.5);
-                int startSx16 = (int)Math.Round(baseSx * 65536.0);
-                int maxSx = w - 2, maxSy = h - 2;
 
                 fixed (int* pSrc = pixels)
                 {
@@ -466,7 +482,7 @@ internal sealed partial class Cat
 
     // Grow the union of all parts once — skipping interior pixels already covered by parts (~75% fewer RAM writes!).
     // Group 2 (Illumination Secret Life of Pets) uses a sleek thin CGI contour (1.70px) instead of chunky 3.15px comic ink!
-    unsafe void Outline(int color)
+    unsafe void Outline(int color, bool[] onlyRows)
     {
         if (look.OutlineStyle == 3) return;
         int rLim;
@@ -513,12 +529,21 @@ internal sealed partial class Cat
                     while (x <= xMax && pr[x] != 0) x++;
                     for (int j = -rLim; j <= rLim; j++)
                     {
+                        if (onlyRows != null && !onlyRows[y + j]) continue;
                         int d = rTab[j < 0 ? -j : j];
                         int rOff = row + j * w;
                         byte* adj = pParts + rOff;
                         int* dst = pPix + rOff;
                         int a = lo - d, b = x + d;
-                        for (int px = a; px < b; px++)
+                        int px = a;
+                        for (; px <= b - 8; px += 8)
+                        {
+                            ulong v = *(ulong*)(adj + px);
+                            if (((v - 0x0101010101010101UL) & ~v & 0x8080808080808080UL) == 0) continue; // all 8 covered by parts
+                            for (int n = px; n < px + 8; n++)
+                                if (adj[n] == 0) dst[n] = color;
+                        }
+                        for (; px < b; px++)
                             if (adj[px] == 0) dst[px] = color;
                     }
                 }
@@ -604,7 +629,7 @@ internal sealed partial class Cat
         return Ease.Ramp(dz, 4.2, 7.2) * .88;
     }
 
-    unsafe void PaintRows(int yStart, int yEnd, int gap, int gapW, float k, float nz)
+    unsafe void PaintRows(int yStart, int yEnd, int gap, int gapW, float k, float nz, bool[] onlyCols, bool[] onlyRows)
     {
         int shadingMode = look.ShadingMode;
         bool isDarkCat = coat == Characters.PawBlack || coat == Characters.SantaPaws;
@@ -623,6 +648,7 @@ internal sealed partial class Cat
         {
             for (int row = yStart; row <= yEnd; row++)
             {
+                if (onlyRows != null && !onlyRows[row]) continue;
                 double qy = (row + .5) * k - Y0;
                 int rowOff = row * w;
                 byte* bp = pParts + rowOff + xMin;
@@ -632,7 +658,7 @@ internal sealed partial class Cat
                 for (int x = xMin; x <= xMax; x++, qx += k, bp++, dp++, ip++)
                 {
                     byte id = *bp;
-                    if (id == 0) continue;
+                    if (id == 0 || (onlyCols != null && !onlyCols[x])) continue;
                     float zc = *dp;
                     float zl = (bp[-1] != 0 && Math.Abs(dp[-1] - zc) < 4.5f) ? dp[-1] : zc;
                     float zr = (bp[1] != 0 && Math.Abs(dp[1] - zc) < 4.5f) ? dp[1] : zc;
@@ -721,7 +747,7 @@ internal sealed partial class Cat
         if (xMin > xMax || yMin > yMax) return;
         Soften();
         int outPad = look.OutlineStyle == 3 ? 0 : radius;
-        if (look.OutlineStyle != 3) Outline(border);
+        if (look.OutlineStyle != 3) Outline(border, null);
         int pad = outPad + softD + 6;
         dirtyX0 = xMin - pad; dirtyX1 = xMax + pad;
         dirtyY0 = yMin - pad; dirtyY1 = yMax + pad;
@@ -741,12 +767,12 @@ internal sealed partial class Cat
             {
                 int ys = yMin + c * step;
                 int ye = Math.Min(yMax, ys + step - 1);
-                if (ys <= ye) PaintRows(ys, ye, gap, gapW, k, nz);
+                if (ys <= ye) PaintRows(ys, ye, gap, gapW, k, nz, null, null);
             });
         }
         else
         {
-            PaintRows(yMin, yMax, gap, gapW, k, nz);
+            PaintRows(yMin, yMax, gap, gapW, k, nz, null, null);
         }
 
         int padU = 4;

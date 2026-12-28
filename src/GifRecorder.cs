@@ -553,6 +553,14 @@ sealed class GifRecorderForm : Form
         base.OnFormClosing(e);
     }
 
+    static readonly ManualResetEvent ExportIdle = new ManualResetEvent(true);
+
+    // Called on app exit: the export thread dies with the process, so give a running export time to finish.
+    public static void WaitForExport(int maxMs)
+    {
+        ExportIdle.WaitOne(maxMs);
+    }
+
     void ToggleRecording()
     {
         if (encoding) return;
@@ -650,21 +658,29 @@ sealed class GifRecorderForm : Form
         List<Bitmap> snap = new List<Bitmap>(frames);
         frames.Clear();
 
+        ExportIdle.Reset();
         ThreadPool.QueueUserWorkItem(delegate
         {
-            string outPath = null;
+            string outPath = null, tmp = null;
             string err = null;
             try
             {
                 Directory.CreateDirectory(CaptureStore.CaptureDir);
                 outPath = CaptureStore.NextFilePath("gif");
-                using (var fs = new FileStream(outPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                tmp = outPath + ".tmp"; // a cut-off export must never look like a finished GIF
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
                     Gif89aEncoder.Encode(snap, 100 / Fps, fs);
+                File.Move(tmp, outPath);
             }
-            catch (Exception ex) { err = ex.Message; }
+            catch (Exception ex)
+            {
+                err = ex.Message;
+                try { if (tmp != null) File.Delete(tmp); } catch (Exception) { }
+            }
             finally
             {
                 for (int i = 0; i < snap.Count; i++) snap[i].Dispose();
+                ExportIdle.Set();
             }
 
             try
