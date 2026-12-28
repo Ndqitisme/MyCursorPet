@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: '10.0.x' }
+        with: { global-json-file: global.json }
       - shell: powershell
         run: |
           dotnet workload install wasm-tools
@@ -47,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: '10.0.x' }
+        with: { global-json-file: global.json }
       - run: |
           bash mac/build.sh "$([ "$GITHUB_REF_TYPE" = tag ] && echo "${NAME#v}" || echo 0.0.0)"
           mv dist/mac/MyCursorPet.zip "MyCursorPet-$NAME-macos-universal.zip"
