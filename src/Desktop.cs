@@ -4068,30 +4068,15 @@ partial class DesktopCat : Form
         }
     }
 
-    // The watchdog must outlive the app, including "End task" on the whole group, "End process tree" and taskkill /IM or /T:
-    // it runs from its own copy under another image name, and is started through a launcher that exits so it has no live parent.
+    // Started through a launcher that exits, so the watchdog has no live parent and survives "End process tree" (taskkill /T).
     static void StartGuard()
     {
-        int pid;
-        string exe, guardExe = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyCursorPet", "MyCursorPetGuard.exe");
-        using (var self = Process.GetCurrentProcess())
-        {
-            pid = self.Id;
-            exe = self.MainModule.FileName;
-        }
         try
         {
-            FileInfo src = new FileInfo(exe), dst = new FileInfo(guardExe);
-            if (!dst.Exists || dst.Length != src.Length || dst.LastWriteTimeUtc != src.LastWriteTimeUtc)
-            {
-                dst.Directory.Create();
-                src.CopyTo(guardExe, true);
-            }
+            using (var self = Process.GetCurrentProcess())
+                SpawnHidden(Application.ExecutablePath, "--guard-launch " + self.Id);
         }
-        catch (Exception) { } // still running from a previous session: that copy does the same job
-        try { SpawnHidden(File.Exists(guardExe) ? guardExe : exe, "--guard-launch " + pid); }
-        catch (Exception) { try { SpawnHidden(exe, "--guard-launch " + pid); } catch (Exception) { } }
+        catch (Exception) { }
     }
 
     static void SpawnHidden(string exe, string arguments)
