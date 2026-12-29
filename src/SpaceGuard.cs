@@ -30,13 +30,15 @@ sealed class SpaceGuard
     // Used by the look in progress only, and there is never more than one.
     Sheet sheet;
     double nextMove;          // the earliest time text may send the pet away again
-    int covered;              // looks in a row that found the page showing something under the pet
+    volatile int covered;     // looks in a row that found the page showing something under the pet
     Rectangle mark;           // the text cursor at the previous look
     float lower;              // where to stand once typed text reached the place below the pointer; 0 until then
 
     public bool Selecting { get { return selecting; } }
 
-    const double LookEvery = .5;
+    const double LookEvery = .5, LookAgain = .2;
+    // A pointer at rest this long has arrived. The pet is still running then, so it can head straight for a clear place.
+    const double Arrived = .08;
 
     // Typing has begun but the place for it is still being picked: the keyboard stays away until it is known.
     public bool Choosing { get; private set; }
@@ -114,15 +116,15 @@ sealed class SpaceGuard
         PointF? spot = null;
         float under;
         lock (gate) under = lower;
-        bool watch = (avoidText || findSpace) && !held && !sampling && now - stillSince > .55 && now - petStillSince > .25 && now - sampledAt > LookEvery;
+        bool watch = (avoidText || findSpace) && !held && !sampling && now - stillSince > .55 && now - petStillSince > .25 && now - sampledAt > (covered == 1 ? LookAgain : LookEvery);
         if (findSpace)
         {
             Point from;
             lock (gate) { spot = found; from = anchor; }
-            if (wantSample && !held && !sampling && (Choosing || !typing && now - stillSince > .55 && now - sampledAt > 1.0))
+            if (wantSample && !held && !sampling && (Choosing || !typing && now - stillSince > Arrived && now - sampledAt > .25))
             {
                 sampledAt = now; wantSample = false;
-                Sample(cursor, pet, ownWindows, unit, dpi, avoidText && yielding);
+                Sample(cursor, now - petStillSince > .25 ? pet : Destination(cursor, pet, unit), ownWindows, unit, dpi, avoidText && yielding);
             }
             else if (Choosing) Choosing = sampling;
             else if (watch && !wantSample)
@@ -148,6 +150,16 @@ sealed class SpaceGuard
         double step = Math.Min(2400, Math.Max(260 * dpi, gap * 6)) * dt;
         offset = gap <= step ? goal : new PointF(offset.X + (float)(gx * step / gap), offset.Y + (float)(gy * step / gap));
         return offset;
+    }
+
+    // Where a running pet will stop: beside the pointer, on the side it comes from.
+    static PointF Destination(Point cursor, PointF pet, float unit)
+    {
+        // The floor is seen at a slant, so the pet keeps less room above and below the pointer than beside it.
+        double x = pet.X - cursor.X, y = pet.Y - cursor.Y, depth = y / Axes.Below;
+        double gap = Math.Sqrt(x * x + depth * depth), rest = Pursuit.Radius * unit;
+        if (gap <= rest) return pet;
+        return new PointF((float)(cursor.X + x * rest / gap), (float)(cursor.Y + y * rest / gap));
     }
 
     // Below the line, where the text still to come is usually empty; above it at the bottom of the screen.
