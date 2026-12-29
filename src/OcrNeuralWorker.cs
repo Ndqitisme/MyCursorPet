@@ -1671,7 +1671,8 @@ internal static class CtcDecoder
         List<OcrWordBox> outWords)
     {
         if (sb.Length == 0 || tokCount <= 0) return;
-        string wText = CleanCjkSpaces(sb.ToString()).Normalize(NormalizationForm.FormC);
+        // The Latin model sometimes adds a stray combining dot after "i"; it stays invisible but breaks search.
+        string wText = CleanCjkSpaces(sb.ToString().Replace("\u0307", "")).Normalize(NormalizationForm.FormC);
         sb.Length = 0;
         if (string.IsNullOrWhiteSpace(wText)) return;
 
@@ -2649,7 +2650,39 @@ internal sealed unsafe class OnnxDualOcrEngine : IWorkerOcrEngine
         return doc;
     }
 
+    // The detector shrinks its input to DetMaxSide, which makes the text of a long scrolling capture unreadably
+    // small. Tall images are read in overlapping slices instead; the overlap holds any line cut by a slice edge.
     List<RectangleF> DetectLines(Bitmap src)
+    {
+        const int Overlap = 160;
+        int sliceH = Math.Max(DetMaxSide, src.Width);
+        if (src.Height <= sliceH + Overlap) return DetectLinesInSlice(src);
+
+        var all = new List<RectangleF>();
+        for (int top = 0; ; top += sliceH - Overlap)
+        {
+            int h = Math.Min(sliceH, src.Height - top);
+            bool last = top + h >= src.Height;
+            using (var slice = src.Clone(new Rectangle(0, top, src.Width, h), PixelFormat.Format32bppArgb))
+            {
+                foreach (RectangleF found in DetectLinesInSlice(slice))
+                {
+                    if (top > 0 && found.Top < 2f || !last && found.Bottom > h - 2f) continue;
+                    var box = new RectangleF(found.X, found.Y + top, found.Width, found.Height);
+                    bool known = false;
+                    for (int i = all.Count - 1; i >= 0 && !known; i--)
+                    {
+                        RectangleF both = RectangleF.Intersect(all[i], box);
+                        known = both.Width * both.Height > 0.5f * Math.Min(all[i].Width * all[i].Height, box.Width * box.Height);
+                    }
+                    if (!known) all.Add(box);
+                }
+            }
+            if (last) return all;
+        }
+    }
+
+    List<RectangleF> DetectLinesInSlice(Bitmap src)
     {
         int srcW = src.Width;
         int srcH = src.Height;
@@ -3779,7 +3812,9 @@ public sealed class OcrNeuralBackend : IOcrBackend, IDisposable
     string activePipeName;
     string activeOcrDir;
     NamedPipeClientStream pipeClient;
-    bool disposed;
+    volatile bool disposed;
+    int abortCount;
+    const int RecognitionTimeoutMs = 180000;
 
     public OcrNeuralBackend()
         : this(new OcrPackLocator(), null)
@@ -3842,14 +3877,22 @@ public sealed class OcrNeuralBackend : IOcrBackend, IDisposable
 
     public OcrPackStatus GetPackStatus()
     {
-        lock (sync)
-        {
-            return cachedStatus != null ? cachedStatus.Clone() : locator.GetStatus();
-        }
+        // Called on the UI thread: must not wait for the lock a running recognition holds.
+        OcrPackStatus st = cachedStatus;
+        return st != null ? st.Clone() : locator.GetStatus();
+    }
+
+    // Ends the recognition in progress so its lock is released at once.
+    void AbortRunningRecognition()
+    {
+        Interlocked.Increment(ref abortCount);
+        Process running = workerProcess;
+        try { if (running != null) running.Kill(); } catch (Exception) { }
     }
 
     public OcrPackStatus Rescan()
     {
+        AbortRunningRecognition();
         lock (sync)
         {
             OcrPackStatus next = locator.Rescan();
@@ -3917,13 +3960,16 @@ public sealed class OcrNeuralBackend : IOcrBackend, IDisposable
 
             // Retry once ONLY on transient post-connect pipe EOF/idle timeout; abort immediately on fatal worker startup/load failure.
             Exception lastEx = null;
+            int abortsBefore = Thread.VolatileRead(ref abortCount);
             for (int attempt = 0; attempt < 2; attempt++)
             {
                 bool connected = false;
+                Timer stuck = null;
                 try
                 {
                     EnsureWorkerConnectedLocked(st);
                     connected = true;
+                    stuck = new Timer(delegate { AbortRunningRecognition(); }, null, RecognitionTimeoutMs, Timeout.Infinite);
                     OcrIpcProtocol.WriteFrame(pipeClient, OcrIpcProtocol.OpRecognize, reqPayload);
 
                     byte opCode;
@@ -3958,9 +4004,11 @@ public sealed class OcrNeuralBackend : IOcrBackend, IDisposable
                     catch (Exception) { }
                     StopOwnedWorkerLocked();
                     // Never waste time retrying fatal DLL/model/integrity load failures (exit codes 3, 4, 5) or pre-connect crashes.
-                    if (!connected || exitCode == 3 || exitCode == 4 || exitCode == 5)
+                    if (!connected || exitCode == 3 || exitCode == 4 || exitCode == 5
+                        || Thread.VolatileRead(ref abortCount) != abortsBefore)
                         break;
                 }
+                finally { if (stuck != null) stuck.Dispose(); }
             }
 
             sw.Stop();
@@ -4136,10 +4184,11 @@ public sealed class OcrNeuralBackend : IOcrBackend, IDisposable
 
     public void Dispose()
     {
+        if (disposed) return;
+        disposed = true;
+        AbortRunningRecognition();
         lock (sync)
         {
-            if (disposed) return;
-            disposed = true;
             StopOwnedWorkerLocked();
         }
     }

@@ -2249,12 +2249,16 @@ public sealed class OcrInteractiveForm : Form
 
     public void SetScanning(bool scanning)
     {
+        // A translation still on its way belongs to the text being replaced.
+        System.Threading.Interlocked.Increment(ref formTranslateSeqSlot[0]);
+        if (scanning) sidePanel.SetTranslateState(false, false, null);
         canvas.IsScanning = scanning;
         sidePanel.SetScanning(scanning);
     }
 
     public void ApplyResult(OcrDocumentResult result, OcrPackStatus updatedPackStatus = null)
     {
+        System.Threading.Interlocked.Increment(ref formTranslateSeqSlot[0]);
         currentResult = result;
         if (updatedPackStatus != null) packStatus = updatedPackStatus;
         canvas.IsScanning = false;

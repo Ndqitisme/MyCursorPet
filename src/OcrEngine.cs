@@ -1498,6 +1498,11 @@ public sealed class OcrCoordinator
                     res = fb;
                 }
             }
+            else if (res != null && !res.HasText && tier1 != null && tier1.IsAvailable)
+            {
+                OcrDocumentResult fb = tier1.Recognize(sourceImage, mode, requestId);
+                if (fb != null && fb.HasText) res = fb;
+            }
         }
 
         if (res == null)
@@ -1809,12 +1814,14 @@ public static class QuickTranslateClient
     {
         string url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl="
             + Uri.EscapeDataString(targetLang)
-            + "&dt=t&q=" + Uri.EscapeDataString(text);
+            + "&dt=t";
 
         using (HttpClient hc = new HttpClient { Timeout = TimeSpan.FromMilliseconds(timeoutMs) })
         {
             hc.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "MyCursorPet-OCR/2.0");
-            HttpResponseMessage resp = hc.GetAsync(url).Result;
+            // In the body, not the address: a long page would exceed the length servers accept for a URL.
+            var form = new StringContent("q=" + Uri.EscapeDataString(text).Replace("%20", "+"), Encoding.UTF8, "application/x-www-form-urlencoded");
+            HttpResponseMessage resp = hc.PostAsync(url, form).Result;
             resp.EnsureSuccessStatusCode();
             string body = resp.Content.ReadAsStringAsync().Result;
             return ParseGoogleTranslateResponse(body);
