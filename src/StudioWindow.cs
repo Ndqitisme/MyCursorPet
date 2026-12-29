@@ -1445,7 +1445,8 @@ sealed class StudioWindow : Form
     void CopyDonateValue(string text, string key)
     {
         if (string.IsNullOrEmpty(text)) return;
-        try { Clipboard.SetText(text); } catch (Exception) { }
+        // Another program can hold the clipboard; an old account number must not pass for the copied one.
+        try { Clipboard.SetText(text); } catch (ExternalException) { return; }
         copiedDonateKey = key;
         copiedDonateUntil = watch.Elapsed.TotalSeconds + 1.7;
         MarkStaticDirty();

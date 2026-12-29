@@ -1837,9 +1837,9 @@ partial class DesktopCat : Form
         int petHideApplied = 0;
         Action<bool> setPetHidden = delegate(bool hide)
         {
-            if (captureWithPet) return;
             if (hide)
             {
+                if (captureWithPet) return;
                 if (Interlocked.CompareExchange(ref petHideApplied, 1, 0) == 0)
                     Interlocked.Increment(ref captureHideRefCount);
             }
