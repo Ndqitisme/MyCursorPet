@@ -104,7 +104,16 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -GalleryDir .\preview
 - `tesseract50.dll` *(hoặc `libtesseract-5.dll`, cùng tệp `leptonica*.dll` đi kèm trong cùng thư mục)*
 - `tessdata\vie.traineddata` *(bắt buộc)* + tùy chọn `tessdata\chi_sim.traineddata`, `tessdata\chi_tra.traineddata`, `tessdata\eng.traineddata`
 
-*(Tùy chọn kiểm tra toàn vẹn: đặt kèm `manifest.json` hoặc `sha256sums.txt` trong thư mục `ocr\`; ứng dụng tự xác minh kích thước & SHA-256 trước khi nạp DLL và tự lùi êm về Windows OCR Tầng 1 nếu thiếu/hỏng tệp.)*
+*(Tùy chọn kiểm tra toàn vẹn: đặt kèm `manifest.json` hoặc `sha256sums.txt` trong thư mục `ocr\`; khi có tệp kiểm tra, tệp DLL thực thi (`onnxruntime.dll` hoặc `tesseract50.dll`) bắt buộc phải nằm trong danh sách. Ứng dụng tự xác minh kích thước & SHA-256 trước khi nạp DLL và tự lùi êm về Windows OCR Tầng 1 nếu thiếu/hỏng tệp.)*
+
+```json
+{
+  "files": [
+    { "path": "onnxruntime.dll", "size": 15800000, "sha256": "<64-ký-tự-hex-sha256>" },
+    { "path": "ch_PP-OCRv4_det_infer.onnx", "size": 4740000, "sha256": "<64-ký-tự-hex-sha256>" }
+  ]
+}
+```
 
 ### Cách kích hoạt không cần khởi động lại
 1. Trong bảng **Trích xuất chữ (OCR)**, bấm **Mở thư mục OCR** (ứng dụng tự tạo sẵn thư mục phù hợp và mở File Explorer).
@@ -171,7 +180,7 @@ Mọi phím tắt toàn cục đều sửa được: mở **Studio → Cài đ�
 | `Alt + X` | Tạm dừng / tiếp tục và trả con trỏ hệ thống ngay |
 | `Alt + S` | Chụp màn hình & vẽ chú thích |
 | `Ctrl + Alt + T` | Ghim ảnh hoặc văn bản từ Clipboard lên màn hình |
-| `Ctrl + Alt + O` | Quét chữ ngoại tuyến (Windows OCR) |
+| `Ctrl + Alt + O` | Quét chữ ngoại tuyến 2 tầng (Windows OCR Tầng 1 + tùy chọn Neural OCR Tầng 2) |
 | `Alt + C` | Hút màu màn hình |
 | `Alt + R` | Thước đo pixel tự bắt cạnh |
 | (chưa gán) | Mở lịch sử Clipboard, gán phím trong **Cài đặt → Phím tắt** |
@@ -275,7 +284,7 @@ MyCursorPet 3D được phát triển độc lập và phát hành miễn phí. 
 - **42 Real-Time 3D Pets & Look Studio:** 5 character groups (Cats, Chiikawa, Secret Life of Pets, 12 Superheroes, and 6 Wild animals: Red Fox, Red Panda, Coral Crab, Golden Retriever, Zen Capybara with Yuzu, Emperor Penguin), real-time shading modes (`Soft 3D` / `Flat` / `Velvet`), 4 outline styles (`Auto` / `Sticker` / `Thin` / `Off`), custom fur & eye colors, Direct3D 11 HLSL GPU elemental powers (`Hardware → WARP → GDI+`), 28 procedural 3D gestures, a little keyboard the pet types on along with you (right key, right character, put away when the mouse moves; characters stay hidden in password boxes, nothing is stored or sent), standing clear of the text under the pointer, 8 granular Reaction toggles, Showcase loop, 1–3 simultaneous multi-pet squad, and portable `.petpack` v2 presets.
 - **Full 14-Role Windows Cursor Pack:** 36 character signature props, customizable `Paw Print` & `Dot` markers (color + `S / M / L` sizes), pure C# `.ani` encoder & `GIF → ANI` converter, 6× interactive Hotspot Editor, non-intrusive scroll indicator, `Safe Click Spot` clearance toggle, and automatic cursor-restore watchdog (`--guard`).
 - **18 Desktop Capture, Productivity & Presentation Tools:** Multi-monitor DWM window-snap screenshot tool with a minimalist WeChat/Zalo-style single-row vector toolbar (Light/Dark, Per-Monitor DPI, 6 languages, 0-Select-button flow), 15-mode non-destructive vector annotator (4K-cached Brush Mosaic, Gaussian blur, redaction, curved Bezier arrows, step numbers, IME-ready inline text), live-preview scrolling capture with automatic manual-scroll fallback, pin-to-screen floating images with built-in OCR/Translate, GIF89a recorder, offline LAN QR sharing, two-tier offline OCR (built-in Tier 1 Windows OCR with dark-mode & CJK cleanup + interactive text selection overlay, plus optional manual drop-in Tier 2 Neural OCR), opt-in inline translation, drag-and-drop file shelf, color picker, edge-snap pixel ruler, clipboard history, live screen draw, spotlight, live magnifier, presentation keystroke/click HUD, music beat dance, Pomodoro/eye-rest/hydration companion, and sticky checklist notes.
-- **Optional Tier 2 Offline Neural OCR (`ocr\` folder — manual drop-in, zero auto-download):** To keep `MyCursorPet.exe` ~2 MB lightweight for everyone, advanced offline Vietnamese (full stacked diacritics) and Chinese OCR is an optional companion folder checked in priority order: **(1)** `<AppDir>\ocr\` next to `MyCursorPet.exe` (portable) → **(2)** `%LocalAppData%\MyCursorPet\ocr\`. Supports **Layout A (Recommended — ONNX Dual Pipeline):** `onnxruntime.dll` (x64, ORT API `>= 10`), `ch_PP-OCRv4_det_infer.onnx`, plus `latin_g2.onnx` (or `itext-EasyOCR-latin_g2.onnx`) + `latin_g2_dict.txt` and/or `ch_PP-OCRv4_rec_infer.onnx` + `ppocr_keys_v1.txt`; or **Layout B (Fallback — Tesseract 5 Native):** `tesseract50.dll` (or `libtesseract-5.dll` + companion `leptonica*.dll`) and `tessdata\vie.traineddata` (plus optional `chi_sim`/`chi_tra`/`eng`), with optional `manifest.json` / `sha256sums.txt` SHA-256 verification. Click **Open OCR Folder** inside the OCR panel, place the files, and click **Rescan Pack** for instant hot-reload without restarting.
+- **Optional Tier 2 Offline Neural OCR (`ocr\` folder — manual drop-in, zero auto-download):** To keep `MyCursorPet.exe` ~2 MB lightweight for everyone, advanced offline Vietnamese (full stacked diacritics) and Chinese OCR is an optional companion folder checked in priority order: **(1)** `<AppDir>\ocr\` next to `MyCursorPet.exe` (portable) → **(2)** `%LocalAppData%\MyCursorPet\ocr\`. Supports **Layout A (Recommended — ONNX Dual Pipeline):** `onnxruntime.dll` (x64, ORT API `>= 10`), `ch_PP-OCRv4_det_infer.onnx`, plus `latin_g2.onnx` (or `itext-EasyOCR-latin_g2.onnx`) + `latin_g2_dict.txt` and/or `ch_PP-OCRv4_rec_infer.onnx` + `ppocr_keys_v1.txt`; or **Layout B (Fallback — Tesseract 5 Native):** `tesseract50.dll` (or `libtesseract-5.dll` + companion `leptonica*.dll`) and `tessdata\vie.traineddata` (plus optional `chi_sim`/`chi_tra`/`eng`), with optional `manifest.json` (`{ "files": [ { "path": "onnxruntime.dll", "size": ..., "sha256": "..." } ] }`) or `sha256sums.txt` SHA-256 verification (must cover the active runtime DLL whenever present). Click **Open OCR Folder** inside the OCR panel, place the files, and click **Rescan Pack** for instant hot-reload without restarting.
 - **Build & Test (Windows 10/11 x64):**
   ```powershell
   powershell -ExecutionPolicy Bypass -File .\build.ps1 -Test

@@ -570,6 +570,8 @@ partial class DesktopCat : Form
                     if (ocrWin != null) ocrWin.ApplyTheme(darkNow, studioTheme);
                     var scrollWin = f as ScrollCaptureSessionForm;
                     if (scrollWin != null) scrollWin.ApplyTheme(darkNow, studioTheme);
+                    var histWin = f as CaptureHistoryForm;
+                    if (histWin != null) histWin.ApplyTheme(darkNow, studioTheme);
                 }
             });
         }
@@ -1286,8 +1288,6 @@ partial class DesktopCat : Form
 
         LoadOptions();
         if (ocrCoordinator != null) ocrCoordinator.UiLangId = lang;
-        if (string.IsNullOrEmpty(ocrTranslateConfig.TargetLangCode))
-            ocrTranslateConfig.TargetLangCode = OcrTranslationConfig.DefaultTargetForUiLang(lang);
         initialDefaultCoat = coat;
         tray.Visible = !test;
 
@@ -1427,7 +1427,9 @@ partial class DesktopCat : Form
         {
             if (ocrTranslateConfig.UserConsented)
                 lines.Add("ocr_tr_consent=1");
-            if (!string.IsNullOrEmpty(ocrTranslateConfig.TargetLangCode))
+            string defaultTarget = OcrTranslationConfig.DefaultTargetForUiLang(lang);
+            if (!string.IsNullOrEmpty(ocrTranslateConfig.TargetLangCode)
+                && !string.Equals(ocrTranslateConfig.TargetLangCode, defaultTarget, StringComparison.OrdinalIgnoreCase))
                 lines.Add("ocr_tr_target=" + ocrTranslateConfig.TargetLangCode.Replace("\r", "").Replace("\n", "").Trim());
             if (!string.IsNullOrEmpty(ocrTranslateConfig.CustomEndpointUrl))
                 lines.Add("ocr_tr_endpoint=" + ocrTranslateConfig.CustomEndpointUrl.Replace("\r", "").Replace("\n", "").Trim());
@@ -1459,7 +1461,10 @@ partial class DesktopCat : Form
         if (line.StartsWith("ocr_tr_endpoint=", StringComparison.Ordinal))
         {
             string ep = line.Substring(16).Trim();
-            if (ep.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || ep.Length == 0)
+            if (ep.Length == 0
+                || ep.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                || ep.StartsWith("http://localhost", StringComparison.OrdinalIgnoreCase)
+                || ep.StartsWith("http://127.0.0.1", StringComparison.OrdinalIgnoreCase))
                 ocrTranslateConfig.CustomEndpointUrl = ep;
             return true;
         }
@@ -1697,6 +1702,9 @@ partial class DesktopCat : Form
         }
         ocrCoordinator.UiLangId = lang;
 
+        // Lightweight per-window coordinator sharing stateless/thread-safe backends so concurrent OCR windows never starve each other (GD5 isolation).
+        var windowCoordinator = new OcrCoordinator(ocrWinRtBackend, ocrNeuralBackend, ocrPackLocator, lang);
+
         Bitmap scanClone = null;
         OcrInteractiveForm dlg = null;
         try
@@ -1719,7 +1727,7 @@ partial class DesktopCat : Form
                 onRescanOcrPack: delegate { return RescanOcrPackLive(); },
                 translationConfig: GetEffectiveTranslateConfig(),
                 onSaveTranslationConfig: cfg => { ApplyAndSaveTranslateConfig(cfg); },
-                coordinator: ocrCoordinator);
+                coordinator: windowCoordinator);
         }
         finally
         {
@@ -1736,7 +1744,7 @@ partial class DesktopCat : Form
         dlg.Show();
         dlg.Activate();
 
-        ocrCoordinator.RecognizeAsync(scanClone, ocrLangMode, delegate(OcrDocumentResult res)
+        windowCoordinator.RecognizeAsync(scanClone, ocrLangMode, delegate(OcrDocumentResult res)
         {
             if (dlg.IsDisposed) return;
             if (res != null && res.HasText) DailyStats.RecordOcr();
@@ -1842,7 +1850,8 @@ partial class DesktopCat : Form
             lang,
             bmp => { LaunchReAnnotate(bmp); },
             (bmp, fn) => { LaunchQrShare(bmp, fn); },
-            bmp => { OpenOcrInteractive(bmp, false, false); });
+            bmp => { OpenOcrInteractive(bmp, false, false); },
+            studioTheme);
         TrackToolWindow(h);
         h.Show();
         h.Activate();

@@ -10,6 +10,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -1479,8 +1480,8 @@ public sealed class OcrCoordinator
                 if (fb != null)
                 {
                     fb.SuggestTier2Pack = true;
-                    if (string.IsNullOrEmpty(fb.WarningBanner))
-                        fb.WarningBanner = tier2Err;
+                    // Always surface Tier 2 load/worker failure even in Vietnamese mode so users see the real cause.
+                    fb.WarningBanner = tier2Err;
                     res = fb;
                 }
             }
@@ -1609,7 +1610,7 @@ public sealed class OcrCoordinator
 
 public static class QuickTranslateClient
 {
-    static int latestTranslateSeq;
+    static readonly int[] defaultTranslateSeqSlot = new int[1];
 
     public static bool CanSendNetworkRequest(OcrTranslationConfig config)
     {
@@ -1698,13 +1699,15 @@ public static class QuickTranslateClient
         OcrTranslationConfig config,
         int uiLangId,
         Action<OcrDocumentResult, string> onCompleted,
-        Control marshalTarget = null)
+        Control marshalTarget = null,
+        int[] seqSlot = null)
     {
-        int seq = Interlocked.Increment(ref latestTranslateSeq);
+        int[] slot = (seqSlot != null && seqSlot.Length > 0) ? seqSlot : defaultTranslateSeqSlot;
+        int seq = Interlocked.Increment(ref slot[0]);
         if (!CanSendNetworkRequest(config))
         {
             if (onCompleted != null)
-                DeliverTranslation(seq, null, "Translation requires explicit user opt-in consent.", onCompleted, marshalTarget);
+                DeliverTranslation(slot, seq, null, "Translation requires explicit user opt-in consent.", onCompleted, marshalTarget);
             return seq;
         }
 
@@ -1714,14 +1717,14 @@ public static class QuickTranslateClient
             string err;
             OcrDocumentResult res = TranslateDocument(sourceDoc, cfgCopy, uiLangId, out err);
             if (onCompleted != null)
-                DeliverTranslation(seq, res, err, onCompleted, marshalTarget);
+                DeliverTranslation(slot, seq, res, err, onCompleted, marshalTarget);
         });
         return seq;
     }
 
-    static void DeliverTranslation(int seq, OcrDocumentResult res, string err, Action<OcrDocumentResult, string> onCompleted, Control marshalTarget)
+    static void DeliverTranslation(int[] slot, int seq, OcrDocumentResult res, string err, Action<OcrDocumentResult, string> onCompleted, Control marshalTarget)
     {
-        if (Thread.VolatileRead(ref latestTranslateSeq) != seq) return;
+        if (Thread.VolatileRead(ref slot[0]) != seq) return;
         if (marshalTarget != null)
         {
             try
@@ -1730,7 +1733,7 @@ public static class QuickTranslateClient
                 marshalTarget.BeginInvoke(new Action(delegate
                 {
                     if (marshalTarget.IsDisposed) return;
-                    if (Thread.VolatileRead(ref latestTranslateSeq) != seq) return;
+                    if (Thread.VolatileRead(ref slot[0]) != seq) return;
                     onCompleted(res, err);
                 }));
             }
@@ -1738,6 +1741,7 @@ public static class QuickTranslateClient
         }
         else
         {
+            if (Thread.VolatileRead(ref slot[0]) != seq) return;
             onCompleted(res, err);
         }
     }
@@ -2021,10 +2025,18 @@ public static class QuickTranslateClient
             }
         }
 
+        [DllImport("dwmapi.dll")]
+        static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+
+        readonly bool isDarkTheme;
+        readonly SnipThemePalette dlgPalette;
+
         public TranslateConsentDialog(OcrTranslationConfig config, int uiLangId, SnipThemePalette pal, float dpi)
         {
             float d = Math.Max(1f, Math.Min(2.5f, dpi));
             SnipUiStrings ui = SnipUiStrings.ForLang(uiLangId);
+            isDarkTheme = pal != null && pal.IsDark;
+            dlgPalette = pal;
 
             Text = ui.TranslateConfirmTitle;
             AutoScaleMode = AutoScaleMode.None;
@@ -2036,7 +2048,7 @@ public static class QuickTranslateClient
             TopMost = true;
             BackColor = pal.PanelBg;
             ForeColor = pal.TextPrimary;
-            ClientSize = new Size(S(460, d), S(286, d));
+            ClientSize = new Size(S(468, d), S(296, d));
 
             fTitle = new Font(ui.FontFamily, 14f * d, FontStyle.Bold, GraphicsUnit.Pixel);
             fBody = new Font(ui.FontFamily, 12.5f * d, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -2049,6 +2061,7 @@ public static class QuickTranslateClient
             Label lblTitle = new Label
             {
                 Text = ui.TranslateConfirmTitle,
+                UseMnemonic = false,
                 Font = fTitle,
                 ForeColor = pal.TextPrimary,
                 BackColor = Color.Transparent,
@@ -2058,28 +2071,45 @@ public static class QuickTranslateClient
             Label lblBody = new Label
             {
                 Text = ui.TranslateConfirmBody,
+                UseMnemonic = false,
                 Font = fBody,
                 ForeColor = pal.TextMuted,
                 BackColor = Color.Transparent,
-                Bounds = new Rectangle(pad, S(46, d), innerW, S(54, d))
+                Bounds = new Rectangle(pad, S(46, d), innerW, S(56, d))
             };
 
             Label lblTarget = new Label
             {
                 Text = ui.TranslateResultLabel + ":",
+                UseMnemonic = false,
                 Font = fSmall,
                 ForeColor = pal.TextPrimary,
                 BackColor = Color.Transparent,
-                Bounds = new Rectangle(pad, S(108, d), S(120, d), S(22, d))
+                Bounds = new Rectangle(pad, S(112, d), S(124, d), S(22, d))
             };
 
             cmbTarget = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
+                FlatStyle = FlatStyle.Flat,
+                DrawMode = DrawMode.OwnerDrawFixed,
+                ItemHeight = S(20, d),
                 Font = fSmall,
                 BackColor = pal.PanelSubtleBg,
                 ForeColor = pal.TextPrimary,
-                Bounds = new Rectangle(pad + S(124, d), S(104, d), innerW - S(124, d), S(26, d))
+                Bounds = new Rectangle(pad + S(128, d), S(108, d), innerW - S(128, d), S(26, d))
+            };
+            cmbTarget.DrawItem += delegate(object s, DrawItemEventArgs e)
+            {
+                if (e.Index < 0) return;
+                bool sel = (e.State & DrawItemState.Selected) != 0;
+                Color bg = sel ? dlgPalette.ActiveBg : dlgPalette.PanelSubtleBg;
+                Color fg = sel ? dlgPalette.ActiveIcon : dlgPalette.TextPrimary;
+                using (SolidBrush br = new SolidBrush(bg))
+                    e.Graphics.FillRectangle(br, e.Bounds);
+                string itemText = cmbTarget.Items[e.Index] != null ? cmbTarget.Items[e.Index].ToString() : "";
+                TextRenderer.DrawText(e.Graphics, itemText, fSmall, e.Bounds, fg, bg,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
             };
             cmbTarget.Items.AddRange(new object[] { "Tiếng Việt (vi)", "English (en)", "简体中文 (zh-CN)", "繁體中文 (zh-TW)", "日本語 (ja)", "한국어 (ko)" });
             string curTarget = string.IsNullOrWhiteSpace(config.TargetLangCode)
@@ -2093,11 +2123,12 @@ public static class QuickTranslateClient
 
             Label lblEp = new Label
             {
-                Text = "HTTPS Endpoint (optional, OpenAI / custom):",
+                Text = ui.TranslateEndpointLabel,
+                UseMnemonic = false,
                 Font = fSmall,
                 ForeColor = pal.TextMuted,
                 BackColor = Color.Transparent,
-                Bounds = new Rectangle(pad, S(140, d), innerW, S(18, d))
+                Bounds = new Rectangle(pad, S(144, d), innerW, S(20, d))
             };
 
             txtEndpoint = new TextBox
@@ -2107,16 +2138,17 @@ public static class QuickTranslateClient
                 ForeColor = pal.TextPrimary,
                 BorderStyle = BorderStyle.FixedSingle,
                 Text = config.CustomEndpointUrl ?? "",
-                Bounds = new Rectangle(pad, S(160, d), innerW, S(24, d))
+                Bounds = new Rectangle(pad, S(166, d), innerW, S(24, d))
             };
 
             Label lblKey = new Label
             {
-                Text = "API Key (optional, Bearer token):",
+                Text = ui.TranslateApiKeyLabel,
+                UseMnemonic = false,
                 Font = fSmall,
                 ForeColor = pal.TextMuted,
                 BackColor = Color.Transparent,
-                Bounds = new Rectangle(pad, S(190, d), innerW, S(18, d))
+                Bounds = new Rectangle(pad, S(196, d), innerW, S(20, d))
             };
 
             txtApiKey = new TextBox
@@ -2127,17 +2159,18 @@ public static class QuickTranslateClient
                 BorderStyle = BorderStyle.FixedSingle,
                 UseSystemPasswordChar = true,
                 Text = config.ApiKey ?? "",
-                Bounds = new Rectangle(pad, S(210, d), innerW, S(24, d))
+                Bounds = new Rectangle(pad, S(218, d), innerW, S(24, d))
             };
 
-            int btnY = S(244, d);
+            int btnY = S(252, d);
             int btnH = S(32, d);
-            int allowW = S(168, d);
+            int allowW = S(176, d);
             int cancelW = S(96, d);
 
             Button btnAllow = new Button
             {
                 Text = ui.TranslateAllowBtn,
+                UseMnemonic = false,
                 Font = fBtn,
                 FlatStyle = FlatStyle.Flat,
                 BackColor = pal.IsDark ? pal.Accent : pal.ActiveIcon,
@@ -2150,6 +2183,7 @@ public static class QuickTranslateClient
             Button btnCancel = new Button
             {
                 Text = ui.TranslateCancelBtn,
+                UseMnemonic = false,
                 Font = fSmall,
                 FlatStyle = FlatStyle.Flat,
                 BackColor = pal.PanelSubtleBg,
@@ -2163,6 +2197,18 @@ public static class QuickTranslateClient
             AcceptButton = btnAllow;
             CancelButton = btnCancel;
             Controls.AddRange(new Control[] { lblTitle, lblBody, lblTarget, cmbTarget, lblEp, txtEndpoint, lblKey, txtApiKey, btnCancel, btnAllow });
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int dark = isDarkTheme ? 1 : 0;
+                if (DwmSetWindowAttribute(Handle, 20, ref dark, 4) != 0)
+                    DwmSetWindowAttribute(Handle, 19, ref dark, 4);
+            }
+            catch (Exception) { }
         }
 
         static int S(float v, float dpi) { return (int)Math.Round(v * dpi); }
@@ -2312,5 +2358,8 @@ public static class OcrCoreSelfTest
                 }
             }
         }
+
+        // 6. Live OcrInteractiveForm Font / Theme / Empty-State / Ctrl+1..4 regression suite
+        OcrInteractiveForm.RunUiLifecycleSelfTest();
     }
 }

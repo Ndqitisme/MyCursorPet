@@ -122,7 +122,7 @@ public sealed class SnipOverlayFormV2 : Form
     // ===================== PHASE 2 DECOUPLED HOOKS & BRIDGES =====================
 
     public Func<Graphics, SnipToolbarState, Rectangle, Rectangle, Point, bool, Bitmap, SnipToolbarLayout> ToolbarRenderer { get; set; }
-    public Action<Graphics, SnipToolbarHit, SnipToolbarState, Rectangle> TooltipRenderer { get; set; }
+    public Action<Graphics, SnipToolbarHit, SnipToolbarState, Rectangle, SnipToolbarLayout> TooltipRenderer { get; set; }
     public SnipCallbacks Callbacks { get; set; }
 
     // OCR overlay bridge: keeps frozen capture open cleanly when wired, or hands off via Callbacks.RequestOcrAsync
@@ -1655,7 +1655,48 @@ public sealed class SnipOverlayFormV2 : Form
         {
             if (pal[i].ToArgb() == it.Color.ToArgb()) { toolbarState.ColorIndex = i; break; }
         }
-        if (it.IsTextKind()) activeTextFontSize = it.FontSize > 1f ? it.FontSize : activeTextFontSize;
+        switch (it.Kind)
+        {
+            case SnipAnnotationKind.Rect: toolbarState.ShapeVar = SnipShapeVariant.Rect; break;
+            case SnipAnnotationKind.RoundRect: toolbarState.ShapeVar = SnipShapeVariant.RoundRect; break;
+            case SnipAnnotationKind.Ellipse: toolbarState.ShapeVar = SnipShapeVariant.Ellipse; break;
+            case SnipAnnotationKind.Line: toolbarState.ShapeVar = SnipShapeVariant.Line; break;
+            case SnipAnnotationKind.Arrow: toolbarState.ArrowVar = SnipArrowVariant.Straight; break;
+            case SnipAnnotationKind.CurvedArrow: toolbarState.ArrowVar = SnipArrowVariant.Curved; break;
+            case SnipAnnotationKind.Freehand: toolbarState.PenVar = SnipPenVariant.Freehand; break;
+            case SnipAnnotationKind.Highlighter: toolbarState.PenVar = SnipPenVariant.Highlighter; break;
+            case SnipAnnotationKind.BrushMosaic: toolbarState.PrivacyVar = SnipPrivacyVariant.BrushMosaic; break;
+            case SnipAnnotationKind.RectMosaic: toolbarState.PrivacyVar = SnipPrivacyVariant.RectMosaic; break;
+            case SnipAnnotationKind.RectBlur: toolbarState.PrivacyVar = SnipPrivacyVariant.RectBlur; break;
+            case SnipAnnotationKind.RectBlackout: toolbarState.PrivacyVar = SnipPrivacyVariant.RectBlackout; break;
+            case SnipAnnotationKind.TextOutlined: toolbarState.TextVar = SnipTextVariant.OutlinedClean; break;
+            case SnipAnnotationKind.TextCard: toolbarState.TextVar = SnipTextVariant.PillCard; break;
+        }
+        if (it.IsTextKind())
+        {
+            activeTextFontSize = it.FontSize > 1f ? it.FontSize : activeTextFontSize;
+            toolbarState.StrokeStep = FindClosestStep(SnipThemePalette.TextFontSizes, activeTextFontSize);
+        }
+        else if (it.IsPrivacyKind())
+        {
+            toolbarState.StrokeStep = FindClosestStep(SnipThemePalette.PrivacyBrushRadii, it.BrushRadius > 1f ? it.BrushRadius : toolbarState.ResolvePrivacyBrushRadius());
+        }
+        else
+        {
+            toolbarState.StrokeStep = FindClosestStep(SnipThemePalette.StrokeWidths, it.StrokeWidth > 0.5f ? it.StrokeWidth : toolbarState.ResolveStrokeWidth());
+        }
+    }
+
+    static int FindClosestStep(float[] table, float val)
+    {
+        int best = 1;
+        float bestDiff = float.MaxValue;
+        for (int i = 0; i < table.Length; i++)
+        {
+            float d = Math.Abs(table[i] - val);
+            if (d < bestDiff) { bestDiff = d; best = i; }
+        }
+        return best;
     }
 
     void TriggerScrollCapture()
@@ -1687,17 +1728,60 @@ public sealed class SnipOverlayFormV2 : Form
             case SnipToolbarHitKind.SubVariant:
             {
                 SnipPrimaryGroup grp = toolbarState.EffectiveSubBarGroup();
-                if (grp == SnipPrimaryGroup.Shape) toolbarState.ShapeVar = (SnipShapeVariant)hit.VariantIndex;
-                else if (grp == SnipPrimaryGroup.Arrow) toolbarState.ArrowVar = (SnipArrowVariant)hit.VariantIndex;
-                else if (grp == SnipPrimaryGroup.Pen) toolbarState.PenVar = (SnipPenVariant)hit.VariantIndex;
-                else if (grp == SnipPrimaryGroup.Privacy) toolbarState.PrivacyVar = (SnipPrivacyVariant)hit.VariantIndex;
+                SnipAnnotationItem selIt = (selectedItemIdx >= 0 && selectedItemIdx < engine.Count) ? engine.GetAt(selectedItemIdx) : null;
+                if (grp == SnipPrimaryGroup.Shape)
+                {
+                    toolbarState.ShapeVar = (SnipShapeVariant)hit.VariantIndex;
+                    if (selIt != null && selIt.GetPrimaryGroup() == SnipPrimaryGroup.Shape)
+                    {
+                        engine.PushUndoSnapshot(selRect);
+                        if (toolbarState.ShapeVar == SnipShapeVariant.RoundRect) selIt.Kind = SnipAnnotationKind.RoundRect;
+                        else if (toolbarState.ShapeVar == SnipShapeVariant.Ellipse) selIt.Kind = SnipAnnotationKind.Ellipse;
+                        else if (toolbarState.ShapeVar == SnipShapeVariant.Line) selIt.Kind = SnipAnnotationKind.Line;
+                        else selIt.Kind = SnipAnnotationKind.Rect;
+                    }
+                }
+                else if (grp == SnipPrimaryGroup.Arrow)
+                {
+                    toolbarState.ArrowVar = (SnipArrowVariant)hit.VariantIndex;
+                    if (selIt != null && selIt.GetPrimaryGroup() == SnipPrimaryGroup.Arrow)
+                    {
+                        engine.PushUndoSnapshot(selRect);
+                        selIt.Kind = toolbarState.ArrowVar == SnipArrowVariant.Curved
+                            ? SnipAnnotationKind.CurvedArrow
+                            : SnipAnnotationKind.Arrow;
+                    }
+                }
+                else if (grp == SnipPrimaryGroup.Pen)
+                {
+                    toolbarState.PenVar = (SnipPenVariant)hit.VariantIndex;
+                    if (selIt != null && selIt.GetPrimaryGroup() == SnipPrimaryGroup.Pen)
+                    {
+                        engine.PushUndoSnapshot(selRect);
+                        selIt.Kind = toolbarState.PenVar == SnipPenVariant.Highlighter
+                            ? SnipAnnotationKind.Highlighter
+                            : SnipAnnotationKind.Freehand;
+                    }
+                }
+                else if (grp == SnipPrimaryGroup.Privacy)
+                {
+                    toolbarState.PrivacyVar = (SnipPrivacyVariant)hit.VariantIndex;
+                    if (selIt != null && selIt.IsPrivacyKind() && selIt.Kind != SnipAnnotationKind.BrushMosaic && toolbarState.PrivacyVar != SnipPrivacyVariant.BrushMosaic)
+                    {
+                        engine.PushUndoSnapshot(selRect);
+                        if (toolbarState.PrivacyVar == SnipPrivacyVariant.RectMosaic) selIt.Kind = SnipAnnotationKind.RectMosaic;
+                        else if (toolbarState.PrivacyVar == SnipPrivacyVariant.RectBlur) selIt.Kind = SnipAnnotationKind.RectBlur;
+                        else if (toolbarState.PrivacyVar == SnipPrivacyVariant.RectBlackout) selIt.Kind = SnipAnnotationKind.RectBlackout;
+                        engine.InvalidatePrivacyCache();
+                    }
+                }
                 else if (grp == SnipPrimaryGroup.Text)
                 {
                     toolbarState.TextVar = (SnipTextVariant)hit.VariantIndex;
-                    if (selectedItemIdx >= 0 && selectedItemIdx < engine.Count && engine.GetAt(selectedItemIdx).IsTextKind())
+                    if (selIt != null && selIt.IsTextKind())
                     {
                         engine.PushUndoSnapshot(selRect);
-                        engine.GetAt(selectedItemIdx).Kind = toolbarState.TextVar == SnipTextVariant.PillCard
+                        selIt.Kind = toolbarState.TextVar == SnipTextVariant.PillCard
                             ? SnipAnnotationKind.TextCard
                             : SnipAnnotationKind.TextOutlined;
                     }
@@ -1941,7 +2025,7 @@ public sealed class SnipOverlayFormV2 : Form
 
             if (showTooltip && !hoveredHit.IsEmpty && !mouseDownOnToolbar)
             {
-                if (TooltipRenderer != null) TooltipRenderer(g, hoveredHit, toolbarState, mon);
+                if (TooltipRenderer != null) TooltipRenderer(g, hoveredHit, toolbarState, mon, lastToolbarLayout);
                 else DrawFallbackTooltip(g, hoveredHit, toolbarState, mon);
             }
         }
@@ -1984,11 +2068,15 @@ public sealed class SnipOverlayFormV2 : Form
             float bh = 22f * dpi;
             float bw = Math.Max(78f * dpi, ds.Width + padX * 2f);
             float gap = 6f * dpi;
+            Rectangle mon = GetMonitorClientRect(new Point(
+                Math.Max(0, Math.Min(Math.Max(0, Width - 1), selRect.Left)),
+                Math.Max(0, Math.Min(Math.Max(0, Height - 1), selRect.Top))));
             float bx = selRect.Left;
-            float by = selRect.Top >= (bh + gap + 2f) ? (selRect.Top - bh - gap) : (selRect.Top + gap);
-            if (selRect.Top < (bh + gap + 2f)) bx = selRect.Left + gap;
-            Rectangle mon = GetMonitorClientRect(new Point(Math.Max(0, selRect.Left), Math.Max(0, selRect.Top)));
+            bool fitsAbove = (selRect.Top - mon.Top) >= (bh + gap + 2f);
+            float by = fitsAbove ? (selRect.Top - bh - gap) : (selRect.Top + gap);
+            if (!fitsAbove) bx = selRect.Left + gap;
             bx = Math.Max(mon.Left + 4f * dpi, Math.Min(mon.Right - bw - 4f * dpi, bx));
+            by = Math.Max(mon.Top + 4f * dpi, Math.Min(mon.Bottom - bh - 4f * dpi, by));
 
             var pill = new RectangleF(bx, by, bw, bh);
             using (var gp = MakeRoundedRect(pill, 5f * dpi))
@@ -2142,7 +2230,9 @@ public sealed class SnipOverlayFormV2 : Form
         Color c = SamplePixelAtClient(mousePos);
         string hex = string.Format(CultureInfo.InvariantCulture, "#{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B);
         string rgb = string.Format(CultureInfo.InvariantCulture, "RGB({0}, {1}, {2})", c.R, c.G, c.B);
-        string coords = string.Format(CultureInfo.InvariantCulture, "({0}, {1})", mousePos.X, mousePos.Y);
+        int scrX = standaloneEditMode ? mousePos.X : (virtualBounds.X + mousePos.X);
+        int scrY = standaloneEditMode ? mousePos.Y : (virtualBounds.Y + mousePos.Y);
+        string coords = string.Format(CultureInfo.InvariantCulture, "({0}, {1})", scrX, scrY);
         SnipUiStrings str = SnipUiStrings.ForLang(toolbarState.LangId);
 
         int infoY = zoomBox.Bottom + (int)Math.Round(7f * dpi);
@@ -2175,13 +2265,17 @@ public sealed class SnipOverlayFormV2 : Form
     void DrawToast(Graphics g, float dpi)
     {
         SnipUiStrings str = SnipUiStrings.ForLang(toolbarState.LangId);
+        Point activeAnchor = (!selecting && selRect.Width > 0 && selRect.Height > 0)
+            ? new Point(selRect.Left + selRect.Width / 2, selRect.Top + selRect.Height / 2)
+            : mousePos;
+        Rectangle mon = GetMonitorClientRect(activeAnchor);
         using (var f = CreateSafeFont(str.FontFamily, 12.5f * dpi, FontStyle.Bold))
         using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
         {
             SizeF sz = g.MeasureString(toastMsg, f);
-            float pw = sz.Width + 28f * dpi;
+            float pw = Math.Min(mon.Width - 24f * dpi, sz.Width + 28f * dpi);
             float ph = 32f * dpi;
-            var r = new RectangleF((Width - pw) * 0.5f, 20f * dpi, pw, ph);
+            var r = new RectangleF(mon.Left + (mon.Width - pw) * 0.5f, mon.Top + 20f * dpi, pw, ph);
             DrawElevationShadow(g, r, 8f * dpi, dpi);
             using (var gp = MakeRoundedRect(r, 8f * dpi))
             using (var bg = new SolidBrush(palette.TooltipBg))

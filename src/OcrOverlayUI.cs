@@ -877,6 +877,10 @@ public sealed class OcrSidePanel : Panel
     readonly System.Windows.Forms.Timer copiedResetTimer;
 
     Font fTitle, fChip, fMeta, fBanner, fEditor, fBtn, fBtnSub;
+    string lastFontFamily = "";
+    float lastFontDpi = -1f;
+    bool rtbShowingPlaceholder;
+    bool settingRtbProgrammatically;
 
     Rectangle headerRect;
     Rectangle chipRect;
@@ -938,6 +942,12 @@ public sealed class OcrSidePanel : Panel
             HideSelection = false,
             LanguageOption = RichTextBoxLanguageOptions.AutoFont | RichTextBoxLanguageOptions.DualFont
         };
+        rtb.TextChanged += delegate
+        {
+            if (settingRtbProgrammatically) return;
+            rtbShowingPlaceholder = false;
+            SyncButtonCaptions();
+        };
         rtbHost.Controls.Add(rtb);
 
         btnCopyAll = new OcrRoundedButton { IsPrimary = true };
@@ -982,7 +992,19 @@ public sealed class OcrSidePanel : Panel
 
     public string GetCurrentEditorText()
     {
+        if (rtbShowingPlaceholder) return "";
         return OcrPostProcessor.NormalizeUnicode(rtb.Text ?? "");
+    }
+
+    public void SelectLanguageAndNotify(OcrLangMode mode)
+    {
+        currentLangMode = mode;
+        langBar.SetSelectedMode(mode);
+        SyncBannerState();
+        LayoutChildren();
+        Invalidate();
+        Action<OcrLangMode> h = LanguageModeChanged;
+        if (h != null) h(mode);
     }
 
     public void Configure(OcrLangMode mode, int langId, SnipThemePalette pal, float scaleDpi, OcrPackStatus packStatus)
@@ -1034,8 +1056,8 @@ public sealed class OcrSidePanel : Panel
     {
         if (scanning)
         {
-            rtb.Text = ui.OcrScanning;
-            rtb.ForeColor = palette.TextMuted;
+            SetEditorTextInternal(ui.OcrScanning, palette.TextMuted, true);
+            SyncButtonCaptions();
         }
         Invalidate();
     }
@@ -1070,46 +1092,61 @@ public sealed class OcrSidePanel : Panel
         SyncButtonCaptions();
     }
 
+    void SetEditorTextInternal(string text, Color foreColor, bool isPlaceholder)
+    {
+        settingRtbProgrammatically = true;
+        try
+        {
+            rtbShowingPlaceholder = isPlaceholder;
+            rtb.ForeColor = foreColor;
+            rtb.Text = text ?? "";
+        }
+        finally
+        {
+            settingRtbProgrammatically = false;
+        }
+    }
+
     void RefreshEditorContent()
     {
         if (currentDoc == null)
         {
-            rtb.Text = "";
+            SetEditorTextInternal("", palette.TextPrimary, true);
             return;
         }
         if (!string.IsNullOrEmpty(currentDoc.ErrorMessage) && !currentDoc.HasText)
         {
-            rtb.ForeColor = palette.DangerText;
-            rtb.Text = currentDoc.ErrorMessage;
+            SetEditorTextInternal(currentDoc.ErrorMessage, palette.DangerText, true);
             return;
         }
         if (!currentDoc.HasText)
         {
-            rtb.ForeColor = palette.TextMuted;
-            rtb.Text = ui.OcrNoTextFound;
+            SetEditorTextInternal(ui.OcrNoTextFound, palette.TextMuted, true);
             return;
         }
 
-        rtb.ForeColor = palette.TextPrimary;
         if (translateBusy)
         {
-            rtb.Text = ui.TranslateInProgress + "\r\n\r\n" + currentDoc.FullText;
+            SetEditorTextInternal(ui.TranslateInProgress + "\r\n\r\n" + currentDoc.FullText, palette.TextPrimary, false);
             return;
         }
         if (!string.IsNullOrEmpty(translateError))
         {
-            rtb.Text = ui.TranslateErrorPrefix + translateError + "\r\n\r\n" + currentDoc.FullText;
+            SetEditorTextInternal(ui.TranslateErrorPrefix + translateError + "\r\n\r\n" + currentDoc.FullText, palette.TextPrimary, false);
             return;
         }
         if (translateActive && !string.IsNullOrWhiteSpace(currentDoc.TranslatedFullText))
         {
-            rtb.Text = "[" + ui.TranslateResultLabel + "]\r\n"
+            SetEditorTextInternal(
+                "[" + ui.TranslateResultLabel + "]\r\n"
                 + currentDoc.TranslatedFullText
                 + "\r\n\r\n[" + ui.TranslateOriginalLabel + "]\r\n"
-                + currentDoc.FullText;
+                + currentDoc.FullText,
+                palette.TextPrimary,
+                false);
             return;
         }
-        rtb.Text = currentDoc.FullText;
+        SetEditorTextInternal(currentDoc.FullText, palette.TextPrimary, false);
     }
 
     void SyncBannerState()
@@ -1170,19 +1207,42 @@ public sealed class OcrSidePanel : Panel
         btnOpenFolder.Text = ui.OcrOpenFolderBtn;
         btnRescanGuide.Text = ui.OcrRescanBtn;
         btnGuideHelp.Text = "?";
-        btnCopyAll.Text = copiedAllActive ? ("✓ " + ui.CopiedToast) : ui.OcrCopyAllBtn;
+        btnCopyAll.Text = copiedAllActive ? ("✓ " + ui.CopiedShort) : ui.OcrCopyAllBtn;
         btnCopyAll.IsSuccess = copiedAllActive;
         btnPinNote.Text = ui.OcrPinNoteBtn;
         btnClose.Text = ui.OcrCloseBtn;
 
         bool hasText = currentDoc != null && currentDoc.HasText;
-        btnCopyAll.Enabled = hasText || !string.IsNullOrWhiteSpace(rtb.Text);
-        btnPinNote.Enabled = hasText || !string.IsNullOrWhiteSpace(rtb.Text);
+        bool hasEditableText = !rtbShowingPlaceholder && !string.IsNullOrWhiteSpace(rtb.Text);
+        btnCopyAll.Enabled = hasText || hasEditableText;
+        btnPinNote.Enabled = hasText || hasEditableText;
         btnTranslate.Enabled = hasText && !translateBusy;
     }
 
     void RebuildFonts()
     {
+        string fam = (ui != null && !string.IsNullOrEmpty(ui.FontFamily)) ? ui.FontFamily : "Segoe UI";
+        if (fEditor != null && string.Equals(fam, lastFontFamily, StringComparison.Ordinal) && Math.Abs(dpi - lastFontDpi) < 0.001f)
+            return;
+
+        Font nfTitle = new Font(fam, 15f * dpi, FontStyle.Bold, GraphicsUnit.Pixel);
+        Font nfChip = new Font(fam, 11f * dpi, FontStyle.Bold, GraphicsUnit.Pixel);
+        Font nfMeta = new Font(fam, 11.5f * dpi, FontStyle.Regular, GraphicsUnit.Pixel);
+        Font nfBanner = new Font(fam, 11.5f * dpi, FontStyle.Regular, GraphicsUnit.Pixel);
+        Font nfEditor = new Font(fam, 13.5f * dpi, FontStyle.Regular, GraphicsUnit.Pixel);
+        Font nfBtn = new Font(fam, 12.5f * dpi, FontStyle.Bold, GraphicsUnit.Pixel);
+        Font nfBtnSub = new Font(fam, 11.5f * dpi, FontStyle.Regular, GraphicsUnit.Pixel);
+
+        // Assign new fonts to every child control BEFORE disposing previous Font handles so WinForms never keeps a disposed Font!
+        rtb.Font = nfEditor;
+        btnTranslate.Font = nfBtnSub;
+        btnOpenFolder.Font = nfBtnSub;
+        btnRescanGuide.Font = nfBtnSub;
+        btnGuideHelp.Font = nfBtn;
+        btnCopyAll.Font = nfBtn;
+        btnPinNote.Font = nfBtnSub;
+        btnClose.Font = nfBtnSub;
+
         DisposeFont(ref fTitle);
         DisposeFont(ref fChip);
         DisposeFont(ref fMeta);
@@ -1191,23 +1251,15 @@ public sealed class OcrSidePanel : Panel
         DisposeFont(ref fBtn);
         DisposeFont(ref fBtnSub);
 
-        string fam = (ui != null && !string.IsNullOrEmpty(ui.FontFamily)) ? ui.FontFamily : "Segoe UI";
-        fTitle = new Font(fam, 15f * dpi, FontStyle.Bold, GraphicsUnit.Pixel);
-        fChip = new Font(fam, 11f * dpi, FontStyle.Bold, GraphicsUnit.Pixel);
-        fMeta = new Font(fam, 11.5f * dpi, FontStyle.Regular, GraphicsUnit.Pixel);
-        fBanner = new Font(fam, 11.5f * dpi, FontStyle.Regular, GraphicsUnit.Pixel);
-        fEditor = new Font(fam, 13.5f * dpi, FontStyle.Regular, GraphicsUnit.Pixel);
-        fBtn = new Font(fam, 12.5f * dpi, FontStyle.Bold, GraphicsUnit.Pixel);
-        fBtnSub = new Font(fam, 11.5f * dpi, FontStyle.Regular, GraphicsUnit.Pixel);
-
-        rtb.Font = fEditor;
-        btnTranslate.Font = fBtnSub;
-        btnOpenFolder.Font = fBtnSub;
-        btnRescanGuide.Font = fBtnSub;
-        btnGuideHelp.Font = fBtn;
-        btnCopyAll.Font = fBtn;
-        btnPinNote.Font = fBtnSub;
-        btnClose.Font = fBtnSub;
+        fTitle = nfTitle;
+        fChip = nfChip;
+        fMeta = nfMeta;
+        fBanner = nfBanner;
+        fEditor = nfEditor;
+        fBtn = nfBtn;
+        fBtnSub = nfBtnSub;
+        lastFontFamily = fam;
+        lastFontDpi = dpi;
     }
 
     static void DisposeFont(ref Font f)
@@ -1215,13 +1267,19 @@ public sealed class OcrSidePanel : Panel
         if (f != null) { f.Dispose(); f = null; }
     }
 
+    Color ResolveEditorWellBg()
+    {
+        return palette.IsDark ? Color.FromArgb(255, 24, 23, 31) : Color.White;
+    }
+
     void ApplyVisualTheme()
     {
         BackColor = palette.PanelBg;
         ForeColor = palette.TextPrimary;
-        rtbHost.BackColor = palette.PanelBg;
-        rtb.BackColor = palette.PanelBg;
-        rtb.ForeColor = palette.TextPrimary;
+        Color wellBg = ResolveEditorWellBg();
+        rtbHost.BackColor = wellBg;
+        rtb.BackColor = wellBg;
+        rtb.ForeColor = rtbShowingPlaceholder ? palette.TextMuted : palette.TextPrimary;
 
         btnTranslate.ApplyTheme(palette, dpi);
         btnOpenFolder.ApplyTheme(palette, dpi);
@@ -1230,6 +1288,7 @@ public sealed class OcrSidePanel : Panel
         btnCopyAll.ApplyTheme(palette, dpi);
         btnPinNote.ApplyTheme(palette, dpi);
         btnClose.ApplyTheme(palette, dpi);
+        rtbHost.Invalidate();
     }
 
     protected override void OnResize(EventArgs e)
@@ -1246,11 +1305,12 @@ public sealed class OcrSidePanel : Panel
         int innerW = Math.Max(S(200), Width - pad * 2);
         int y = S(14);
 
-        // 1. Header row (Title + Tier status chip)
+        // 1. Header row (Title + compact Tier status chip with guaranteed room for full title)
         headerRect = new Rectangle(pad, y, innerW, S(26));
         string chipText = GetBackendChipText();
         Size chipSz = TextRenderer.MeasureText(chipText, fChip, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
-        int chipW = Math.Min(innerW / 2 + S(24), chipSz.Width + S(16));
+        int maxChipW = Math.Max(S(88), (int)Math.Round(innerW * 0.42f));
+        int chipW = Math.Min(maxChipW, chipSz.Width + S(16));
         chipRect = new Rectangle(pad + innerW - chipW, y + S(2), chipW, S(22));
         y += S(34);
 
@@ -1267,8 +1327,8 @@ public sealed class OcrSidePanel : Panel
         // 4. Optional Manual Tier 2 Companion Folder Banner
         if (bannerVisible)
         {
-            Size textSz = TextRenderer.MeasureText(bannerText, fBanner, new Size(innerW - S(20), int.MaxValue), TextFormatFlags.WordBreak);
-            int textH = Math.Max(S(30), Math.Min(S(68), textSz.Height + S(6)));
+            Size textSz = TextRenderer.MeasureText(bannerText, fBanner, new Size(innerW - S(20), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+            int textH = Math.Max(S(30), Math.Min(S(84), textSz.Height + S(6)));
             int btnH = S(28);
             int cardH = S(10) + textH + S(10) + btnH + S(10);
             bannerRect = new Rectangle(pad, y, innerW, cardH);
@@ -1313,10 +1373,10 @@ public sealed class OcrSidePanel : Panel
     string GetBackendChipText()
     {
         if (currentDoc != null && currentDoc.TierUsed == OcrTierKind.Tier2NeuralOffline)
-            return ui.OcrTier2Badge;
+            return ui.OcrTier2ChipShort;
         if (currentPackStatus != null && currentPackStatus.IsInstalled)
-            return ui.OcrTier2Badge;
-        return ui.OcrTier1Badge;
+            return ui.OcrTier2ChipShort;
+        return ui.OcrTier1ChipShort;
     }
 
     string GetMetaSummaryText()
@@ -1339,7 +1399,7 @@ public sealed class OcrSidePanel : Panel
         g.SmoothingMode = SmoothingMode.AntiAlias;
         RectangleF r = new RectangleF(0.5f, 0.5f, rtbHost.Width - 1f, rtbHost.Height - 1f);
         using (GraphicsPath gp = OcrUiGfx.RoundedRect(r, 8f * dpi))
-        using (SolidBrush br = new SolidBrush(palette.PanelBg))
+        using (SolidBrush br = new SolidBrush(ResolveEditorWellBg()))
         using (Pen pen = new Pen(palette.PanelBorder, 1f))
         {
             g.FillPath(br, gp);
@@ -1377,8 +1437,9 @@ public sealed class OcrSidePanel : Panel
             g.FillPath(brChip, gpChip);
             g.DrawPath(pChip, gpChip);
         }
-        TextRenderer.DrawText(g, GetBackendChipText(), fChip, chipRect, chipFg, OcrUiGfx.Opaque(chipBg),
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        Rectangle chipTextClip = new Rectangle(chipRect.X + S(4), chipRect.Y, Math.Max(16, chipRect.Width - S(8)), chipRect.Height);
+        TextRenderer.DrawText(g, GetBackendChipText(), fChip, chipTextClip, chipFg, OcrUiGfx.Opaque(chipBg),
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
         // Meta line
         TextRenderer.DrawText(g, GetMetaSummaryText(), fMeta, metaRect, palette.TextMuted, OcrUiGfx.Opaque(palette.PanelBg),
@@ -1435,7 +1496,10 @@ sealed class OcrLangSegmentedControl : Control
     SnipUiStrings ui;
     float dpi = 1f;
     Font fSeg;
+    string lastSegFam = "";
+    float lastSegDpi = -1f;
     int hoverIdx = -1;
+    readonly RectangleF[] segRects = new RectangleF[4];
 
     public event Action<OcrLangMode> SelectedModeChanged;
 
@@ -1467,16 +1531,47 @@ sealed class OcrLangSegmentedControl : Control
 
     void RebuildFont()
     {
-        if (fSeg != null) fSeg.Dispose();
         string fam = (ui != null && !string.IsNullOrEmpty(ui.FontFamily)) ? ui.FontFamily : "Segoe UI";
-        fSeg = new Font(fam, 11.5f * dpi, FontStyle.Bold, GraphicsUnit.Pixel);
+        if (fSeg != null && string.Equals(fam, lastSegFam, StringComparison.Ordinal) && Math.Abs(dpi - lastSegDpi) < 0.001f)
+            return;
+        Font next = new Font(fam, 11.5f * dpi, FontStyle.Bold, GraphicsUnit.Pixel);
+        Font prev = fSeg;
+        fSeg = next;
+        lastSegFam = fam;
+        lastSegDpi = dpi;
+        if (prev != null) prev.Dispose();
+    }
+
+    void ComputeSegmentRects()
+    {
+        float pad = 3f * dpi;
+        float availW = Math.Max(16f, Width - pad * 2f);
+        float segH = Math.Max(8f, Height - pad * 2f);
+        string[] labels = { ui.OcrLangAuto, ui.OcrLangVietnamese, ui.OcrLangChinese, ui.OcrLangEnglish };
+        float[] weights = new float[4];
+        float totalWeight = 0f;
+        for (int i = 0; i < 4; i++)
+        {
+            Size sz = TextRenderer.MeasureText(labels[i], fSeg, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            weights[i] = Math.Max(34f * dpi, sz.Width + 14f * dpi);
+            totalWeight += weights[i];
+        }
+        float curX = pad;
+        for (int i = 0; i < 4; i++)
+        {
+            float w = (i == 3) ? Math.Max(8f, pad + availW - curX) : (availW * (weights[i] / Math.Max(1f, totalWeight)));
+            segRects[i] = new RectangleF(curX, pad, w, segH);
+            curX += w;
+        }
     }
 
     int IndexAt(int x)
     {
         if (Width <= 4) return -1;
-        int idx = (int)((x * 4L) / Width);
-        return Math.Max(0, Math.Min(3, idx));
+        ComputeSegmentRects();
+        for (int i = 0; i < 4; i++)
+            if (x >= segRects[i].Left && x <= segRects[i].Right) return i;
+        return Math.Max(0, Math.Min(3, (int)((x * 4L) / Width)));
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -1528,11 +1623,11 @@ sealed class OcrLangSegmentedControl : Control
         }
 
         string[] labels = { ui.OcrLangAuto, ui.OcrLangVietnamese, ui.OcrLangChinese, ui.OcrLangEnglish };
-        float segW = (Width - pad * 2f) / 4f;
+        ComputeSegmentRects();
 
         for (int i = 0; i < 4; i++)
         {
-            RectangleF segRect = new RectangleF(pad + i * segW, pad, segW, Height - pad * 2f);
+            RectangleF segRect = segRects[i];
             bool isSel = ((int)selected == i);
             bool isHov = (hoverIdx == i && !isSel);
 
@@ -1668,7 +1763,11 @@ sealed class OcrRoundedButton : Control
 
 sealed class OcrPackGuideDialog : Form
 {
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+
     readonly Font fTitle, fBody, fMono, fBtn;
+    readonly bool isDarkTheme;
 
     public OcrPackGuideDialog(
         OcrPackStatus status,
@@ -1681,6 +1780,7 @@ sealed class OcrPackGuideDialog : Form
         float d = Math.Max(1f, Math.Min(2.5f, dpi));
         SnipUiStrings ui = SnipUiStrings.ForLang(uiLangId);
         OcrPackStatus st = status ?? OcrPackStatus.CreateDefaultPaths();
+        isDarkTheme = pal != null && pal.IsDark;
 
         Text = ui.OcrTier2Badge;
         AutoScaleMode = AutoScaleMode.None;
@@ -1692,7 +1792,6 @@ sealed class OcrPackGuideDialog : Form
         TopMost = true;
         BackColor = pal.PanelBg;
         ForeColor = pal.TextPrimary;
-        ClientSize = new Size(S(520, d), S(388, d));
 
         fTitle = new Font(ui.FontFamily, 14.5f * d, FontStyle.Bold, GraphicsUnit.Pixel);
         fBody = new Font(ui.FontFamily, 12f * d, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -1700,11 +1799,25 @@ sealed class OcrPackGuideDialog : Form
         fBtn = new Font(ui.FontFamily, 12f * d, FontStyle.Bold, GraphicsUnit.Pixel);
 
         int pad = S(18, d);
-        int innerW = ClientSize.Width - pad * 2;
+        int dlgW = S(540, d);
+        int innerW = dlgW - pad * 2;
+
+        Size descMeasure = TextRenderer.MeasureText(
+            ui.OcrPackGuideBody,
+            fBody,
+            new Size(innerW, int.MaxValue),
+            TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+        int descH = Math.Max(S(46, d), descMeasure.Height + S(12, d));
+        int boxY = S(44, d) + descH + S(8, d);
+        int boxH = S(236, d);
+        int btnY = boxY + boxH + S(12, d);
+        int btnH = S(32, d);
+        ClientSize = new Size(dlgW, btnY + btnH + S(14, d));
 
         Label lblTitle = new Label
         {
             Text = ui.OcrTier2Badge,
+            UseMnemonic = false,
             Font = fTitle,
             ForeColor = pal.TextPrimary,
             BackColor = Color.Transparent,
@@ -1714,10 +1827,11 @@ sealed class OcrPackGuideDialog : Form
         Label lblDesc = new Label
         {
             Text = ui.OcrPackGuideBody,
+            UseMnemonic = false,
             Font = fBody,
             ForeColor = pal.TextMuted,
             BackColor = Color.Transparent,
-            Bounds = new Rectangle(pad, S(42, d), innerW, S(48, d))
+            Bounds = new Rectangle(pad, S(42, d), innerW, descH)
         };
 
         RichTextBox box = new RichTextBox
@@ -1728,18 +1842,16 @@ sealed class OcrPackGuideDialog : Form
             ForeColor = pal.TextPrimary,
             Font = fMono,
             ScrollBars = RichTextBoxScrollBars.Vertical,
-            Bounds = new Rectangle(pad, S(96, d), innerW, S(234, d)),
-            Text = BuildGuideDetails(st)
+            LanguageOption = RichTextBoxLanguageOptions.AutoFont | RichTextBoxLanguageOptions.DualFont,
+            Bounds = new Rectangle(pad, boxY, innerW, boxH),
+            Text = BuildGuideDetails(st, ui)
         };
 
-        int btnY = S(342, d);
-        int btnH = S(32, d);
-
-        OcrRoundedButton btnOpen = new OcrRoundedButton { Text = ui.OcrOpenFolderBtn, Font = fBtn, IsPrimary = true, Bounds = new Rectangle(pad, btnY, S(156, d), btnH) };
+        OcrRoundedButton btnOpen = new OcrRoundedButton { Text = ui.OcrOpenFolderBtn, Font = fBtn, IsPrimary = true, Bounds = new Rectangle(pad, btnY, S(162, d), btnH) };
         btnOpen.ApplyTheme(pal, d);
         btnOpen.Click += delegate { if (onOpenFolder != null) onOpenFolder(); };
 
-        OcrRoundedButton btnScan = new OcrRoundedButton { Text = ui.OcrRescanBtn, Font = fBtn, IsPrimary = false, Bounds = new Rectangle(btnOpen.Right + S(10, d), btnY, S(138, d), btnH) };
+        OcrRoundedButton btnScan = new OcrRoundedButton { Text = ui.OcrRescanBtn, Font = fBtn, IsPrimary = false, Bounds = new Rectangle(btnOpen.Right + S(10, d), btnY, S(144, d), btnH) };
         btnScan.ApplyTheme(pal, d);
         btnScan.Click += delegate
         {
@@ -1748,7 +1860,7 @@ sealed class OcrPackGuideDialog : Form
                 OcrPackStatus next = onRescan();
                 if (next != null)
                 {
-                    box.Text = BuildGuideDetails(next);
+                    box.Text = BuildGuideDetails(next, ui);
                     if (next.IsInstalled)
                     {
                         DialogResult = DialogResult.OK;
@@ -1765,37 +1877,45 @@ sealed class OcrPackGuideDialog : Form
         Controls.AddRange(new Control[] { lblTitle, lblDesc, box, btnOpen, btnScan, btnClose });
     }
 
-    static string BuildGuideDetails(OcrPackStatus st)
+    protected override void OnHandleCreated(EventArgs e)
     {
-        if (!string.IsNullOrWhiteSpace(st.HumanGuide))
-            return OcrPostProcessor.NormalizeUnicode(st.HumanGuide);
+        base.OnHandleCreated(e);
+        try
+        {
+            int dark = isDarkTheme ? 1 : 0;
+            if (DwmSetWindowAttribute(Handle, 20, ref dark, 4) != 0)
+                DwmSetWindowAttribute(Handle, 19, ref dark, 4);
+        }
+        catch (Exception) { }
+    }
 
+    static string BuildGuideDetails(OcrPackStatus st, SnipUiStrings ui)
+    {
         StringBuilder sb = new StringBuilder();
-        sb.AppendLine("Folder Lookup Order (MyCursorPet.exe stays ~2 MB):");
-        sb.AppendLine("  1. Portable : " + st.PortableFolderPath);
-        sb.AppendLine("  2. Per-User : " + st.LocalAppDataFolderPath);
+        sb.AppendLine(ui.OcrGuideHeaderFolders);
+        sb.AppendLine("  1. " + st.PortableFolderPath);
+        sb.AppendLine("  2. " + st.LocalAppDataFolderPath);
         sb.AppendLine();
-        sb.AppendLine("Option A — ONNX Neural Pipeline (Recommended, 134/134 Vietnamese + CJK):");
-        sb.AppendLine("  - onnxruntime.dll (x64)");
+        sb.AppendLine(ui.OcrGuideHeaderOnnx);
+        sb.AppendLine("  - onnxruntime.dll (x64, ORT API >= 10)");
         sb.AppendLine("  - ch_PP-OCRv4_det_infer.onnx");
-        sb.AppendLine("  - latin_g2.onnx + latin_g2_dict.txt (Vietnamese & Latin)");
-        sb.AppendLine("  - ch_PP-OCRv4_rec_infer.onnx + ppocr_keys_v1.txt (Chinese & English)");
+        sb.AppendLine("  - latin_g2.onnx (or itext-EasyOCR-latin_g2.onnx) + latin_g2_dict.txt");
+        sb.AppendLine("  - ch_PP-OCRv4_rec_infer.onnx + ppocr_keys_v1.txt");
         sb.AppendLine();
-        sb.AppendLine("Option B — Tesseract 5 Native (Simple Drop-in Fallback):");
+        sb.AppendLine(ui.OcrGuideHeaderTess);
         sb.AppendLine("  - tesseract50.dll (or libtesseract-5.dll)");
-        sb.AppendLine("  - tessdata\\vie.traineddata (Vietnamese)");
-        sb.AppendLine("  - tessdata\\chi_sim.traineddata, eng.traineddata");
+        sb.AppendLine("  - tessdata\\vie.traineddata (optional: chi_sim, chi_tra, eng)");
         if (!string.IsNullOrEmpty(st.IntegrityError))
         {
             sb.AppendLine();
-            sb.AppendLine("Integrity Warning: " + st.IntegrityError);
+            sb.AppendLine(ui.OcrGuideHeaderIntegrity + " " + st.IntegrityError);
         }
         if (st.MissingFiles != null && st.MissingFiles.Count > 0)
         {
             sb.AppendLine();
-            sb.AppendLine("Missing in scanned folder: " + string.Join(", ", st.MissingFiles.ToArray()));
+            sb.AppendLine(ui.OcrGuideHeaderMissing + " " + string.Join(", ", st.MissingFiles.ToArray()));
         }
-        return sb.ToString();
+        return OcrPostProcessor.NormalizeUnicode(sb.ToString());
     }
 
     static int S(float v, float dpi) { return (int)Math.Round(v * dpi); }
@@ -1829,6 +1949,7 @@ public sealed class OcrInteractiveForm : Form
     readonly Action onOpenOcrFolder;
     readonly Func<OcrPackStatus> onRescanOcrPack;
     readonly Action<OcrTranslationConfig> onSaveTranslationConfig;
+    readonly int[] formTranslateSeqSlot = new int[1];
 
     OcrTranslationConfig translationConfig;
     OcrDocumentResult currentResult;
@@ -1891,11 +2012,11 @@ public sealed class OcrInteractiveForm : Form
         BackColor = palette.PanelBg;
         ForeColor = palette.TextPrimary;
 
-        int sideW = S(344);
+        int sideW = S(372);
         int leftW = Math.Max(S(460), Math.Min(S(780), (int)Math.Round(ownedSourceImage.Width * 1.1f) + S(48)));
         int winH = Math.Max(S(500), Math.Min(S(760), (int)Math.Round(ownedSourceImage.Height * 1.15f) + S(72)));
         ClientSize = new Size(leftW + sideW, winH);
-        MinimumSize = new Size(S(680), S(440));
+        MinimumSize = new Size(S(700), S(440));
 
         canvas = new OcrImageOverlayLayer();
         sidePanel = new OcrSidePanel();
@@ -2118,7 +2239,7 @@ public sealed class OcrInteractiveForm : Form
         if (onTranslateRequested != null)
             onTranslateRequested(currentResult, onDone);
         else
-            QuickTranslateClient.TranslateDocumentAsync(currentResult, translationConfig, uiLangId, onDone, this);
+            QuickTranslateClient.TranslateDocumentAsync(currentResult, translationConfig, uiLangId, onDone, this, formTranslateSeqSlot);
     }
 
     public void RequestTranslate()
@@ -2186,7 +2307,7 @@ public sealed class OcrInteractiveForm : Form
     void LayoutPanes()
     {
         if (canvas == null || sidePanel == null) return;
-        int sideW = Math.Min(ClientSize.Width / 2, S(344));
+        int sideW = Math.Min(ClientSize.Width / 2, S(372));
         int leftW = Math.Max(S(240), ClientSize.Width - sideW);
         canvas.Bounds = new Rectangle(0, 0, leftW, ClientSize.Height);
         sidePanel.Bounds = new Rectangle(leftW, 0, ClientSize.Width - leftW, ClientSize.Height);
@@ -2258,23 +2379,78 @@ public sealed class OcrInteractiveForm : Form
     void SwitchLang(OcrLangMode mode)
     {
         if (currentLangMode == mode) return;
-        currentLangMode = mode;
-        sidePanel.SetLanguageMode(mode);
-        if (onLanguageChanged != null)
+        // Route Ctrl+1..4 through the exact same path as clicking the segmented bar so translation overlay resets and ocr_lang persists!
+        sidePanel.SelectLanguageAndNotify(mode);
+    }
+
+    public static void RunUiLifecycleSelfTest()
+    {
+        // Regression test for P0 OcrSidePanel.RebuildFonts() disposed-font crash at 100% DPI (vi/en) and live theme switch at 125% DPI,
+        // plus empty-state Copy/Pin disable check and Ctrl+1..4 language switch translation-overlay reset.
+        OcrDocumentResult sampleDoc = new OcrDocumentResult
         {
-            SetScanning(true);
-            onLanguageChanged(mode);
-        }
-        else if (coordinator != null)
+            RequestId = 1,
+            TierUsed = OcrTierKind.Tier1WinRt,
+            LanguageMode = OcrLangMode.Auto,
+            FullText = "Nguyễn Thị Minh Nguyệt · 你好世界",
+            TranslatedFullText = "Translated line"
+        };
+        using (Bitmap bmp = new Bitmap(240, 120, PixelFormat.Format32bppArgb))
         {
-            SetScanning(true);
-            Bitmap clone = (Bitmap)ownedSourceImage.Clone();
-            coordinator.RecognizeAsync(clone, mode, delegate(OcrDocumentResult res)
+            using (Graphics g = Graphics.FromImage(bmp)) g.Clear(Color.FromArgb(24, 24, 34));
+            int[] testLangs = { 0, 1, 2, 3, 4, 5 };
+            for (int li = 0; li < testLangs.Length; li++)
             {
-                ApplyResult(res, coordinator.GetPackStatus());
-            }, this);
+                using (OcrInteractiveForm f = new OcrInteractiveForm(bmp, sampleDoc, OcrLangMode.Auto, testLangs[li], false, 0, 1.0f))
+                {
+                    f.CreateControl();
+                    using (Bitmap paintCheck = new Bitmap(f.Width, f.Height))
+                        f.DrawToBitmap(paintCheck, new Rectangle(0, 0, f.Width, f.Height));
+                    IntPtr hf = f.SidePanelControl.Editor.Font.ToHfont();
+                    if (hf == IntPtr.Zero) throw new InvalidOperationException("OcrInteractiveForm Editor Font handle invalid at 100% DPI.");
+                    DeleteObjectGdi(hf);
+                }
+            }
+
+            using (OcrInteractiveForm liveThemeForm = new OcrInteractiveForm(bmp, sampleDoc, OcrLangMode.Auto, 0, false, 0, 1.25f))
+            {
+                liveThemeForm.CreateControl();
+                liveThemeForm.ApplyTheme(true, 0);
+                liveThemeForm.ApplyTheme(false, 1);
+                using (Bitmap paintCheck = new Bitmap(liveThemeForm.Width, liveThemeForm.Height))
+                    liveThemeForm.DrawToBitmap(paintCheck, new Rectangle(0, 0, liveThemeForm.Width, liveThemeForm.Height));
+                IntPtr hf = liveThemeForm.SidePanelControl.Editor.Font.ToHfont();
+                if (hf == IntPtr.Zero) throw new InvalidOperationException("OcrInteractiveForm Editor Font invalid after ApplyTheme.");
+                DeleteObjectGdi(hf);
+                foreach (Control c in liveThemeForm.SidePanelControl.Controls)
+                {
+                    if (c is OcrRoundedButton)
+                    {
+                        IntPtr bh = c.Font.ToHfont();
+                        if (bh == IntPtr.Zero) throw new InvalidOperationException("OcrRoundedButton Font invalid after ApplyTheme.");
+                        DeleteObjectGdi(bh);
+                    }
+                }
+
+                // Empty OCR result must NOT allow copying placeholder text
+                OcrDocumentResult emptyDoc = new OcrDocumentResult { RequestId = 2, FullText = "" };
+                liveThemeForm.ApplyResult(emptyDoc);
+                if (!string.IsNullOrEmpty(liveThemeForm.SidePanelControl.GetCurrentEditorText()))
+                    throw new InvalidOperationException("Empty OCR placeholder leaked into GetCurrentEditorText.");
+
+                // Ctrl+2 language switch must clear ShowTranslationOverlay and fire LanguageModeChanged
+                bool notified = false;
+                liveThemeForm.SidePanelControl.LanguageModeChanged += delegate(OcrLangMode m) { if (m == OcrLangMode.Vietnamese) notified = true; };
+                liveThemeForm.CanvasLayer.ShowTranslationOverlay = true;
+                liveThemeForm.SwitchLang(OcrLangMode.Vietnamese);
+                if (liveThemeForm.CanvasLayer.ShowTranslationOverlay || !notified)
+                    throw new InvalidOperationException("SwitchLang failed to clear translation overlay or notify persistence.");
+            }
         }
     }
+
+    [DllImport("gdi32.dll", EntryPoint = "DeleteObject")]
+    static extern bool DeleteObjectGdi(IntPtr hObject);
 
     static void TryCopyToClipboard(string text)
     {

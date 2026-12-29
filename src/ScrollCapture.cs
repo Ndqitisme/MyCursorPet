@@ -151,10 +151,11 @@ public sealed class ScrollCapturePipeline : IDisposable
 
         if (overlap <= 0 || overlap >= frame.Height - 2)
         {
-            if (mode == ScrollCaptureMode.AutoScroll && overlap >= frame.Height - 2)
+            if (mode == ScrollCaptureMode.AutoScroll)
             {
                 consecutiveStaticAutoSteps++;
-                if (consecutiveStaticAutoSteps >= 2)
+                int threshold = overlap >= frame.Height - 2 ? 2 : 3;
+                if (consecutiveStaticAutoSteps >= threshold)
                 {
                     mode = ScrollCaptureMode.ManualScroll;
                     phase = ScrollCapturePhase.WaitingForManualScroll;
@@ -1641,40 +1642,51 @@ public sealed class ScrollCaptureSessionForm : Form
         {
             try
             {
+                bool abortedEarly = false;
+
                 // Brief settle so pet overlay hide and border window render complete before Frame 0.
                 if (WaitCancelableOrModeChange(60))
                 {
-                    lock (workerSync) wasCancelled = cancelRequested;
-                    return;
+                    lock (workerSync) wasCancelled = cancelRequested || !finishRequested;
+                    abortedEarly = true;
                 }
 
                 // Position cursor inside capture region once when starting AutoScroll.
                 Point targetCenter = new Point(
                     captureRegion.Left + captureRegion.Width / 2,
                     captureRegion.Top + captureRegion.Height / 2);
-                try { Cursor.Position = targetCenter; } catch (Exception) { }
-                if (WaitCancelableOrModeChange(75))
+                if (!abortedEarly)
                 {
-                    lock (workerSync) wasCancelled = cancelRequested;
-                    return;
+                    try { Cursor.Position = targetCenter; } catch (Exception) { }
+                    if (WaitCancelableOrModeChange(75))
+                    {
+                        lock (workerSync) wasCancelled = cancelRequested || !finishRequested;
+                        abortedEarly = true;
+                    }
                 }
 
-                using (Bitmap first = GrabRegionSafely())
+                if (!abortedEarly)
                 {
-                    if (first == null)
+                    using (Bitmap first = GrabRegionSafely())
                     {
-                        errorText = SnipUiStrings.ForLang(langId).ScrollErrorMsg;
-                        pipeline.SetError(errorText);
-                        DispatchStatusUpdate(pipeline, previewW, previewH, false);
-                        return;
+                        if (first == null)
+                        {
+                            errorText = SnipUiStrings.ForLang(langId).ScrollErrorMsg;
+                            pipeline.SetError(errorText);
+                            DispatchStatusUpdate(pipeline, previewW, previewH, false);
+                            abortedEarly = true;
+                        }
+                        else
+                        {
+                            pipeline.FeedInitialFrame(first);
+                            DispatchStatusUpdate(pipeline, previewW, previewH, true);
+                        }
                     }
-                    pipeline.FeedInitialFrame(first);
-                    DispatchStatusUpdate(pipeline, previewW, previewH, true);
                 }
 
                 bool cursorMovedForAuto = true;
 
-                while (true)
+                while (!abortedEarly)
                 {
                     bool pausedNow;
                     bool stopNow;
@@ -1767,16 +1779,16 @@ public sealed class ScrollCaptureSessionForm : Form
 
                 lock (workerSync)
                 {
-                    wasCancelled = cancelRequested && !finishRequested;
+                    wasCancelled = (cancelRequested && !finishRequested) || (abortedEarly && string.IsNullOrEmpty(errorText));
                     sessionEnded = true;
                 }
 
-                if (!wasCancelled && pipeline.HasImage)
+                if (!abortedEarly && !wasCancelled && pipeline.HasImage)
                 {
                     pipeline.MarkCompleted();
                     finalResult = pipeline.DetachFinalBitmap();
                 }
-                else
+                else if (string.IsNullOrEmpty(errorText))
                 {
                     pipeline.MarkCancelled();
                 }
@@ -2878,6 +2890,28 @@ public sealed class ScrollCaptureSessionForm : Form
         {
             form.ApplyTheme(true, 1);
             form.ApplyTheme(false, 2);
+        }
+
+        // 5. Verify consecutive overlap<=0 frames auto-fallback to ManualScroll cleanly.
+        using (var pipe = new ScrollCapturePipeline(16, 4000))
+        {
+            for (int f = 0; f < 5; f++)
+            {
+                using (Bitmap frame = new Bitmap(120, 140, PixelFormat.Format32bppArgb))
+                {
+                    using (Graphics fg = Graphics.FromImage(frame))
+                    {
+                        fg.Clear(Color.FromArgb(255, (f * 53) % 220 + 20, (f * 97) % 220 + 20, (f * 131) % 220 + 20));
+                        using (SolidBrush br = new SolidBrush(Color.FromArgb(255, 250 - (f * 40) % 200, (f * 61) % 200, 40)))
+                            for (int y = 0; y < 140; y += 14)
+                                fg.FillRectangle(br, ((f * 17 + y) % 80), y, 28, 7);
+                    }
+                    if (f == 0) pipe.FeedInitialFrame(frame);
+                    else pipe.FeedFrame(frame);
+                }
+            }
+            if (pipe.Mode != ScrollCaptureMode.ManualScroll)
+                throw new InvalidDataException("ScrollCapturePipeline did not fall back to ManualScroll after consecutive non-overlapping frames.");
         }
     }
 

@@ -927,7 +927,7 @@ public sealed class OcrTranslationConfig
     public OcrTranslationConfig()
     {
         UserConsented = false;
-        TargetLangCode = "vi";
+        TargetLangCode = "";
         CustomEndpointUrl = "";
         ApiKey = "";
         TimeoutMs = 12000;
@@ -1021,6 +1021,7 @@ public sealed class SnipUiStrings
     public string FontFamily;
     public string SizeDimFormat;
     public string CopiedToast;
+    public string CopiedShort;
     public string SavedToast;
     public string PinnedToast;
     public string SaveErrorMsg;
@@ -1095,6 +1096,8 @@ public sealed class SnipUiStrings
     public string OcrHoldOriginalBtn;
     public string OcrTier1Badge;
     public string OcrTier2Badge;
+    public string OcrTier1ChipShort;
+    public string OcrTier2ChipShort;
     public string OcrTier2PromptVi;
     public string OcrOpenFolderBtn;
     public string OcrRescanBtn;
@@ -1102,6 +1105,11 @@ public sealed class SnipUiStrings
     public string OcrPackMissingFormat;
     public string OcrPackCorruptFormat;
     public string OcrPackGuideBody;
+    public string OcrGuideHeaderFolders;
+    public string OcrGuideHeaderOnnx;
+    public string OcrGuideHeaderTess;
+    public string OcrGuideHeaderIntegrity;
+    public string OcrGuideHeaderMissing;
 
     // Opt-in Translation
     public string TranslateConfirmTitle;
@@ -1112,6 +1120,8 @@ public sealed class SnipUiStrings
     public string TranslateErrorPrefix;
     public string TranslateOriginalLabel;
     public string TranslateResultLabel;
+    public string TranslateEndpointLabel;
+    public string TranslateApiKeyLabel;
 
     // Pin & History V2 strings
     public string PinMenuOcr;
@@ -1126,6 +1136,15 @@ public sealed class SnipUiStrings
     public string PinMenuOpacityFormat;
     public string PinMenuCollapse;
     public string PinMenuClose;
+    public string PinCollapsedLabel;
+    public string HistoryTitle;
+    public string HistoryOpenFolderBtn;
+    public string HistoryRefreshBtn;
+    public string HistoryEmptyFormat;
+    public string HistoryPinBtn;
+    public string HistoryCopyBtn;
+    public string HistoryEditBtn;
+    public string HistoryDeleteConfirm;
 
     static readonly SnipUiStrings[] Table =
     {
@@ -1135,6 +1154,7 @@ public sealed class SnipUiStrings
             FontFamily = "Segoe UI",
             SizeDimFormat = "{0} × {1} px",
             CopiedToast = "Đã sao chép vào Clipboard",
+            CopiedShort = "Đã chép",
             SavedToast = "Đã lưu ảnh chụp",
             PinnedToast = "Đã ghim lên màn hình",
             SaveErrorMsg = "Không thể lưu ảnh. Kiểm tra dung lượng đĩa và quyền ghi thư mục, sau đó lưu lại.",
@@ -1204,6 +1224,8 @@ public sealed class SnipUiStrings
             OcrHoldOriginalBtn = "Giữ để xem ảnh gốc",
             OcrTier1Badge = "Windows OCR (Tầng 1)",
             OcrTier2Badge = "OCR Neural ngoại tuyến (Tầng 2)",
+            OcrTier1ChipShort = "Windows OCR",
+            OcrTier2ChipShort = "Neural OCR T2",
             OcrTier2PromptVi = "Windows OCR không có bộ nhận diện tiếng Việt có dấu. Chép gói OCR Tầng 2 vào thư mục OCR rồi bấm \"Quét lại gói\".",
             OcrOpenFolderBtn = "Mở thư mục OCR",
             OcrRescanBtn = "Quét lại gói",
@@ -1211,6 +1233,11 @@ public sealed class SnipUiStrings
             OcrPackMissingFormat = "Chưa cài gói OCR Tầng 2. Chép tệp vào: {0}",
             OcrPackCorruptFormat = "Gói OCR không hợp lệ: {0}. Kiểm tra lại tệp rồi bấm \"Quét lại gói\".",
             OcrPackGuideBody = "Đặt các tệp gói OCR ngoại tuyến vào thư mục \"ocr\" cạnh MyCursorPet.exe (bản di động) hoặc thư mục %LocalAppData%\\MyCursorPet\\ocr\\, sau đó bấm \"Quét lại gói\" để kích hoạt ngay.",
+            OcrGuideHeaderFolders = "Thứ tự tìm thư mục (MyCursorPet.exe giữ ~2 MB):",
+            OcrGuideHeaderOnnx = "Bố cục A — ONNX Neural Pipeline (Khuyến nghị, 134/134 chữ Việt + CJK):",
+            OcrGuideHeaderTess = "Bố cục B — Tesseract 5 Native (Dự phòng):",
+            OcrGuideHeaderIntegrity = "Cảnh báo toàn vẹn:",
+            OcrGuideHeaderMissing = "Tệp còn thiếu trong thư mục đang quét:",
 
             TranslateConfirmTitle = "Xác nhận gửi văn bản để dịch",
             TranslateConfirmBody = "Tính năng Dịch gửi phần văn bản đã trích xuất (không gửi hình ảnh) tới dịch vụ dịch thuật trực tuyến. Chọn \"Cho phép & Dịch\" để tiếp tục.",
@@ -1220,6 +1247,8 @@ public sealed class SnipUiStrings
             TranslateErrorPrefix = "Không thể dịch văn bản: ",
             TranslateOriginalLabel = "Văn bản gốc",
             TranslateResultLabel = "Bản dịch",
+            TranslateEndpointLabel = "Điểm cuối HTTPS (tùy chọn, OpenAI / tùy chỉnh):",
+            TranslateApiKeyLabel = "Khóa API (tùy chọn, Bearer token):",
 
             PinMenuOcr = "Trích xuất chữ (OCR)",
             PinMenuTranslate = "Dịch văn bản",
@@ -1232,7 +1261,16 @@ public sealed class SnipUiStrings
             PinMenuQrShare = "Chia sẻ QR nội mạng",
             PinMenuOpacityFormat = "Độ rõ {0}%",
             PinMenuCollapse = "Thu gọn / Mở rộng (Nhấp đúp)",
-            PinMenuClose = "Đóng ảnh ghim (Esc)"
+            PinMenuClose = "Đóng ảnh ghim (Esc)",
+            PinCollapsedLabel = "GHIM",
+            HistoryTitle = "Lịch sử ảnh chụp & GIF — MyCursorPet",
+            HistoryOpenFolderBtn = "Mở thư mục lưu",
+            HistoryRefreshBtn = "Làm mới",
+            HistoryEmptyFormat = "Chụp màn hình bằng {0} để hiển thị ảnh tại đây.",
+            HistoryPinBtn = "Ghim",
+            HistoryCopyBtn = "Chép",
+            HistoryEditBtn = "Sửa",
+            HistoryDeleteConfirm = "Xóa vĩnh viễn ảnh chụp này?\n{0}"
         },
 
         // 1: English (en)
@@ -1241,6 +1279,7 @@ public sealed class SnipUiStrings
             FontFamily = "Segoe UI",
             SizeDimFormat = "{0} × {1} px",
             CopiedToast = "Copied to Clipboard",
+            CopiedShort = "Copied",
             SavedToast = "Capture saved",
             PinnedToast = "Pinned to screen",
             SaveErrorMsg = "Unable to save image. Check disk space and folder write permissions, then retry.",
@@ -1310,6 +1349,8 @@ public sealed class SnipUiStrings
             OcrHoldOriginalBtn = "Hold to view original",
             OcrTier1Badge = "Windows OCR (Tier 1)",
             OcrTier2Badge = "Offline Neural OCR (Tier 2)",
+            OcrTier1ChipShort = "Windows OCR",
+            OcrTier2ChipShort = "Neural OCR T2",
             OcrTier2PromptVi = "Windows OCR lacks Vietnamese diacritics. Place the optional Tier 2 OCR pack in the OCR folder and click \"Rescan Pack\".",
             OcrOpenFolderBtn = "Open OCR Folder",
             OcrRescanBtn = "Rescan Pack",
@@ -1317,6 +1358,11 @@ public sealed class SnipUiStrings
             OcrPackMissingFormat = "Tier 2 OCR pack not installed. Place files in: {0}",
             OcrPackCorruptFormat = "Invalid OCR pack: {0}. Verify files and click \"Rescan Pack\".",
             OcrPackGuideBody = "Place the offline OCR companion files into the \"ocr\" folder next to MyCursorPet.exe (portable) or into %LocalAppData%\\MyCursorPet\\ocr\\, then click \"Rescan Pack\" to enable immediately.",
+            OcrGuideHeaderFolders = "Folder lookup order (MyCursorPet.exe stays ~2 MB):",
+            OcrGuideHeaderOnnx = "Layout A — ONNX Neural Pipeline (Recommended, 134/134 Vietnamese + CJK):",
+            OcrGuideHeaderTess = "Layout B — Tesseract 5 Native (Fallback):",
+            OcrGuideHeaderIntegrity = "Integrity warning:",
+            OcrGuideHeaderMissing = "Missing files in scanned folder:",
 
             TranslateConfirmTitle = "Confirm Text Translation",
             TranslateConfirmBody = "Translate sends extracted text only (never the screenshot image) to an online translation service. Click \"Allow & Translate\" to proceed.",
@@ -1326,6 +1372,8 @@ public sealed class SnipUiStrings
             TranslateErrorPrefix = "Translation failed: ",
             TranslateOriginalLabel = "Original",
             TranslateResultLabel = "Translation",
+            TranslateEndpointLabel = "HTTPS Endpoint (optional, OpenAI / custom):",
+            TranslateApiKeyLabel = "API Key (optional, Bearer token):",
 
             PinMenuOcr = "Extract Text (OCR)",
             PinMenuTranslate = "Translate Text",
@@ -1338,7 +1386,16 @@ public sealed class SnipUiStrings
             PinMenuQrShare = "LAN QR Share",
             PinMenuOpacityFormat = "Opacity {0}%",
             PinMenuCollapse = "Collapse / Expand (Double-click)",
-            PinMenuClose = "Close Pin (Esc)"
+            PinMenuClose = "Close Pin (Esc)",
+            PinCollapsedLabel = "PIN",
+            HistoryTitle = "Capture History — MyCursorPet",
+            HistoryOpenFolderBtn = "Open Folder",
+            HistoryRefreshBtn = "Refresh",
+            HistoryEmptyFormat = "Take a screenshot with {0} to show it here.",
+            HistoryPinBtn = "Pin",
+            HistoryCopyBtn = "Copy",
+            HistoryEditBtn = "Edit",
+            HistoryDeleteConfirm = "Permanently delete this capture?\n{0}"
         },
 
         // 2: Simplified Chinese (zh-CN)
@@ -1347,6 +1404,7 @@ public sealed class SnipUiStrings
             FontFamily = "Microsoft YaHei UI",
             SizeDimFormat = "{0} × {1} px",
             CopiedToast = "已复制到剪贴板",
+            CopiedShort = "已复制",
             SavedToast = "截图已保存",
             PinnedToast = "已贴图置顶",
             SaveErrorMsg = "无法保存图片。请检查磁盘空间与目录写入权限后重试。",
@@ -1416,6 +1474,8 @@ public sealed class SnipUiStrings
             OcrHoldOriginalBtn = "按住查看原图",
             OcrTier1Badge = "Windows OCR（基础层）",
             OcrTier2Badge = "离线神经 OCR（增强层）",
+            OcrTier1ChipShort = "Windows OCR",
+            OcrTier2ChipShort = "神经 OCR T2",
             OcrTier2PromptVi = "Windows OCR 不支持越南语完整声调。将增强 OCR 文件放入 OCR 目录后点击“重新扫描”。",
             OcrOpenFolderBtn = "打开 OCR 目录",
             OcrRescanBtn = "重新扫描",
@@ -1423,6 +1483,11 @@ public sealed class SnipUiStrings
             OcrPackMissingFormat = "未安装增强 OCR 包。请将文件放入：{0}",
             OcrPackCorruptFormat = "OCR 扩展包异常：{0}。核对文件后点击“重新扫描”。",
             OcrPackGuideBody = "将离线 OCR 扩展文件放入 MyCursorPet.exe 同级目录的 \"ocr\" 文件夹（便携模式）或 %LocalAppData%\\MyCursorPet\\ocr\\，随后点击“重新扫描”立即生效。",
+            OcrGuideHeaderFolders = "目录查找顺序（MyCursorPet.exe 保持约 2 MB）：",
+            OcrGuideHeaderOnnx = "方案 A — ONNX 神经管道（推荐，完整越南语 + 中英文）：",
+            OcrGuideHeaderTess = "方案 B — Tesseract 5 原生（备用）：",
+            OcrGuideHeaderIntegrity = "完整性警告：",
+            OcrGuideHeaderMissing = "当前目录缺失文件：",
 
             TranslateConfirmTitle = "确认在线翻译",
             TranslateConfirmBody = "翻译功能仅发送已提取的文字（不上传截图图片）至在线翻译服务。点击“允许并翻译”继续。",
@@ -1432,6 +1497,8 @@ public sealed class SnipUiStrings
             TranslateErrorPrefix = "翻译失败：",
             TranslateOriginalLabel = "原文",
             TranslateResultLabel = "译文",
+            TranslateEndpointLabel = "HTTPS 端点（可选，OpenAI / 自定义）：",
+            TranslateApiKeyLabel = "API 密钥（可选，Bearer 令牌）：",
 
             PinMenuOcr = "提取文字 (OCR)",
             PinMenuTranslate = "翻译文字",
@@ -1444,7 +1511,16 @@ public sealed class SnipUiStrings
             PinMenuQrShare = "局域网二维码分享",
             PinMenuOpacityFormat = "不透明度 {0}%",
             PinMenuCollapse = "收起 / 展开（双击）",
-            PinMenuClose = "关闭贴图 (Esc)"
+            PinMenuClose = "关闭贴图 (Esc)",
+            PinCollapsedLabel = "贴图",
+            HistoryTitle = "截图与 GIF 历史 — MyCursorPet",
+            HistoryOpenFolderBtn = "打开保存目录",
+            HistoryRefreshBtn = "刷新",
+            HistoryEmptyFormat = "按 {0} 截屏后将在此处显示。",
+            HistoryPinBtn = "贴图",
+            HistoryCopyBtn = "复制",
+            HistoryEditBtn = "编辑",
+            HistoryDeleteConfirm = "永久删除这张截图？\n{0}"
         },
 
         // 3: Traditional Chinese (zh-TW) — strictly Traditional characters only
@@ -1453,6 +1529,7 @@ public sealed class SnipUiStrings
             FontFamily = "Microsoft YaHei UI",
             SizeDimFormat = "{0} × {1} px",
             CopiedToast = "已複製到剪貼簿",
+            CopiedShort = "已複製",
             SavedToast = "截圖已儲存",
             PinnedToast = "已釘選置頂",
             SaveErrorMsg = "無法儲存圖片。請檢查磁碟空間與目錄寫入權限後重試。",
@@ -1522,6 +1599,8 @@ public sealed class SnipUiStrings
             OcrHoldOriginalBtn = "長按檢視原圖",
             OcrTier1Badge = "Windows OCR（基礎層）",
             OcrTier2Badge = "離線神經 OCR（增強層）",
+            OcrTier1ChipShort = "Windows OCR",
+            OcrTier2ChipShort = "神經 OCR T2",
             OcrTier2PromptVi = "Windows OCR 不支援越南語完整聲調。將增強 OCR 檔案放入 OCR 資料夾後點擊「重新掃描」。",
             OcrOpenFolderBtn = "開啟 OCR 資料夾",
             OcrRescanBtn = "重新掃描",
@@ -1529,6 +1608,11 @@ public sealed class SnipUiStrings
             OcrPackMissingFormat = "尚未安裝增強 OCR 套件。請將檔案放入：{0}",
             OcrPackCorruptFormat = "OCR 套件無效：{0}。確認檔案後點擊「重新掃描」。",
             OcrPackGuideBody = "將離線 OCR 擴充檔案放入 MyCursorPet.exe 同層的 \"ocr\" 資料夾（可攜模式）或 %LocalAppData%\\MyCursorPet\\ocr\\，再點擊「重新掃描」立即啟用。",
+            OcrGuideHeaderFolders = "資料夾搜尋順序（MyCursorPet.exe 維持約 2 MB）：",
+            OcrGuideHeaderOnnx = "方案 A — ONNX 神經管線（推薦，完整越南語 + 中英文）：",
+            OcrGuideHeaderTess = "方案 B — Tesseract 5 原生（備用）：",
+            OcrGuideHeaderIntegrity = "完整性警告：",
+            OcrGuideHeaderMissing = "目前資料夾缺失檔案：",
 
             TranslateConfirmTitle = "確認線上翻譯",
             TranslateConfirmBody = "翻譯功能僅傳送已擷取的文字（不傳送截圖圖片）至線上翻譯服務。點擊「允許並翻譯」繼續。",
@@ -1538,6 +1622,8 @@ public sealed class SnipUiStrings
             TranslateErrorPrefix = "翻譯失敗：",
             TranslateOriginalLabel = "原文",
             TranslateResultLabel = "譯文",
+            TranslateEndpointLabel = "HTTPS 端點（選填，OpenAI / 自訂）：",
+            TranslateApiKeyLabel = "API 金鑰（選填，Bearer 權杖）：",
 
             PinMenuOcr = "擷取文字 (OCR)",
             PinMenuTranslate = "翻譯文字",
@@ -1550,7 +1636,16 @@ public sealed class SnipUiStrings
             PinMenuQrShare = "區網 QR 分享",
             PinMenuOpacityFormat = "不透明度 {0}%",
             PinMenuCollapse = "收合 / 展開（雙擊）",
-            PinMenuClose = "關閉釘選 (Esc)"
+            PinMenuClose = "關閉釘選 (Esc)",
+            PinCollapsedLabel = "釘選",
+            HistoryTitle = "截圖與 GIF 紀錄 — MyCursorPet",
+            HistoryOpenFolderBtn = "開啟儲存資料夾",
+            HistoryRefreshBtn = "重新整理",
+            HistoryEmptyFormat = "按 {0} 截圖後將在此顯示。",
+            HistoryPinBtn = "釘選",
+            HistoryCopyBtn = "複製",
+            HistoryEditBtn = "編輯",
+            HistoryDeleteConfirm = "永久刪除這張截圖？\n{0}"
         },
 
         // 4: Japanese (ja)
@@ -1559,6 +1654,7 @@ public sealed class SnipUiStrings
             FontFamily = "Meiryo UI",
             SizeDimFormat = "{0} × {1} px",
             CopiedToast = "クリップボードにコピーしました",
+            CopiedShort = "コピー済",
             SavedToast = "画像を保存しました",
             PinnedToast = "画面にピン留めしました",
             SaveErrorMsg = "画像を保存できません。空き容量とフォルダの書き込み権限を確認し、再試行してください。",
@@ -1628,6 +1724,8 @@ public sealed class SnipUiStrings
             OcrHoldOriginalBtn = "長押しで元画像を表示",
             OcrTier1Badge = "Windows OCR (標準)",
             OcrTier2Badge = "オフライン Neural OCR (拡張)",
+            OcrTier1ChipShort = "Windows OCR",
+            OcrTier2ChipShort = "Neural OCR T2",
             OcrTier2PromptVi = "Windows OCR はベトナム語の声調記号に対応していません。拡張 OCR パックを配置して「再スキャン」を押してください。",
             OcrOpenFolderBtn = "OCR フォルダを開く",
             OcrRescanBtn = "再スキャン",
@@ -1635,6 +1733,11 @@ public sealed class SnipUiStrings
             OcrPackMissingFormat = "拡張 OCR パック未導入。配置先：{0}",
             OcrPackCorruptFormat = "OCR パックが無効です：{0}。ファイルを確認して「再スキャン」を押してください。",
             OcrPackGuideBody = "オフライン OCR 拡張ファイルを MyCursorPet.exe と同じ場所の \"ocr\" フォルダ、または %LocalAppData%\\MyCursorPet\\ocr\\ に配置し、「再スキャン」で即時有効化します。",
+            OcrGuideHeaderFolders = "フォルダ検索順（MyCursorPet.exe 本体は約 2 MB を維持）:",
+            OcrGuideHeaderOnnx = "方式 A — ONNX Neural パイプライン（推奨、ベトナム語完全対応 + 日中英）:",
+            OcrGuideHeaderTess = "方式 B — Tesseract 5 ネイティブ（予備）:",
+            OcrGuideHeaderIntegrity = "整合性の警告:",
+            OcrGuideHeaderMissing = "不足しているファイル:",
 
             TranslateConfirmTitle = "オンライン翻訳の確認",
             TranslateConfirmBody = "翻訳機能は抽出されたテキストのみ（画像は送信しません）をオンライン翻訳サービスへ送信します。「許可して翻訳」を押して続行します。",
@@ -1644,6 +1747,8 @@ public sealed class SnipUiStrings
             TranslateErrorPrefix = "翻訳エラー：",
             TranslateOriginalLabel = "原文",
             TranslateResultLabel = "訳文",
+            TranslateEndpointLabel = "HTTPS エンドポイント（任意、OpenAI / カスタム）:",
+            TranslateApiKeyLabel = "API キー（任意、Bearer トークン）:",
 
             PinMenuOcr = "文字抽出 (OCR)",
             PinMenuTranslate = "テキスト翻訳",
@@ -1656,7 +1761,16 @@ public sealed class SnipUiStrings
             PinMenuQrShare = "LAN QR 共有",
             PinMenuOpacityFormat = "不透明度 {0}%",
             PinMenuCollapse = "折りたたみ / 展開（ダブルクリック）",
-            PinMenuClose = "ピンを閉じる (Esc)"
+            PinMenuClose = "ピンを閉じる (Esc)",
+            PinCollapsedLabel = "ピン",
+            HistoryTitle = "キャプチャ履歴 — MyCursorPet",
+            HistoryOpenFolderBtn = "保存フォルダを開く",
+            HistoryRefreshBtn = "更新",
+            HistoryEmptyFormat = "{0} でスクリーンショットを撮るとここに表示されます。",
+            HistoryPinBtn = "ピン",
+            HistoryCopyBtn = "コピー",
+            HistoryEditBtn = "編集",
+            HistoryDeleteConfirm = "このキャプチャを完全に削除しますか？\n{0}"
         },
 
         // 5: Korean (ko)
@@ -1665,6 +1779,7 @@ public sealed class SnipUiStrings
             FontFamily = "Malgun Gothic",
             SizeDimFormat = "{0} × {1} px",
             CopiedToast = "클립보드에 복사됨",
+            CopiedShort = "복사됨",
             SavedToast = "캡처 저장됨",
             PinnedToast = "화면에 고정됨",
             SaveErrorMsg = "이미지를 저장할 수 없습니다. 디스크 여유 공간과 폴더 쓰기 권한을 확인한 뒤 다시 시도하세요.",
@@ -1734,6 +1849,8 @@ public sealed class SnipUiStrings
             OcrHoldOriginalBtn = "길게 눌러 원본 보기",
             OcrTier1Badge = "Windows OCR (기본)",
             OcrTier2Badge = "오프라인 신경망 OCR (확장)",
+            OcrTier1ChipShort = "Windows OCR",
+            OcrTier2ChipShort = "신경망 OCR T2",
             OcrTier2PromptVi = "Windows OCR은 베트남어 성조를 지원하지 않습니다. 확장 OCR 팩 파일을 OCR 폴더에 넣은 뒤 \"다시 스캔\"을 누르세요.",
             OcrOpenFolderBtn = "OCR 폴더 열기",
             OcrRescanBtn = "다시 스캔",
@@ -1741,6 +1858,11 @@ public sealed class SnipUiStrings
             OcrPackMissingFormat = "확장 OCR 팩이 없습니다. 파일 위치: {0}",
             OcrPackCorruptFormat = "OCR 팩 오류: {0}. 파일을 확인한 뒤 \"다시 스캔\"을 누르세요.",
             OcrPackGuideBody = "오프라인 OCR 확장 파일을 MyCursorPet.exe 옆의 \"ocr\" 폴더(포터블) 또는 %LocalAppData%\\MyCursorPet\\ocr\\에 넣은 뒤 \"다시 스캔\"을 누르면 즉시 적용됩니다.",
+            OcrGuideHeaderFolders = "폴더 검색 순서 (MyCursorPet.exe ~2 MB 유지):",
+            OcrGuideHeaderOnnx = "방식 A — ONNX 신경망 파이프라인 (권장, 베트남어 성조 + 한중영):",
+            OcrGuideHeaderTess = "방식 B — Tesseract 5 네이티브 (대체):",
+            OcrGuideHeaderIntegrity = "무결성 경고:",
+            OcrGuideHeaderMissing = "누락된 파일:",
 
             TranslateConfirmTitle = "온라인 번역 확인",
             TranslateConfirmBody = "번역 기능은 추출된 텍스트만(이미지는 전송하지 않음) 온라인 번역 서비스로 전송합니다. 계속하려면 \"허용 및 번역\"을 누르세요.",
@@ -1750,6 +1872,8 @@ public sealed class SnipUiStrings
             TranslateErrorPrefix = "번역 실패: ",
             TranslateOriginalLabel = "원문",
             TranslateResultLabel = "번역문",
+            TranslateEndpointLabel = "HTTPS 엔드포인트 (선택, OpenAI / 사용자 지정):",
+            TranslateApiKeyLabel = "API 키 (선택, Bearer 토큰):",
 
             PinMenuOcr = "텍스트 추출 (OCR)",
             PinMenuTranslate = "텍스트 번역",
@@ -1762,7 +1886,16 @@ public sealed class SnipUiStrings
             PinMenuQrShare = "LAN QR 공유",
             PinMenuOpacityFormat = "투명도 {0}%",
             PinMenuCollapse = "접기 / 펼치기 (더블클릭)",
-            PinMenuClose = "고정 창 닫기 (Esc)"
+            PinMenuClose = "고정 창 닫기 (Esc)",
+            PinCollapsedLabel = "고정",
+            HistoryTitle = "캡처 기록 — MyCursorPet",
+            HistoryOpenFolderBtn = "저장 폴더 열기",
+            HistoryRefreshBtn = "새로 고침",
+            HistoryEmptyFormat = "{0} 키로 화면을 캡처하면 여기에 표시됩니다.",
+            HistoryPinBtn = "고정",
+            HistoryCopyBtn = "복사",
+            HistoryEditBtn = "편집",
+            HistoryDeleteConfirm = "이 캡처를 영구적으로 삭제하시겠습니까?\n{0}"
         }
     };
 
@@ -1780,7 +1913,7 @@ public sealed class SnipUiStrings
             SnipUiStrings s = Table[i];
             string[] required =
             {
-                s.FontFamily, s.SizeDimFormat, s.CopiedToast, s.SavedToast, s.PinnedToast, s.SaveErrorMsg, s.LoupeHint,
+                s.FontFamily, s.SizeDimFormat, s.CopiedToast, s.CopiedShort, s.SavedToast, s.PinnedToast, s.SaveErrorMsg, s.LoupeHint,
                 s.TipPetIncludeOn, s.TipPetIncludeOff, s.TipGroupShape, s.TipGroupArrow, s.TipGroupPen, s.TipGroupPrivacy, s.TipGroupStep, s.TipGroupText,
                 s.TipShapeRect, s.TipShapeRoundRect, s.TipShapeEllipse, s.TipShapeLine, s.TipArrowStraight, s.TipArrowCurved,
                 s.TipPenFreehand, s.TipPenHighlighter, s.TipPrivacyBrushMosaic, s.TipPrivacyRectMosaic, s.TipPrivacyRectBlur, s.TipPrivacyRectBlackout,
@@ -1790,12 +1923,16 @@ public sealed class SnipUiStrings
                 s.ScrollTitle, s.ScrollAutoHint, s.ScrollManualHint, s.ScrollDoneBtn, s.ScrollCancelBtn, s.ScrollProgressFormat, s.ScrollLimitReached, s.ScrollErrorMsg,
                 s.OcrPanelTitle, s.OcrScanning, s.OcrNoTextFound, s.OcrLangAuto, s.OcrLangVietnamese, s.OcrLangChinese, s.OcrLangEnglish,
                 s.OcrCopyAllBtn, s.OcrCopySelectionBtn, s.OcrPinNoteBtn, s.OcrTranslateBtn, s.OcrCloseBtn, s.OcrHoldOriginalBtn,
-                s.OcrTier1Badge, s.OcrTier2Badge, s.OcrTier2PromptVi, s.OcrOpenFolderBtn, s.OcrRescanBtn,
+                s.OcrTier1Badge, s.OcrTier2Badge, s.OcrTier1ChipShort, s.OcrTier2ChipShort, s.OcrTier2PromptVi, s.OcrOpenFolderBtn, s.OcrRescanBtn,
                 s.OcrPackReadyFormat, s.OcrPackMissingFormat, s.OcrPackCorruptFormat, s.OcrPackGuideBody,
+                s.OcrGuideHeaderFolders, s.OcrGuideHeaderOnnx, s.OcrGuideHeaderTess, s.OcrGuideHeaderIntegrity, s.OcrGuideHeaderMissing,
                 s.TranslateConfirmTitle, s.TranslateConfirmBody, s.TranslateAllowBtn, s.TranslateCancelBtn,
                 s.TranslateInProgress, s.TranslateErrorPrefix, s.TranslateOriginalLabel, s.TranslateResultLabel,
+                s.TranslateEndpointLabel, s.TranslateApiKeyLabel,
                 s.PinMenuOcr, s.PinMenuTranslate, s.PinMenuCopy, s.PinMenuSaveAs, s.PinMenuDragPng, s.PinMenuRotate,
-                s.PinMenuFlip, s.PinMenuReAnnotate, s.PinMenuQrShare, s.PinMenuOpacityFormat, s.PinMenuCollapse, s.PinMenuClose
+                s.PinMenuFlip, s.PinMenuReAnnotate, s.PinMenuQrShare, s.PinMenuOpacityFormat, s.PinMenuCollapse, s.PinMenuClose,
+                s.PinCollapsedLabel, s.HistoryTitle, s.HistoryOpenFolderBtn, s.HistoryRefreshBtn, s.HistoryEmptyFormat,
+                s.HistoryPinBtn, s.HistoryCopyBtn, s.HistoryEditBtn, s.HistoryDeleteConfirm
             };
             for (int k = 0; k < required.Length; k++)
             {
@@ -1810,7 +1947,7 @@ public sealed class SnipUiStrings
             + "复图头笔荧马赛涂销认贴宠简语离设闭错将仅帧编辑签块宽圆骤检扫损径压权";
         string[] twFields =
         {
-            tw.CopiedToast, tw.SavedToast, tw.PinnedToast, tw.SaveErrorMsg, tw.LoupeHint,
+            tw.CopiedToast, tw.CopiedShort, tw.SavedToast, tw.PinnedToast, tw.SaveErrorMsg, tw.LoupeHint,
             tw.TipPetIncludeOn, tw.TipPetIncludeOff, tw.TipGroupShape, tw.TipGroupArrow, tw.TipGroupPen, tw.TipGroupPrivacy, tw.TipGroupStep, tw.TipGroupText,
             tw.TipShapeRect, tw.TipShapeRoundRect, tw.TipShapeEllipse, tw.TipShapeLine, tw.TipArrowStraight, tw.TipArrowCurved,
             tw.TipPenFreehand, tw.TipPenHighlighter, tw.TipPrivacyBrushMosaic, tw.TipPrivacyRectMosaic, tw.TipPrivacyRectBlur, tw.TipPrivacyRectBlackout,
@@ -1820,12 +1957,16 @@ public sealed class SnipUiStrings
             tw.ScrollTitle, tw.ScrollAutoHint, tw.ScrollManualHint, tw.ScrollDoneBtn, tw.ScrollCancelBtn, tw.ScrollProgressFormat, tw.ScrollLimitReached, tw.ScrollErrorMsg,
             tw.OcrPanelTitle, tw.OcrScanning, tw.OcrNoTextFound, tw.OcrLangAuto,
             tw.OcrCopyAllBtn, tw.OcrCopySelectionBtn, tw.OcrPinNoteBtn, tw.OcrTranslateBtn, tw.OcrCloseBtn, tw.OcrHoldOriginalBtn,
-            tw.OcrTier1Badge, tw.OcrTier2Badge, tw.OcrTier2PromptVi, tw.OcrOpenFolderBtn, tw.OcrRescanBtn,
+            tw.OcrTier1Badge, tw.OcrTier2Badge, tw.OcrTier1ChipShort, tw.OcrTier2ChipShort, tw.OcrTier2PromptVi, tw.OcrOpenFolderBtn, tw.OcrRescanBtn,
             tw.OcrPackReadyFormat, tw.OcrPackMissingFormat, tw.OcrPackCorruptFormat, tw.OcrPackGuideBody,
+            tw.OcrGuideHeaderFolders, tw.OcrGuideHeaderOnnx, tw.OcrGuideHeaderTess, tw.OcrGuideHeaderIntegrity, tw.OcrGuideHeaderMissing,
             tw.TranslateConfirmTitle, tw.TranslateConfirmBody, tw.TranslateAllowBtn, tw.TranslateCancelBtn,
             tw.TranslateInProgress, tw.TranslateErrorPrefix, tw.TranslateOriginalLabel, tw.TranslateResultLabel,
+            tw.TranslateEndpointLabel, tw.TranslateApiKeyLabel,
             tw.PinMenuOcr, tw.PinMenuTranslate, tw.PinMenuCopy, tw.PinMenuSaveAs, tw.PinMenuDragPng, tw.PinMenuRotate,
-            tw.PinMenuFlip, tw.PinMenuReAnnotate, tw.PinMenuQrShare, tw.PinMenuOpacityFormat, tw.PinMenuCollapse, tw.PinMenuClose
+            tw.PinMenuFlip, tw.PinMenuReAnnotate, tw.PinMenuQrShare, tw.PinMenuOpacityFormat, tw.PinMenuCollapse, tw.PinMenuClose,
+            tw.PinCollapsedLabel, tw.HistoryTitle, tw.HistoryOpenFolderBtn, tw.HistoryRefreshBtn, tw.HistoryEmptyFormat,
+            tw.HistoryPinBtn, tw.HistoryCopyBtn, tw.HistoryEditBtn, tw.HistoryDeleteConfirm
         };
         for (int f = 0; f < twFields.Length; f++)
         {

@@ -270,8 +270,14 @@ public sealed class OcrPackLocator : IOcrPackLocator
         if (hasTessChiTra) st.PresentFiles.Add(Path.Combine(DirTessdata, FileTessChiTra));
         if (hasTessEng) st.PresentFiles.Add(Path.Combine(DirTessdata, FileTessEng));
 
+        bool onnxReady = hasOrt && hasDet && (hasLatinRec || hasChRec);
+        bool tessReady = hasTessDll && hasTessVie;
+        string requiredRuntimeDll = onnxReady
+            ? FileOnnxRuntimeDll
+            : (tessReady ? Path.GetFileName(resolvedTessDll) : (hasOrt ? FileOnnxRuntimeDll : (hasTessDll ? Path.GetFileName(resolvedTessDll) : "")));
+
         // Optional strict integrity verification BEFORE marking ready or loading any DLL
-        string integrityErr = VerifyDirectoryIntegrity(dir);
+        string integrityErr = VerifyDirectoryIntegrity(dir, requiredRuntimeDll);
         if (!string.IsNullOrEmpty(integrityErr))
         {
             st.IntegrityError = integrityErr;
@@ -280,9 +286,6 @@ public sealed class OcrPackLocator : IOcrPackLocator
             st.InstalledPath = "";
             return info;
         }
-
-        bool onnxReady = hasOrt && hasDet && (hasLatinRec || hasChRec);
-        bool tessReady = hasTessDll && hasTessVie;
 
         if (onnxReady)
         {
@@ -401,7 +404,7 @@ public sealed class OcrPackLocator : IOcrPackLocator
         return sb.ToString();
     }
 
-    internal static string VerifyDirectoryIntegrity(string dir)
+    internal static string VerifyDirectoryIntegrity(string dir, string requiredRuntimeDll = "")
     {
         if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
             return "";
@@ -409,21 +412,21 @@ public sealed class OcrPackLocator : IOcrPackLocator
         string manifestPath = Path.Combine(dir, FileManifestJson);
         if (File.Exists(manifestPath))
         {
-            string err = VerifyManifestJson(dir, manifestPath);
+            string err = VerifyManifestJson(dir, manifestPath, requiredRuntimeDll);
             if (!string.IsNullOrEmpty(err)) return err;
         }
 
         string sumsPath = Path.Combine(dir, FileSha256Sums);
         if (File.Exists(sumsPath))
         {
-            string err = VerifySha256Sums(dir, sumsPath);
+            string err = VerifySha256Sums(dir, sumsPath, requiredRuntimeDll);
             if (!string.IsNullOrEmpty(err)) return err;
         }
 
         return "";
     }
 
-    static string VerifyManifestJson(string rootDir, string manifestPath)
+    static string VerifyManifestJson(string rootDir, string manifestPath, string requiredRuntimeDll)
     {
         try
         {
@@ -437,6 +440,7 @@ public sealed class OcrPackLocator : IOcrPackLocator
                 return "Invalid manifest.json: missing 'files' section.";
 
             int verifiedCount = 0;
+            HashSet<string> verifiedRelPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             List<object> fileList = filesObj as List<object>;
             if (fileList != null)
@@ -459,6 +463,7 @@ public sealed class OcrPackLocator : IOcrPackLocator
                     string expectedSha = GetJsonString(entry, "sha256");
                     string err = VerifyOneManifestFile(rootDir, relPath, expectedSize, expectedSha);
                     if (!string.IsNullOrEmpty(err)) return err;
+                    verifiedRelPaths.Add(NormalizeRelForLookup(relPath));
                     verifiedCount++;
                 }
             }
@@ -490,12 +495,15 @@ public sealed class OcrPackLocator : IOcrPackLocator
 
                     string err = VerifyOneManifestFile(rootDir, relPath, expectedSize, expectedSha);
                     if (!string.IsNullOrEmpty(err)) return err;
+                    verifiedRelPaths.Add(NormalizeRelForLookup(relPath));
                     verifiedCount++;
                 }
             }
 
             if (verifiedCount <= 0)
                 return "Invalid manifest.json: zero files declared.";
+            if (!string.IsNullOrEmpty(requiredRuntimeDll) && !verifiedRelPaths.Contains(NormalizeRelForLookup(requiredRuntimeDll)))
+                return "Invalid manifest.json: must include active runtime DLL '" + requiredRuntimeDll + "'.";
             return "";
         }
         catch (Exception ex)
@@ -504,12 +512,13 @@ public sealed class OcrPackLocator : IOcrPackLocator
         }
     }
 
-    static string VerifySha256Sums(string rootDir, string sumsPath)
+    static string VerifySha256Sums(string rootDir, string sumsPath, string requiredRuntimeDll)
     {
         try
         {
             string[] lines = File.ReadAllLines(sumsPath, Encoding.UTF8);
             int verifiedCount = 0;
+            HashSet<string> verifiedRelPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < lines.Length; i++)
             {
                 string line = lines[i].Trim();
@@ -532,17 +541,28 @@ public sealed class OcrPackLocator : IOcrPackLocator
 
                 string err = VerifyOneManifestFile(rootDir, relPath, -1L, expectedSha);
                 if (!string.IsNullOrEmpty(err)) return err;
+                verifiedRelPaths.Add(NormalizeRelForLookup(relPath));
                 verifiedCount++;
             }
 
             if (verifiedCount <= 0)
                 return "Invalid sha256sums.txt: no file checksums found.";
+            if (!string.IsNullOrEmpty(requiredRuntimeDll) && !verifiedRelPaths.Contains(NormalizeRelForLookup(requiredRuntimeDll)))
+                return "Invalid sha256sums.txt: must include active runtime DLL '" + requiredRuntimeDll + "'.";
             return "";
         }
         catch (Exception ex)
         {
             return "Failed to read sha256sums.txt: " + ex.Message;
         }
+    }
+
+    static string NormalizeRelForLookup(string relPath)
+    {
+        if (string.IsNullOrEmpty(relPath)) return "";
+        string s = relPath.Trim().Replace('/', '\\');
+        while (s.StartsWith(".\\", StringComparison.Ordinal)) s = s.Substring(2);
+        return s;
     }
 
     static string VerifyOneManifestFile(string rootDir, string relPath, long expectedSize, string expectedSha256)
@@ -634,9 +654,10 @@ public sealed class OcrPackLocator : IOcrPackLocator
         return fallback;
     }
 
-    // Minimal strict JSON parser (C# 5, zero external assembly dependencies).
+    // Minimal strict JSON parser (C# 5, zero external assembly dependencies, bounded recursion depth).
     sealed class SimpleJsonParser
     {
+        const int MaxDepth = 32;
         readonly string text;
         int pos;
 
@@ -649,7 +670,7 @@ public sealed class OcrPackLocator : IOcrPackLocator
         public static object Parse(string json)
         {
             SimpleJsonParser p = new SimpleJsonParser(json);
-            object val = p.ParseValue();
+            object val = p.ParseValue(0);
             p.SkipWs();
             if (p.pos != p.text.Length)
                 throw new FormatException("Unexpected trailing JSON content at position " + p.pos.ToString(CultureInfo.InvariantCulture));
@@ -666,13 +687,15 @@ public sealed class OcrPackLocator : IOcrPackLocator
             }
         }
 
-        object ParseValue()
+        object ParseValue(int depth)
         {
+            if (depth > MaxDepth)
+                throw new FormatException("JSON nesting exceeds maximum depth of " + MaxDepth.ToString(CultureInfo.InvariantCulture) + ".");
             SkipWs();
             if (pos >= text.Length) throw new FormatException("Unexpected end of JSON.");
             char c = text[pos];
-            if (c == '{') return ParseObject();
-            if (c == '[') return ParseArray();
+            if (c == '{') return ParseObject(depth + 1);
+            if (c == '[') return ParseArray(depth + 1);
             if (c == '"') return ParseString();
             if (c == 't') { ExpectLiteral("true"); return true; }
             if (c == 'f') { ExpectLiteral("false"); return false; }
@@ -681,7 +704,7 @@ public sealed class OcrPackLocator : IOcrPackLocator
             throw new FormatException("Unexpected JSON token '" + c + "' at position " + pos.ToString(CultureInfo.InvariantCulture));
         }
 
-        Dictionary<string, object> ParseObject()
+        Dictionary<string, object> ParseObject(int depth)
         {
             pos++; // '{'
             Dictionary<string, object> map = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -697,7 +720,7 @@ public sealed class OcrPackLocator : IOcrPackLocator
                 if (pos >= text.Length || text[pos] != ':')
                     throw new FormatException("Expected ':' after JSON key.");
                 pos++;
-                object val = ParseValue();
+                object val = ParseValue(depth);
                 map[key] = val;
                 SkipWs();
                 if (pos >= text.Length) throw new FormatException("Unterminated JSON object.");
@@ -707,7 +730,7 @@ public sealed class OcrPackLocator : IOcrPackLocator
             }
         }
 
-        List<object> ParseArray()
+        List<object> ParseArray(int depth)
         {
             pos++; // '['
             List<object> list = new List<object>();
@@ -715,7 +738,7 @@ public sealed class OcrPackLocator : IOcrPackLocator
             if (pos < text.Length && text[pos] == ']') { pos++; return list; }
             while (true)
             {
-                list.Add(ParseValue());
+                list.Add(ParseValue(depth));
                 SkipWs();
                 if (pos >= text.Length) throw new FormatException("Unterminated JSON array.");
                 if (text[pos] == ']') { pos++; return list; }
@@ -2045,6 +2068,9 @@ internal sealed unsafe class OnnxRuntimeCapi : IDisposable
     delegate IntPtr CastTypeInfoToTensorInfoFn(IntPtr typeInfo, out IntPtr tensorInfo);
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    delegate IntPtr GetTensorElementTypeFn(IntPtr tensorInfo, out int elementType);
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     delegate IntPtr GetDimensionsCountFn(IntPtr tensorInfo, out UIntPtr count);
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
@@ -2090,6 +2116,7 @@ internal sealed unsafe class OnnxRuntimeCapi : IDisposable
     CreateTensorWithDataAsOrtValueFn fnCreateTensorWithData;
     GetTensorMutableDataFn fnGetTensorMutableData;
     CastTypeInfoToTensorInfoFn fnCastTypeInfoToTensorInfo;
+    GetTensorElementTypeFn fnGetTensorElementType;
     GetDimensionsCountFn fnGetDimensionsCount;
     GetDimensionsFn fnGetDimensions;
     GetTensorShapeElementCountFn fnGetTensorShapeElementCount;
@@ -2198,6 +2225,7 @@ internal sealed unsafe class OnnxRuntimeCapi : IDisposable
         fnCreateTensorWithData = Bind<CreateTensorWithDataAsOrtValueFn>(t, 49);
         fnGetTensorMutableData = Bind<GetTensorMutableDataFn>(t, 51);
         fnCastTypeInfoToTensorInfo = Bind<CastTypeInfoToTensorInfoFn>(t, 55);
+        fnGetTensorElementType = Bind<GetTensorElementTypeFn>(t, 60);
         fnGetDimensionsCount = Bind<GetDimensionsCountFn>(t, 61);
         fnGetDimensions = Bind<GetDimensionsFn>(t, 62);
         fnGetTensorShapeElementCount = Bind<GetTensorShapeElementCountFn>(t, 64);
@@ -2397,6 +2425,10 @@ internal sealed unsafe class OnnxRuntimeCapi : IDisposable
                 throw new InvalidOperationException("ONNX Runtime Run returned null output tensor.");
 
             CheckStatus(fnGetTensorTypeAndShape(outTensor, out outShapeInfo), "GetTensorTypeAndShape");
+            int outElemType;
+            CheckStatus(fnGetTensorElementType(outShapeInfo, out outElemType), "GetTensorElementType");
+            if (outElemType != 1) // ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT == 1
+                throw new InvalidOperationException("ONNX output tensor has unsupported element type " + outElemType.ToString(CultureInfo.InvariantCulture) + " (expected FLOAT=1).");
             UIntPtr dimCountPtr;
             CheckStatus(fnGetDimensionsCount(outShapeInfo, out dimCountPtr), "GetDimensionsCount");
             int dimCount = (int)dimCountPtr.ToUInt64();
@@ -3188,6 +3220,32 @@ internal sealed unsafe class Tesseract5NativeEngine : IWorkerOcrEngine
         return auto.Count > 0 ? string.Join("+", auto.ToArray()) : "vie";
     }
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern uint GetShortPathNameW(string longPath, StringBuilder shortPath, uint bufferLength);
+
+    static string ResolveTesseractSafePath(string fullPath)
+    {
+        if (string.IsNullOrEmpty(fullPath)) return "";
+        bool hasNonAscii = false;
+        for (int i = 0; i < fullPath.Length; i++)
+            if (fullPath[i] > 127) { hasNonAscii = true; break; }
+        if (!hasNonAscii) return fullPath;
+
+        try
+        {
+            StringBuilder sb = new StringBuilder(1024);
+            uint n = GetShortPathNameW(fullPath, sb, (uint)sb.Capacity);
+            if (n > 0 && n < sb.Capacity)
+            {
+                string shortP = sb.ToString();
+                if (!string.IsNullOrEmpty(shortP) && Directory.Exists(shortP))
+                    return shortP;
+            }
+        }
+        catch (Exception) { }
+        return fullPath;
+    }
+
     IntPtr GetOrCreateHandle(string langSpec)
     {
         IntPtr existing;
@@ -3198,7 +3256,8 @@ internal sealed unsafe class Tesseract5NativeEngine : IWorkerOcrEngine
         if (api == IntPtr.Zero)
             throw new InvalidOperationException("TessBaseAPICreate returned null.");
 
-        IntPtr dataPtr = AllocUtf8(Path.GetFullPath(pack.TessdataDirPath));
+        string safeTessdata = ResolveTesseractSafePath(Path.GetFullPath(pack.TessdataDirPath));
+        IntPtr dataPtr = AllocUtf8(safeTessdata);
         IntPtr langPtr = AllocUtf8(langSpec);
         try
         {
@@ -3781,18 +3840,11 @@ public sealed class OcrNeuralBackend : IOcrBackend, IDisposable
     {
         lock (sync)
         {
-            OcrPackStatus prev = cachedStatus;
             OcrPackStatus next = locator.Rescan();
             cachedStatus = next;
 
-            bool changed = prev == null
-                || prev.IsInstalled != next.IsInstalled
-                || prev.BackendKind != next.BackendKind
-                || !string.Equals(prev.InstalledPath, next.InstalledPath, StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(prev.IntegrityError, next.IntegrityError, StringComparison.Ordinal);
-
-            if (changed || !next.IsInstalled)
-                StopOwnedWorkerLocked();
+            // Always recycle any warm worker on explicit Rescan so newly added/replaced ONNX/Tesseract models activate immediately.
+            StopOwnedWorkerLocked();
 
             return next.Clone();
         }
@@ -3851,13 +3903,15 @@ public sealed class OcrNeuralBackend : IOcrBackend, IDisposable
                 };
             }
 
-            // Retry once if the warm worker exited cleanly after its 300s idle timeout.
+            // Retry once ONLY on transient post-connect pipe EOF/idle timeout; abort immediately on fatal worker startup/load failure.
             Exception lastEx = null;
             for (int attempt = 0; attempt < 2; attempt++)
             {
+                bool connected = false;
                 try
                 {
                     EnsureWorkerConnectedLocked(st);
+                    connected = true;
                     OcrIpcProtocol.WriteFrame(pipeClient, OcrIpcProtocol.OpRecognize, reqPayload);
 
                     byte opCode;
@@ -3883,7 +3937,17 @@ public sealed class OcrNeuralBackend : IOcrBackend, IDisposable
                 catch (Exception ex)
                 {
                     lastEx = ex;
+                    int exitCode = -1;
+                    try
+                    {
+                        if (workerProcess != null && workerProcess.HasExited)
+                            exitCode = workerProcess.ExitCode;
+                    }
+                    catch (Exception) { }
                     StopOwnedWorkerLocked();
+                    // Never waste time retrying fatal DLL/model/integrity load failures (exit codes 3, 4, 5) or pre-connect crashes.
+                    if (!connected || exitCode == 3 || exitCode == 4 || exitCode == 5)
+                        break;
                 }
             }
 
@@ -3927,7 +3991,28 @@ public sealed class OcrNeuralBackend : IOcrBackend, IDisposable
         NamedPipeClientStream client = new NamedPipeClientStream(".", activePipeName, PipeDirection.InOut, PipeOptions.None);
         try
         {
-            client.Connect(15000);
+            Stopwatch waitSw = Stopwatch.StartNew();
+            const int maxWaitMs = 15000;
+            while (true)
+            {
+                if (workerProcess != null && workerProcess.HasExited)
+                {
+                    int code = workerProcess.ExitCode;
+                    throw new InvalidOperationException("OCR worker exited during startup (exit code " + code.ToString(CultureInfo.InvariantCulture) + " — verify DLL/model files in OCR folder).");
+                }
+                int remain = maxWaitMs - (int)waitSw.ElapsedMilliseconds;
+                if (remain <= 0)
+                    throw new TimeoutException("Timed out waiting for OCR worker pipe.");
+                try
+                {
+                    client.Connect(Math.Min(200, remain));
+                    break;
+                }
+                catch (TimeoutException)
+                {
+                    // Loop and re-check workerProcess.HasExited immediately.
+                }
+            }
             pipeClient = client;
         }
         catch
@@ -4128,6 +4213,27 @@ public sealed class OcrNeuralBackend : IOcrBackend, IDisposable
             OcrPackStatus traversalStatus = loc.Rescan();
             if (traversalStatus.IsInstalled || string.IsNullOrEmpty(traversalStatus.IntegrityError))
                 throw new InvalidOperationException("Manifest path traversal was not rejected.");
+
+            // 5b. Decoy manifest omitting active runtime DLL (onnxruntime.dll) -> strictly rejected
+            File.WriteAllBytes(Path.Combine(portable, OcrPackLocator.FileOnnxRuntimeDll), new byte[] { 0x4D, 0x5A, 0x90, 0x00 });
+            string decoyManifest = string.Format(
+                CultureInfo.InvariantCulture,
+                "{{ \"files\": [ {{ \"path\": \"ch_PP-OCRv4_det_infer.onnx\", \"size\": 4, \"sha256\": \"{0}\" }} ] }}",
+                detHash);
+            File.WriteAllText(manifestPath, decoyManifest, Encoding.UTF8);
+            OcrPackStatus decoyStatus = loc.Rescan();
+            if (decoyStatus.IsInstalled || string.IsNullOrEmpty(decoyStatus.IntegrityError))
+                throw new InvalidOperationException("Decoy manifest omitting runtime DLL was not rejected.");
+
+            // 5c. Deeply nested JSON (>32 levels) -> rejected safely without StackOverflowException
+            StringBuilder deepJson = new StringBuilder(128);
+            for (int d = 0; d < 40; d++) deepJson.Append("{\"a\":");
+            deepJson.Append("1");
+            for (int d = 0; d < 40; d++) deepJson.Append('}');
+            File.WriteAllText(manifestPath, deepJson.ToString(), Encoding.UTF8);
+            OcrPackStatus deepStatus = loc.Rescan();
+            if (deepStatus.IsInstalled || string.IsNullOrEmpty(deepStatus.IntegrityError))
+                throw new InvalidOperationException("Deeply nested manifest.json was not rejected.");
 
             // 6. Clean portable, test Tesseract 5 fallback in localAppData + sha256sums.txt
             Directory.Delete(portable, true);
