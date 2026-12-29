@@ -25,7 +25,7 @@ Phần dưới mô tả bản Windows. Bản Windows viết bằng C# 5, biên d
 - **Look Studio (Tùy biến diện mạo thời gian thực):** 3 chế độ đổ bóng (**3D Mềm / Phẳng Flat / Nhung Velvet**), 4 kiểu đường viền (**Tự động / Viền trắng Sticker / Nét mảnh / Tắt**), bảng màu nhanh và bộ chọn màu tự do cho **màu lông** và **màu vòng mắt** trên cả 42 nhân vật.
 - **28 động tác 3D thủ tục & Phản ứng tùy biến:** đuổi theo con trỏ mượt mà, động học ngược 4 chân chống trượt, pha trộn dáng đi `Walk → Trot → Gallop`, 16 hành vi kinh điển + 12 động tác 3D nâng cao (lộn ngược 360°, phanh trượt Drift khi đảo chiều nhanh, rình vồ mồi, đuổi bắt đuôi, đứng vẫy tay, hắt hơi, ngáp vươn rũ, lăn ngửa bụng, nhảy ăn mừng, thò đầu ngó, đập bàn Bongo, tuyệt chiêu nhóm), **8 công tắc bật/tắt từng phản ứng riêng lẻ** và chế độ **Trình diễn (Showcase)** xoay vòng tự động trên sân khấu 3D kèm 15 hiệu ứng âm thanh đa kênh (`winmm waveOut`).
 - **Hiệu ứng GPU Direct3D 11 (HLSL):** 12 hiệu ứng nguyên tố (**Sét, Lửa, Băng, Địa chấn, Bóng tối, Tinh tú, Thủy, Hoa, Gió, Mặt trời, Sóng âm, Pha lê**) tự động dự phòng `Hardware D3D11 → WARP → GDI+`.
-- **Gõ bàn phím theo bạn:** khi bạn gõ, thú cưng lấy bàn phím nhỏ ra, chân chạm đúng phím vừa gõ và ký tự nổi lên bên cạnh, kể cả chữ có dấu từ UniKey. Thú cưng ngồi yên một chỗ để gõ, chỉ đổi chỗ khi chữ bạn nhập chạy tới nơi nó đang ngồi. Di chuột thì bàn phím được cất đi. Phím chỉ nằm trong bộ nhớ lúc vẽ, không lưu và không gửi đi. Ở ô mật khẩu, thú cưng vẫn gõ nhưng không hiện ký tự và không sáng phím; dòng nhập mật khẩu trong cửa sổ lệnh (`sudo`, `ssh`) thì Windows không cho biết, nên tắt tính năng tại **Studio → Hành động** trước khi nhập ở đó.
+- **Gõ bàn phím theo bạn:** khi bạn gõ, thú cưng lấy bàn phím nhỏ ra, chân chạm đúng phím vừa gõ và ký tự nổi lên bên cạnh, kể cả chữ có dấu từ UniKey. Thú cưng ngồi yên một chỗ để gõ, chỉ đổi chỗ khi chữ bạn nhập chạy tới nơi nó đang ngồi. Di chuột thì bàn phím được cất đi. Phím chỉ nằm trong bộ nhớ lúc vẽ, không lưu và không gửi đi. Ở ô mật khẩu, thú cưng vẫn gõ nhưng không hiện ký tự và không sáng phím; dòng nhập mật khẩu trong cửa sổ lệnh (`sudo`, `ssh`) thì Windows không cho biết, nên tắt tính năng tại **Studio → Cài đặt → Chung** trước khi nhập ở đó.
 - **Không che nội dung:** khi con trỏ nằm trên chữ, thú cưng đứng lệch khỏi dòng đang đọc và đứng yên trong lúc bôi đen; khi con trỏ dừng, thú cưng tìm chỗ trống gần đó để đứng. Khi chữ chạy tới chỗ đang đứng, thú cưng dời sang chỗ trống khác. Tính năng này đọc điểm ảnh quanh con trỏ và quanh thú cưng, cùng vị trí con trỏ nhập liệu; xử lý trên máy, không đọc nội dung chữ và không lưu. Bật/tắt tại **Studio → Cài đặt → Chung**.
 - **Nhẹ & không làm phiền:** tự mờ khi gõ phím (nếu tắt bàn phím của thú cưng), tự thu nhỏ khi mở menu, tự ẩn khi có ứng dụng toàn màn hình, ẩn khỏi ảnh chụp/quay màn hình theo mặc định, nhận biết cửa sổ quyền Quản trị (UAC), cùng **Đội thú 1–3 nhân vật** đồng hành và tung hứng đồng thời.
 
@@ -121,8 +121,8 @@ Mở `/pet/` để xem thử từng nhân vật và sao chép thẻ nhúng. Tran
 Tạo tag có ghi chú rồi đẩy lên. GitHub Actions (`.github/workflows/release.yml`) dựng cả ba bản từ đúng commit đó và đăng lên Releases; nội dung ghi chú của tag là nội dung bản phát hành.
 
 ```powershell
-git tag -a v1.1.0 -F ghi-chu.md --cleanup=verbatim
-git push origin v1.1.0
+git tag -a v1.2.0 -F ghi-chu.md --cleanup=verbatim
+git push origin v1.2.0
 ```
 
 ## Thao tác & Phím tắt
