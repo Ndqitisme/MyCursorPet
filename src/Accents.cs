@@ -158,9 +158,10 @@ internal sealed partial class Cat
             ? p.customBubble
             : Locale.LocalizeCallWord(accentLang, Characters.Get(coat).CallWord);
         bool cjk = HasCjk(word);
+        string locFont = Locale.FontFamilyOf(accentLang);
         string wantFont = cjk
             ? (accentLang == 4 ? "Meiryo UI" : accentLang == 5 ? "Malgun Gothic" : "Microsoft YaHei UI")
-            : "Segoe UI";
+            : (!string.IsNullOrEmpty(locFont) ? locFont : "Segoe UI");
         if (meowFont == null || !string.Equals(meowFontName, wantFont, StringComparison.Ordinal))
         {
             if (meowFont != null) meowFont.Dispose();

@@ -1088,12 +1088,25 @@ public sealed class WinRtOcrBackend : IOcrBackend
         else // OcrLangMode.Auto
         {
             string[] prefs;
-            if (uiLangId == 2) prefs = new string[] { "zh-Hans", "zh-CN", "zh", "en-US", "en" };
+            if (uiLangId == 0) prefs = new string[] { "zh-Hans", "zh-CN", "en-US", "en" }; // WinRT lacks vi-VN; zh-Hans reads CJK + basic English
+            else if (uiLangId == 1) prefs = new string[] { "en-US", "en-GB", "en", "zh-Hans" };
+            else if (uiLangId == 2) prefs = new string[] { "zh-Hans", "zh-CN", "zh", "en-US", "en" };
             else if (uiLangId == 3) prefs = new string[] { "zh-Hant", "zh-TW", "zh-Hans", "zh", "en-US", "en" };
             else if (uiLangId == 4) prefs = new string[] { "ja-JP", "ja", "zh-Hans", "en-US", "en" };
             else if (uiLangId == 5) prefs = new string[] { "ko-KR", "ko", "en-US", "en" };
-            else if (uiLangId == 1) prefs = new string[] { "en-US", "en-GB", "en", "zh-Hans" };
-            else prefs = new string[] { "zh-Hans", "zh-CN", "en-US", "en" }; // zh-Hans reads both Chinese + basic English on WinRT
+            else if (uiLangId >= 6 && uiLangId < Locale.Codes.Length)
+            {
+                string code = Locale.Codes[uiLangId];
+                int dash = code.IndexOf('-');
+                string two = dash > 0 ? code.Substring(0, dash) : code;
+                prefs = (dash > 0)
+                    ? new string[] { code, two, "en-US", "en" }
+                    : new string[] { code, "en-US", "en" };
+            }
+            else
+            {
+                prefs = new string[] { "en-US", "en", "zh-Hans" };
+            }
 
             object autoLang = FindLanguageByPrefix(availLangs, availTags, prefs, out selectedTag);
             if (autoLang != null)
@@ -2019,9 +2032,8 @@ public static class QuickTranslateClient
         {
             get
             {
-                string[] codes = { "vi", "en", "zh-CN", "zh-TW", "ja", "ko" };
                 int idx = cmbTarget.SelectedIndex;
-                return (idx >= 0 && idx < codes.Length) ? codes[idx] : "vi";
+                return (idx >= 0 && idx < Locale.Codes.Length) ? Locale.Codes[idx] : "en";
             }
         }
 
@@ -2111,14 +2123,14 @@ public static class QuickTranslateClient
                 TextRenderer.DrawText(e.Graphics, itemText, fSmall, e.Bounds, fg, bg,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
             };
-            cmbTarget.Items.AddRange(new object[] { "Tiếng Việt (vi)", "English (en)", "简体中文 (zh-CN)", "繁體中文 (zh-TW)", "日本語 (ja)", "한국어 (ko)" });
+            for (int i = 0; i < Locale.Count; i++)
+                cmbTarget.Items.Add(Locale.NativeNames[i] + " (" + Locale.Codes[i] + ")");
             string curTarget = string.IsNullOrWhiteSpace(config.TargetLangCode)
                 ? OcrTranslationConfig.DefaultTargetForUiLang(uiLangId)
                 : config.TargetLangCode;
-            string[] codes = { "vi", "en", "zh-CN", "zh-TW", "ja", "ko" };
             int selIdx = 0;
-            for (int i = 0; i < codes.Length; i++)
-                if (string.Equals(codes[i], curTarget, StringComparison.OrdinalIgnoreCase)) selIdx = i;
+            for (int i = 0; i < Locale.Codes.Length; i++)
+                if (string.Equals(Locale.Codes[i], curTarget, StringComparison.OrdinalIgnoreCase)) selIdx = i;
             cmbTarget.SelectedIndex = selIdx;
 
             Label lblEp = new Label

@@ -63,6 +63,20 @@ static class PetPackManager
                     case 3: return ".petpack 檔案不存在。";
                     case 4: return ".petpack ファイルが見つかりません。";
                     case 5: return ".petpack 파일을 찾을 수 없습니다.";
+                    case 6: return "Archivo .petpack no encontrado.";
+                    case 7: return "Fichier .petpack introuvable.";
+                    case 8: return ".petpack-Datei nicht gefunden.";
+                    case 9: return "Arquivo .petpack não encontrado.";
+                    case 10: return "Файл .petpack не найден.";
+                    case 11: return "File .petpack tidak ditemukan.";
+                    case 12: return "ไม่พบไฟล์ .petpack";
+                    case 13: return "File .petpack non trovato.";
+                    case 14: return ".petpack dosyası bulunamadı.";
+                    case 15: return "Nie znaleziono pliku .petpack.";
+                    case 16: return ".petpack-bestand niet gevonden.";
+                    case 17: return "Файл .petpack не знайдено.";
+                    case 18: return "Fail .petpack tidak ditemui.";
+                    case 19: return ".petpack फ़ाइल नहीं मिली।";
                     default: return ".petpack file not found.";
                 }
             case 2: // Too large
@@ -73,6 +87,20 @@ static class PetPackManager
                     case 3: return ".petpack 檔案超過 10 MB 安全限制。";
                     case 4: return ".petpack は 10 MB の安全上限を超えています。";
                     case 5: return ".petpack 파일이 10 MB 안전 제한을 초과했습니다.";
+                    case 6: return ".petpack supera el límite seguro de 10 MB.";
+                    case 7: return ".petpack dépasse la limite de sécurité de 10 Mo.";
+                    case 8: return ".petpack überschreitet das 10-MB-Sicherheitslimit.";
+                    case 9: return ".petpack excede o limite de segurança de 10 MB.";
+                    case 10: return "Файл .petpack превышает безопасный лимит 10 МБ.";
+                    case 11: return ".petpack melebihi batas aman 10 MB.";
+                    case 12: return ".petpack มีขนาดเกินขีดจำกัดความปลอดภัย 10 MB";
+                    case 13: return ".petpack supera il limite di sicurezza di 10 MB.";
+                    case 14: return ".petpack 10 MB güvenlik sınırını aşıyor.";
+                    case 15: return ".petpack przekracza bezpieczny limit 10 MB.";
+                    case 16: return ".petpack overschrijdt de veiligheidslimiet van 10 MB.";
+                    case 17: return "Файл .petpack перевищує безпечний ліміт 10 МБ.";
+                    case 18: return ".petpack melebihi had keselamatan 10 MB.";
+                    case 19: return ".petpack 10 MB की सुरक्षा सीमा से अधिक है।";
                     default: return ".petpack exceeds the 10 MB safety limit.";
                 }
             case 3: // Missing manifest
@@ -83,6 +111,20 @@ static class PetPackManager
                     case 3: return ".petpack 中缺少 manifest.txt。";
                     case 4: return ".petpack に manifest.txt がありません。";
                     case 5: return ".petpack에 manifest.txt가 없습니다.";
+                    case 6: return "Falta manifest.txt dentro de .petpack.";
+                    case 7: return "manifest.txt manquant dans .petpack.";
+                    case 8: return "manifest.txt fehlt in .petpack.";
+                    case 9: return "manifest.txt ausente em .petpack.";
+                    case 10: return "В .petpack отсутствует manifest.txt.";
+                    case 11: return "manifest.txt tidak ada di dalam .petpack.";
+                    case 12: return "ไม่พบ manifest.txt ในไฟล์ .petpack";
+                    case 13: return "manifest.txt mancante in .petpack.";
+                    case 14: return ".petpack içinde manifest.txt eksik.";
+                    case 15: return "Brak pliku manifest.txt w .petpack.";
+                    case 16: return "manifest.txt ontbreekt in .petpack.";
+                    case 17: return "У .petpack відсутній manifest.txt.";
+                    case 18: return "manifest.txt tiada dalam .petpack.";
+                    case 19: return ".petpack में manifest.txt मौजूद नहीं है।";
                     default: return "Missing manifest.txt inside .petpack.";
                 }
             case 4: // Invalid format
@@ -93,6 +135,20 @@ static class PetPackManager
                     case 3: return "manifest.txt 格式無效（非 MyCursorPet 資源包）。";
                     case 4: return "manifest.txt の形式が無効です（MyCursorPet パックではありません）。";
                     case 5: return "manifest.txt 형식이 올바르지 않습니다(MyCursorPet 팩 아님).";
+                    case 6: return "Formato de manifest.txt no válido (no es un paquete MyCursorPet).";
+                    case 7: return "Format manifest.txt invalide (pas un pack MyCursorPet).";
+                    case 8: return "Ungültiges manifest.txt-Format (kein MyCursorPet-Paket).";
+                    case 9: return "Formato de manifest.txt inválido (não é um pacote MyCursorPet).";
+                    case 10: return "Неверный формат manifest.txt (не пакет MyCursorPet).";
+                    case 11: return "Format manifest.txt tidak valid (bukan paket MyCursorPet).";
+                    case 12: return "รูปแบบ manifest.txt ไม่ถูกต้อง (ไม่ใช่แพ็ก MyCursorPet)";
+                    case 13: return "Formato manifest.txt non valido (non è un pacchetto MyCursorPet).";
+                    case 14: return "Geçersiz manifest.txt biçimi (MyCursorPet paketi değil).";
+                    case 15: return "Nieprawidłowy format manifest.txt (to nie pakiet MyCursorPet).";
+                    case 16: return "Ongeldige manifest.txt-indeling (geen MyCursorPet-pakket).";
+                    case 17: return "Недійсний формат manifest.txt (не пакет MyCursorPet).";
+                    case 18: return "Format manifest.txt tidak sah (bukan pek MyCursorPet).";
+                    case 19: return "अमान्य manifest.txt प्रारूप (MyCursorPet पैक नहीं)।";
                     default: return "Invalid manifest.txt format (not a MyCursorPet pack).";
                 }
             default: // Oversized / corrupt entry
@@ -103,6 +159,20 @@ static class PetPackManager
                     case 3: return ".petpack 內部資料超出安全限制或已損毀。";
                     case 4: return ".petpack 内のデータが安全上限を超えているか破損しています。";
                     case 5: return ".petpack 내부 데이터가 안전 제한을 초과했거나 손상되었습니다.";
+                    case 6: return "Los datos en .petpack superan el límite seguro o están dañados.";
+                    case 7: return "Les données de .petpack dépassent les limites ou sont corrompues.";
+                    case 8: return "Daten in .petpack überschreiten Limits oder sind beschädigt.";
+                    case 9: return "Dados em .petpack excedem limites de segurança ou estão corrompidos.";
+                    case 10: return "Данные в .petpack превышают лимит или повреждены.";
+                    case 11: return "Data dalam .petpack melebihi batas aman atau rusak.";
+                    case 12: return "ข้อมูลใน .petpack เกินขีดจำกัดความปลอดภัยหรือเสียหาย";
+                    case 13: return "I dati in .petpack superano i limiti di sicurezza o sono danneggiati.";
+                    case 14: return ".petpack verileri güvenlik sınırını aşıyor veya bozuk.";
+                    case 15: return "Dane w .petpack przekraczają limity bezpieczeństwa lub są uszkodzone.";
+                    case 16: return "Gegevens in .petpack overschrijden de limieten of zijn beschadigd.";
+                    case 17: return "Дані у .petpack перевищують межі безпеки або пошкоджені.";
+                    case 18: return "Data dalam .petpack melebihi had keselamatan atau rosak.";
+                    case 19: return ".petpack के भीतर डेटा सुरक्षा सीमा से अधिक है या क्षतिग्रस्त है।";
                     default: return "Data inside .petpack exceeds safety limits or is corrupted.";
                 }
         }

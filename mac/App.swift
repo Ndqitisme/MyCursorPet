@@ -112,7 +112,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         let system = Locale.preferredLanguages.first ?? "en"
-        let match = [("vi", 0), ("zh-Hant", 3), ("zh-TW", 3), ("zh-HK", 3), ("zh", 2), ("ja", 4), ("ko", 5)].first { system.hasPrefix($0.0) }
+        let match = [
+            ("vi", 0), ("en", 1), ("zh-Hant", 3), ("zh-TW", 3), ("zh-HK", 3), ("zh-MO", 3), ("zh", 2),
+            ("ja", 4), ("ko", 5), ("es", 6), ("fr", 7), ("de", 8), ("pt", 9), ("ru", 10),
+            ("id", 11), ("th", 12), ("it", 13), ("tr", 14), ("pl", 15), ("nl", 16), ("uk", 17), ("ms", 18), ("hi", 19)
+        ].first { system.hasPrefix($0.0) }
         let solalion = (0..<Int(pet_count())).first { text(9, $0) == "solalion" }!
         store.register(defaults: ["character": solalion, "size": 2, "language": match?.1 ?? 1, "sound": true])
 
@@ -213,7 +217,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let sizes = submenu(text(4, 0, language))
         for s in sizeScales.indices { add(text(2, s, language), sizes, tag: s, on: s == size, #selector(pickSize)) }
         let languages = submenu(text(8, 0, language))
-        for l in 0..<6 { add(text(3, l), languages, tag: l, on: l == language, #selector(pickLanguage)) }
+        for l in 0..<Int(pet_lang_count()) { add(text(3, l), languages, tag: l, on: l == language, #selector(pickLanguage)) }
         add(text(5, 0, language), menu, on: sound, #selector(toggleSound))
         add(text(6, 0, language), menu, on: paused, #selector(togglePause))
         menu.addItem(.separator())

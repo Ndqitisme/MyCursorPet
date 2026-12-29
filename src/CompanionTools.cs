@@ -54,6 +54,20 @@ sealed class PomodoroManager
             case 3: return string.Format(CultureInfo.InvariantCulture, "專注完成！伸懶腰休息 {0} 分鐘！", brkMin);
             case 4: return string.Format(CultureInfo.InvariantCulture, "集中完了！{0}分ストレッチ休憩！", brkMin);
             case 5: return string.Format(CultureInfo.InvariantCulture, "집중 완료! {0}분 스트레칭 휴식!", brkMin);
+            case 6: return string.Format(CultureInfo.InvariantCulture, "¡Enfoque listo! Descansa {0} min.", brkMin);
+            case 7: return string.Format(CultureInfo.InvariantCulture, "Session finie ! Pause de {0} min !", brkMin);
+            case 8: return string.Format(CultureInfo.InvariantCulture, "Fokus fertig! {0} Min. Pause!", brkMin);
+            case 9: return string.Format(CultureInfo.InvariantCulture, "Foco concluído! Pausa de {0} min!", brkMin);
+            case 10: return string.Format(CultureInfo.InvariantCulture, "Фокус завершён! Отдых {0} мин.", brkMin);
+            case 11: return string.Format(CultureInfo.InvariantCulture, "Fokus selesai! Istirahat {0} mnt!", brkMin);
+            case 12: return string.Format(CultureInfo.InvariantCulture, "โฟกัสเสร็จแล้ว! พัก {0} นาที!", brkMin);
+            case 13: return string.Format(CultureInfo.InvariantCulture, "Focus finito! Pausa di {0} min!", brkMin);
+            case 14: return string.Format(CultureInfo.InvariantCulture, "Odak bitti! {0} dk mola ver!", brkMin);
+            case 15: return string.Format(CultureInfo.InvariantCulture, "Koniec skupienia! Przerwa {0} min!", brkMin);
+            case 16: return string.Format(CultureInfo.InvariantCulture, "Focus klaar! Neem {0} min pauze!", brkMin);
+            case 17: return string.Format(CultureInfo.InvariantCulture, "Фокус завершено! Перерва {0} хв!", brkMin);
+            case 18: return string.Format(CultureInfo.InvariantCulture, "Fokus tamat! Rehat {0} minit!", brkMin);
+            case 19: return string.Format(CultureInfo.InvariantCulture, "फ़ोकस पूरा! {0} मिनट आराम करें!", brkMin);
             default: return string.Format(CultureInfo.InvariantCulture, "Focus done! Take a {0}m break!", brkMin);
         }
     }
@@ -67,6 +81,20 @@ sealed class PomodoroManager
             case 3: return "休息結束，繼續專注吧！";
             case 4: return "休憩終了！また集中しよう！";
             case 5: return "휴식 끝! 다시 집중해봐요!";
+            case 6: return "¡Fin del descanso, a enfocarse!";
+            case 7: return "Pause finie, retour au focus !";
+            case 8: return "Pause vorbei, weiter geht's!";
+            case 9: return "Fim da pausa, de volta ao foco!";
+            case 10: return "Перерыв окончен, снова за дело!";
+            case 11: return "Istirahat selesai, ayo fokus lagi!";
+            case 12: return "หมดเวลาพัก กลับมาโฟกัสกันต่อ!";
+            case 13: return "Pausa finita, torniamo al focus!";
+            case 14: return "Mola bitti, tekrar odaklanalım!";
+            case 15: return "Koniec przerwy, wracamy do skupienia!";
+            case 16: return "Pauze voorbij, weer aan de slag!";
+            case 17: return "Перерва закінчилась, час до роботи!";
+            case 18: return "Masa rehat tamat, kembali fokus!";
+            case 19: return "ब्रेक समाप्त, फिर से फ़ोकस करें!";
             default: return "Break over, back to focus!";
         }
     }
@@ -80,6 +108,20 @@ sealed class PomodoroManager
             case 3: return "20-20-20：遠眺 6 公尺休息 20 秒！";
             case 4: return "20-20-20：6m先を20秒見よう！";
             case 5: return "20-20-20: 6m 먼 곳을 20초 보세요!";
+            case 6: return "20-20-20: Mira a 6 m por 20 s.";
+            case 7: return "20-20-20 : Regardez à 6 m pendant 20 s !";
+            case 8: return "20-20-20: 20 Sek. 6 m weit schauen!";
+            case 9: return "20-20-20: Olhe a 6 m por 20 s!";
+            case 10: return "20-20-20: Смотрите на 6 м 20 сек!";
+            case 11: return "20-20-20: Lihat jauh 6 m selama 20 dtk!";
+            case 12: return "20-20-20: มองไกล 6 เมตร 20 วินาที!";
+            case 13: return "20-20-20: Guarda a 6 m per 20 s!";
+            case 14: return "20-20-20: 20 sn boyunca 6 m uzağa bak!";
+            case 15: return "20-20-20: Spójrz na 6 m przez 20 s!";
+            case 16: return "20-20-20: Kijk 20 sec naar 6 m afstand!";
+            case 17: return "20-20-20: Дивіться на 6 м 20 секунд!";
+            case 18: return "20-20-20: Lihat jauh 6 m selama 20 saat!";
+            case 19: return "20-20-20: 20 सेकंड 6 मी. दूर देखें!";
             default: return "20-20-20: Look 20ft away for 20s!";
         }
     }
@@ -93,6 +135,20 @@ sealed class PomodoroManager
             case 3: return "該喝一口水啦！";
             case 4: return "お水をひと口飲もう！";
             case 5: return "물 한 모금 마실 시간이에요!";
+            case 6: return "¡Hora de beber un sorbo de agua!";
+            case 7: return "Il est temps de boire un peu d'eau !";
+            case 8: return "Zeit für einen Schluck Wasser!";
+            case 9: return "Hora de beber um gole de água!";
+            case 10: return "Пора сделать глоток воды!";
+            case 11: return "Waktunya minum air sebentar!";
+            case 12: return "ได้เวลาดื่มน้ำสักอึกแล้ว!";
+            case 13: return "È ora di bere un sorso d'acqua!";
+            case 14: return "Bir yudum su içme zamanı!";
+            case 15: return "Czas na łyk wody!";
+            case 16: return "Tijd voor een slokje water!";
+            case 17: return "Час випити ковток води!";
+            case 18: return "Masa untuk minum sedikit air!";
+            case 19: return "थोड़ा पानी पीने का समय हो गया!";
             default: return "Time for a sip of water!";
         }
     }
@@ -164,6 +220,20 @@ sealed class PomodoroManager
                 case 3: prefix = "專注"; break;
                 case 4: prefix = "集中"; break;
                 case 5: prefix = "집중"; break;
+                case 6: prefix = "Enfoque"; break;
+                case 7: prefix = "Focus"; break;
+                case 8: prefix = "Fokus"; break;
+                case 9: prefix = "Foco"; break;
+                case 10: prefix = "Фокус"; break;
+                case 11: prefix = "Fokus"; break;
+                case 12: prefix = "โฟกัส"; break;
+                case 13: prefix = "Focus"; break;
+                case 14: prefix = "Odak"; break;
+                case 15: prefix = "Skupienie"; break;
+                case 16: prefix = "Focus"; break;
+                case 17: prefix = "Фокус"; break;
+                case 18: prefix = "Fokus"; break;
+                case 19: prefix = "फ़ोकस"; break;
                 default: prefix = "Focus"; break;
             }
         }
@@ -176,6 +246,20 @@ sealed class PomodoroManager
                 case 3: prefix = "休息"; break;
                 case 4: prefix = "休憩"; break;
                 case 5: prefix = "휴식"; break;
+                case 6: prefix = "Pausa"; break;
+                case 7: prefix = "Pause"; break;
+                case 8: prefix = "Pause"; break;
+                case 9: prefix = "Pausa"; break;
+                case 10: prefix = "Отдых"; break;
+                case 11: prefix = "Istirahat"; break;
+                case 12: prefix = "พัก"; break;
+                case 13: prefix = "Pausa"; break;
+                case 14: prefix = "Mola"; break;
+                case 15: prefix = "Przerwa"; break;
+                case 16: prefix = "Pauze"; break;
+                case 17: prefix = "Перерва"; break;
+                case 18: prefix = "Rehat"; break;
+                case 19: prefix = "आराम"; break;
                 default: prefix = "Break"; break;
             }
         }

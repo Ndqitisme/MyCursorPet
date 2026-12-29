@@ -299,11 +299,41 @@ public sealed class ScrollCapturePipeline : IDisposable
 
 static class ScrollCaptureLocale
 {
-    static readonly string[] AutoBadgeTable = { "Tự động", "Auto", "自动", "自動", "自動", "자동" };
-    static readonly string[] ManualBadgeTable = { "Thủ công", "Manual", "手动", "手動", "手動", "수동" };
-    static readonly string[] PauseBtnTable = { "Tạm dừng", "Pause", "暂停", "暫停", "一時停止", "일시정지" };
-    static readonly string[] ResumeBtnTable = { "Tiếp tục", "Resume", "继续", "繼續", "再開", "계속" };
-    static readonly string[] PausedBadgeTable = { "Tạm dừng", "Paused", "已暂停", "已暫停", "停止中", "일시정지" };
+    static readonly string[] AutoBadgeTable =
+    {
+        "Tự động", "Auto", "自动", "自動", "自動", "자동",
+        "Auto", "Auto", "Auto", "Auto", "Авто", "Otomatis",
+        "อัตโนมัติ", "Auto", "Otomatik", "Auto", "Auto", "Авто",
+        "Auto", "स्वतः"
+    };
+    static readonly string[] ManualBadgeTable =
+    {
+        "Thủ công", "Manual", "手动", "手動", "手動", "수동",
+        "Manual", "Manuel", "Manuell", "Manual", "Вручную", "Manual",
+        "ด้วยตนเอง", "Manuale", "Manuel", "Ręczny", "Handmatig", "Вручну",
+        "Manual", "मैनुअल"
+    };
+    static readonly string[] PauseBtnTable =
+    {
+        "Tạm dừng", "Pause", "暂停", "暫停", "一時停止", "일시정지",
+        "Pausar", "Pause", "Pause", "Pausar", "Пауза", "Jeda",
+        "พัก", "Pausa", "Duraklat", "Pauza", "Pauze", "Пауза",
+        "Jeda", "रोकें"
+    };
+    static readonly string[] ResumeBtnTable =
+    {
+        "Tiếp tục", "Resume", "继续", "繼續", "再開", "계속",
+        "Reanudar", "Reprendre", "Fortsetzen", "Retomar", "Продолжить", "Lanjutkan",
+        "ทำต่อ", "Riprendi", "Sürdür", "Wznów", "Hervatten", "Продовжити",
+        "Teruskan", "जारी रखें"
+    };
+    static readonly string[] PausedBadgeTable =
+    {
+        "Tạm dừng", "Paused", "已暂停", "已暫停", "停止中", "일시정지",
+        "En pausa", "En pause", "Pausiert", "Pausado", "На паузе", "Dijeda",
+        "พักอยู่", "In pausa", "Duraklatıldı", "Wstrzymano", "Gepauzeerd", "На паузі",
+        "Dijeda", "रुका हुआ"
+    };
     static readonly string[] PausedHintTable =
     {
         "Đã tạm dừng. Chọn Tiếp tục hoặc Hoàn tất.",
@@ -311,10 +341,24 @@ static class ScrollCaptureLocale
         "已暂停拼接。选择继续或完成。",
         "已暫停拼接。選擇繼續或完成。",
         "一時停止中です。再開または完了を選択します。",
-        "캡처가 일시 정지되었습니다. 계속 또는 완료를 선택하세요."
+        "캡처가 일시 정지되었습니다. 계속 또는 완료를 선택하세요.",
+        "Captura en pausa. Elige Reanudar o Finalizar.",
+        "Capture en pause. Choisissez Reprendre ou Terminer.",
+        "Aufnahme pausiert. Fortsetzen oder Fertig wählen.",
+        "Captura pausada. Escolha Retomar ou Concluir.",
+        "Захват на паузе. Нажмите Продолжить или Готово.",
+        "Tangkapan dijeda. Pilih Lanjutkan atau Selesai.",
+        "หยุดชั่วคราว เลือก ทำต่อ หรือ เสร็จสิ้น",
+        "Cattura in pausa. Scegli Riprendi o Fine.",
+        "Yakalama duraklatıldı. Sürdür veya Bitir seçin.",
+        "Zrzut wstrzymany. Wybierz Wznów lub Zakończ.",
+        "Opname gepauzeerd. Kies Hervatten of Gereed.",
+        "Захоплення на паузі. Оберіть Продовжити або Готово.",
+        "Tangkapan dijeda. Pilih Teruskan atau Selesai.",
+        "कैप्चर रुका हुआ है। जारी रखें या पूर्ण चुनें।"
     };
 
-    static int Clamp(int langId) { return (langId >= 0 && langId < 6) ? langId : 0; }
+    static int Clamp(int langId) { return (langId >= 0 && langId < AutoBadgeTable.Length) ? langId : 0; }
     public static string AutoBadge(int langId) { return AutoBadgeTable[Clamp(langId)]; }
     public static string ManualBadge(int langId) { return ManualBadgeTable[Clamp(langId)]; }
     public static string PauseBtn(int langId) { return PauseBtnTable[Clamp(langId)]; }
@@ -324,6 +368,15 @@ static class ScrollCaptureLocale
 
     public static void VerifyAll()
     {
+        string[][] allTables = { AutoBadgeTable, ManualBadgeTable, PauseBtnTable, ResumeBtnTable, PausedBadgeTable, PausedHintTable };
+        for (int t = 0; t < allTables.Length; t++)
+        {
+            if (allTables[t].Length != Locale.Count)
+                throw new InvalidOperationException("ScrollCaptureLocale table #" + t + " length mismatch: " + allTables[t].Length + " != " + Locale.Count);
+            for (int i = 0; i < allTables[t].Length; i++)
+                if (string.IsNullOrEmpty(allTables[t][i]))
+                    throw new InvalidOperationException("ScrollCaptureLocale table #" + t + " empty at lang " + i);
+        }
         string simplifiedForbidden = "红猫盘壳银绒动边细线无还触发开关击滚轮摇键转飞与闲启环让处标记样冲汇浆笋贝鹅呜嘤请组鱼风阳狮辉樱剑圣麦棱镜哗绽啸节"
             + "复图头笔荧马赛涂销认贴宠简语离设闭错将仅帧编辑签块宽圆骤检扫损径压权暂继选";
         string[] twStrings = { AutoBadgeTable[3], ManualBadgeTable[3], PauseBtnTable[3], ResumeBtnTable[3], PausedBadgeTable[3], PausedHintTable[3] };

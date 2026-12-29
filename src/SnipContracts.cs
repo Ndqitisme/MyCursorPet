@@ -947,16 +947,9 @@ public sealed class OcrTranslationConfig
 
     public static string DefaultTargetForUiLang(int langId)
     {
-        switch (langId)
-        {
-            case 0: return "vi";
-            case 1: return "en";
-            case 2: return "zh-CN";
-            case 3: return "zh-TW";
-            case 4: return "ja";
-            case 5: return "ko";
-            default: return "en";
-        }
+        if (langId >= 0 && langId < Locale.Codes.Length)
+            return Locale.Codes[langId];
+        return "en";
     }
 }
 
@@ -1014,9 +1007,9 @@ public sealed class ScrollCaptureCallbacks
     public Action<bool> OnCaptureVisibilityRequested;
 }
 
-// ===================== 5. 6-LANGUAGE LOCALIZATION HELPER =====================
+// ===================== 5. 20-LANGUAGE LOCALIZATION HELPER =====================
 
-public sealed class SnipUiStrings
+public sealed partial class SnipUiStrings
 {
     public string FontFamily;
     public string SizeDimFormat;
@@ -1899,18 +1892,23 @@ public sealed class SnipUiStrings
         }
     };
 
-    public static int Count { get { return Table.Length; } }
+    public static int Count { get { return Table.Length + ExtendedTable.Length; } }
 
     public static SnipUiStrings ForLang(int langId)
     {
-        return Table[(langId >= 0 && langId < Table.Length) ? langId : 0];
+        if (langId >= 0 && langId < Table.Length) return Table[langId];
+        int ext = langId - Table.Length;
+        if (ext >= 0 && ext < ExtendedTable.Length) return ExtendedTable[ext];
+        return Table[0];
     }
 
     public static void VerifyAll()
     {
-        for (int i = 0; i < Table.Length; i++)
+        if (Count != 20)
+            throw new InvalidOperationException("SnipUiStrings.Count mismatch: expected 20, got " + Count);
+        for (int i = 0; i < Count; i++)
         {
-            SnipUiStrings s = Table[i];
+            SnipUiStrings s = ForLang(i);
             string[] required =
             {
                 s.FontFamily, s.SizeDimFormat, s.CopiedToast, s.CopiedShort, s.SavedToast, s.PinnedToast, s.SaveErrorMsg, s.LoupeHint,

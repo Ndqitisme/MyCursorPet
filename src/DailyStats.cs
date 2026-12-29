@@ -189,6 +189,20 @@ static class DailyStats
                 case 3: return string.Format("今日：{0} · {1} 次點擊 · {2} 截圖 · {3} OCR · {4} 番茄鐘", dist, clicks, captures, ocrScans, pomodoros);
                 case 4: return string.Format("今日: {0} · {1}クリック · {2}撮影 · {3} OCR · {4}集中", dist, clicks, captures, ocrScans, pomodoros);
                 case 5: return string.Format("오늘: {0} · {1} 클릭 · {2} 캡처 · {3} OCR · {4} 집중", dist, clicks, captures, ocrScans, pomodoros);
+                case 6: return string.Format("Hoy: {0} · {1} clics · {2} capturas · {3} OCR · {4} enfoque", dist, clicks, captures, ocrScans, pomodoros);
+                case 7: return string.Format("Aujourd'hui : {0} · {1} clics · {2} captures · {3} OCR · {4} focus", dist, clicks, captures, ocrScans, pomodoros);
+                case 8: return string.Format("Heute: {0} · {1} Klicks · {2} Snips · {3} OCR · {4} Fokus", dist, clicks, captures, ocrScans, pomodoros);
+                case 9: return string.Format("Hoje: {0} · {1} cliques · {2} capturas · {3} OCR · {4} foco", dist, clicks, captures, ocrScans, pomodoros);
+                case 10: return string.Format("Сегодня: {0} · {1} клик. · {2} снимк. · {3} OCR · {4} фокус", dist, clicks, captures, ocrScans, pomodoros);
+                case 11: return string.Format("Hari ini: {0} · {1} klik · {2} tangkapan · {3} OCR · {4} fokus", dist, clicks, captures, ocrScans, pomodoros);
+                case 12: return string.Format("วันนี้: {0} · {1} คลิก · {2} ภาพ · {3} OCR · {4} โฟกัส", dist, clicks, captures, ocrScans, pomodoros);
+                case 13: return string.Format("Oggi: {0} · {1} clic · {2} catture · {3} OCR · {4} focus", dist, clicks, captures, ocrScans, pomodoros);
+                case 14: return string.Format("Bugün: {0} · {1} tık · {2} yakalama · {3} OCR · {4} odak", dist, clicks, captures, ocrScans, pomodoros);
+                case 15: return string.Format("Dziś: {0} · {1} klik. · {2} zrzuty · {3} OCR · {4} fokus", dist, clicks, captures, ocrScans, pomodoros);
+                case 16: return string.Format("Vandaag: {0} · {1} kliks · {2} knipsels · {3} OCR · {4} focus", dist, clicks, captures, ocrScans, pomodoros);
+                case 17: return string.Format("Сьогодні: {0} · {1} клік. · {2} знімк. · {3} OCR · {4} фокус", dist, clicks, captures, ocrScans, pomodoros);
+                case 18: return string.Format("Hari ini: {0} · {1} klik · {2} tangkapan · {3} OCR · {4} fokus", dist, clicks, captures, ocrScans, pomodoros);
+                case 19: return string.Format("आज: {0} · {1} क्लिक · {2} स्निप · {3} OCR · {4} फ़ोकस", dist, clicks, captures, ocrScans, pomodoros);
                 default: return string.Format("Today: {0} · {1} clicks · {2} snips · {3} OCR · {4} focus", dist, clicks, captures, ocrScans, pomodoros);
             }
         }

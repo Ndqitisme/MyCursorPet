@@ -48,4 +48,5 @@ public static partial class WebPet
 internal static class Locale
 {
     public static string LocalizeCallWord(int langId, string raw) { return raw; }
+    public static string FontFamilyOf(int langId) { return "Segoe UI"; }
 }

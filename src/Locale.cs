@@ -1,9 +1,57 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 
-sealed class Locale
+sealed partial class Locale
 {
-    public static readonly string[] NativeNames = { "Tiếng Việt", "English", "简体中文", "繁體中文", "日本語", "한국어" };
+    public static readonly string[] NativeNames =
+    {
+        "Tiếng Việt", "English", "简体中文", "繁體中文", "日本語", "한국어",
+        "Español", "Français", "Deutsch", "Português", "Русский", "Bahasa Indonesia",
+        "ไทย", "Italiano", "Türkçe", "Polski", "Nederlands", "Українська",
+        "Bahasa Melayu", "हिन्दी"
+    };
+
+    public static readonly string[] EnglishNames =
+    {
+        "Vietnamese", "English", "Chinese (Simplified)", "Chinese (Traditional)", "Japanese", "Korean",
+        "Spanish", "French", "German", "Portuguese", "Russian", "Indonesian",
+        "Thai", "Italian", "Turkish", "Polish", "Dutch", "Ukrainian",
+        "Malay", "Hindi"
+    };
+
+    public static readonly string[] Codes =
+    {
+        "vi", "en", "zh-CN", "zh-TW", "ja", "ko",
+        "es", "fr", "de", "pt-BR", "ru", "id",
+        "th", "it", "tr", "pl", "nl", "uk",
+        "ms", "hi"
+    };
+
+    public static readonly string[] SearchAliases =
+    {
+        "tieng viet vietnam vn",
+        "english eng us uk usa",
+        "zhongwen china chinese simplified cn putonghua hanzi",
+        "fanti taiwan hong kong macau chinese traditional tw hk mo",
+        "nihongo japan japanese jp",
+        "hangugeo hangul korea korean kr",
+        "espanol spain spanish castilian es",
+        "francais france french fr",
+        "deutsch germany german de",
+        "portugues portugal brazil portuguese br pt",
+        "russkiy russia russian ru",
+        "indonesia indonesian indo bahasa id",
+        "thailand thai phasa thai th",
+        "italiano italy italian it",
+        "turkce turkey turkiye turkish tr",
+        "polski poland polish pl",
+        "nederlands netherlands holland dutch nl",
+        "ukrainska ukraine ukrainian ua uk",
+        "melayu malaysia malay my ms",
+        "hindi devanagari india in hi"
+    };
 
     public string FontFamily;
     public string TrayText;
@@ -21,7 +69,8 @@ sealed class Locale
     public string ActionTabBasic, ActionTabAdvanced, ActionTabTriggers, BongoOnTypeLabel, BlockedByTyping, BlockedByHiddenPet;
     public string LookFurLabel, LookEyeLabel, LookResetBtn, ReactionsResetBtn, ShowcaseBtn;
     public string SafeClearanceLabel, MarkerStyleLabel, ToggleHotkeyLabel, HotkeyRecordPrompt, HotkeyConflictMsg, DropPackOverlay;
-    public string SettingsPageGeneral, SettingsPageHotkeys, HotkeyZoomLabel;
+    public string SettingsPageGeneral, SettingsPageLanguages, SettingsPageHotkeys, HotkeyZoomLabel;
+    public string LangSearchPlaceholder, LangSearchNoResult, LangSearchClear, LangPickerHint;
     public string YarnLabel, CaptureHideLabel, HideTypingLabel, HideFullscreenLabel, ShrinkMenuLabel, AllowSleepLabel, AvoidTextLabel, FindSpaceLabel, ReactSystemLabel, StartLoginLabel;
     public string CursorSection, CursorSafeNote, CursorImport, CursorImportShort, CursorAdvancedBtn, FullCursorPackLabel, LaserTrailLabel, ToyReactionLabel, CursorDialogTitle;
     public string CursorEditorTitle, CursorEditorPickBtn, CursorEditorAutoFill, CursorEditorClearRole, CursorEditorResetAll, CursorEditorHotspotAuto, CursorEditorHotspotHint, CursorEditorApply, CursorEditorCancel;
@@ -113,8 +162,13 @@ sealed class Locale
             SafeClearanceLabel = "Tránh che điểm bấm",
             MarkerStyleLabel = "Điểm chạm:",
             SettingsPageGeneral = "Chung",
+            SettingsPageLanguages = "Ngôn ngữ",
             SettingsPageHotkeys = "Phím tắt",
             HotkeyZoomLabel = "Mức phóng kính lúp / cỡ đèn rọi",
+            LangSearchPlaceholder = "Tìm ngôn ngữ (VD: Việt, 日本語, fr…)",
+            LangSearchNoResult = "Không tìm thấy ngôn ngữ phù hợp",
+            LangSearchClear = "Xóa bộ lọc",
+            LangPickerHint = "Tìm & chọn trong 20 ngôn ngữ…",
             ToggleHotkeyLabel = "Tạm dừng / tiếp tục",
             HotkeyRecordPrompt = "Nhấn phím… (Esc hủy)",
             HotkeyConflictMsg = "Phím tắt đang được dùng. Chọn tổ hợp khác có Ctrl hoặc Alt.",
@@ -302,8 +356,13 @@ sealed class Locale
             SafeClearanceLabel = "Clear click spot",
             MarkerStyleLabel = "Marker:",
             SettingsPageGeneral = "General",
+            SettingsPageLanguages = "Language",
             SettingsPageHotkeys = "Hotkeys",
             HotkeyZoomLabel = "Magnifier zoom / spotlight size",
+            LangSearchPlaceholder = "Search language (e.g. Việt, 日本語, fr…)",
+            LangSearchNoResult = "No matching languages found",
+            LangSearchClear = "Clear filter",
+            LangPickerHint = "Search & choose from 20 languages…",
             ToggleHotkeyLabel = "Pause / resume",
             HotkeyRecordPrompt = "Press keys… (Esc)",
             HotkeyConflictMsg = "This hotkey is in use. Choose another one with Ctrl or Alt.",
@@ -491,8 +550,13 @@ sealed class Locale
             SafeClearanceLabel = "避让点击处",
             MarkerStyleLabel = "标记样式:",
             SettingsPageGeneral = "常规",
+            SettingsPageLanguages = "语言",
             SettingsPageHotkeys = "快捷键",
             HotkeyZoomLabel = "放大镜倍率 / 聚光灯大小",
+            LangSearchPlaceholder = "搜索语言（如 中文、Việt、en、fr…）",
+            LangSearchNoResult = "未找到匹配的语言",
+            LangSearchClear = "清除筛选",
+            LangPickerHint = "在 20 种语言中搜索并切换…",
             ToggleHotkeyLabel = "暂停 / 继续",
             HotkeyRecordPrompt = "请按组合键…",
             HotkeyConflictMsg = "快捷键已被占用。请选择其他含 Ctrl 或 Alt 的组合键。",
@@ -680,8 +744,13 @@ sealed class Locale
             SafeClearanceLabel = "避讓點擊處",
             MarkerStyleLabel = "標記樣式:",
             SettingsPageGeneral = "一般",
+            SettingsPageLanguages = "語言",
             SettingsPageHotkeys = "快捷鍵",
             HotkeyZoomLabel = "放大鏡倍率 / 聚光燈大小",
+            LangSearchPlaceholder = "搜尋語言 (Việt, 日本語, fr…)",
+            LangSearchNoResult = "找不到符合的語言",
+            LangSearchClear = "清除篩選",
+            LangPickerHint = "在 20 種語言中搜尋與切換…",
             ToggleHotkeyLabel = "暫停 / 繼續",
             HotkeyRecordPrompt = "請按組合鍵…",
             HotkeyConflictMsg = "快捷鍵已被佔用。請選擇其他含 Ctrl 或 Alt 的組合鍵。",
@@ -869,8 +938,13 @@ sealed class Locale
             SafeClearanceLabel = "クリック避け",
             MarkerStyleLabel = "マーカー:",
             SettingsPageGeneral = "一般",
+            SettingsPageLanguages = "言語",
             SettingsPageHotkeys = "ショートカット",
             HotkeyZoomLabel = "ルーペ倍率 / ライトの大きさ",
+            LangSearchPlaceholder = "言語を検索 (日本語, Việt, fr…)",
+            LangSearchNoResult = "一致する言語がありません",
+            LangSearchClear = "絞り込みを解除",
+            LangPickerHint = "20言語から検索して切り替え…",
             ToggleHotkeyLabel = "一時停止 / 再開",
             HotkeyRecordPrompt = "キー入力… (Esc)",
             HotkeyConflictMsg = "使用中のショートカットです。Ctrl か Alt を含む別のキーを選択してください。",
@@ -1058,8 +1132,13 @@ sealed class Locale
             SafeClearanceLabel = "클릭 지점 회피",
             MarkerStyleLabel = "마커:",
             SettingsPageGeneral = "일반",
+            SettingsPageLanguages = "언어",
             SettingsPageHotkeys = "단축키",
             HotkeyZoomLabel = "돋보기 배율 / 스포트라이트 크기",
+            LangSearchPlaceholder = "언어 검색 (한국어, Việt, fr…)",
+            LangSearchNoResult = "일치하는 언어가 없습니다",
+            LangSearchClear = "필터 지우기",
+            LangPickerHint = "20개 언어에서 검색 및 선택…",
             ToggleHotkeyLabel = "일시정지 / 재개",
             HotkeyRecordPrompt = "키 입력… (Esc)",
             HotkeyConflictMsg = "사용 중인 단축키입니다. Ctrl 또는 Alt가 포함된 다른 키를 선택하세요.",
@@ -1174,11 +1253,82 @@ sealed class Locale
         }
     };
 
-    public static int Count { get { return All.Length; } }
+    public static int Count { get { return All.Length + ExtendedLocales.Length; } }
 
     public static Locale Get(int id)
     {
-        return All[id >= 0 && id < All.Length ? id : 0];
+        if (id >= 0 && id < All.Length) return All[id];
+        int ext = id - All.Length;
+        if (ext >= 0 && ext < ExtendedLocales.Length) return ExtendedLocales[ext];
+        return All[0];
+    }
+
+    public static string FontFamilyOf(int id)
+    {
+        string ff = Get(id).FontFamily;
+        return String.IsNullOrEmpty(ff) ? "Segoe UI" : ff;
+    }
+
+    static string NormalizeSearchKey(string input)
+    {
+        if (string.IsNullOrEmpty(input)) return "";
+        string formD = input.Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(formD.Length);
+        for (int i = 0; i < formD.Length; i++)
+        {
+            char c = formD[i];
+            if (c == '\u0111' || c == '\u0110') { sb.Append('d'); continue; }
+            UnicodeCategory cat = CharUnicodeInfo.GetUnicodeCategory(c);
+            if (cat != UnicodeCategory.NonSpacingMark)
+                sb.Append(Char.ToLowerInvariant(c));
+        }
+        return sb.ToString().Normalize(NormalizationForm.FormC).Trim();
+    }
+
+    public static List<int> SearchLanguages(string query)
+    {
+        int total = Count;
+        string q = NormalizeSearchKey(query);
+        var result = new List<int>(total);
+        if (q.Length == 0)
+        {
+            for (int i = 0; i < total; i++) result.Add(i);
+            return result;
+        }
+        var scores = new List<int>(total);
+        for (int i = 0; i < total; i++)
+        {
+            string code = NormalizeSearchKey(Codes[i]);
+            string native = NormalizeSearchKey(NativeNames[i]);
+            string eng = NormalizeSearchKey(EnglishNames[i]);
+            string alias = NormalizeSearchKey(SearchAliases[i]);
+            int score = 99;
+            if (code == q || native == q || eng == q) score = 0;
+            else if (code.StartsWith(q, StringComparison.Ordinal) || native.StartsWith(q, StringComparison.Ordinal) || eng.StartsWith(q, StringComparison.Ordinal)) score = 1;
+            else if (native.IndexOf(q, StringComparison.Ordinal) >= 0 || eng.IndexOf(q, StringComparison.Ordinal) >= 0) score = 2;
+            else if (code.IndexOf(q, StringComparison.Ordinal) >= 0 || alias.IndexOf(q, StringComparison.Ordinal) >= 0) score = 3;
+            if (score < 99)
+            {
+                result.Add(i);
+                scores.Add(score);
+            }
+        }
+        // Stable insertion sort by rank score (keeps original ordering within same rank)
+        for (int i = 1; i < result.Count; i++)
+        {
+            int id = result[i];
+            int sc = scores[i];
+            int j = i - 1;
+            while (j >= 0 && scores[j] > sc)
+            {
+                result[j + 1] = result[j];
+                scores[j + 1] = scores[j];
+                j--;
+            }
+            result[j + 1] = id;
+            scores[j + 1] = sc;
+        }
+        return result;
     }
 
     public static string LocalizeCallWord(int langId, string raw)
@@ -1389,6 +1539,10 @@ sealed class Locale
                 case "PRISM!": return "LẤP LÁNH!";
             }
         }
+        else if (langId >= All.Length)
+        {
+            return LocalizeExtendedCallWord(langId, raw);
+        }
         return raw;
     }
 
@@ -1410,15 +1564,33 @@ sealed class Locale
         }
         if (String.Equals(two, "ja", StringComparison.OrdinalIgnoreCase)) return 4;
         if (String.Equals(two, "ko", StringComparison.OrdinalIgnoreCase)) return 5;
+        if (String.Equals(two, "es", StringComparison.OrdinalIgnoreCase)) return 6;
+        if (String.Equals(two, "fr", StringComparison.OrdinalIgnoreCase)) return 7;
+        if (String.Equals(two, "de", StringComparison.OrdinalIgnoreCase)) return 8;
+        if (String.Equals(two, "pt", StringComparison.OrdinalIgnoreCase)) return 9;
+        if (String.Equals(two, "ru", StringComparison.OrdinalIgnoreCase)) return 10;
+        if (String.Equals(two, "id", StringComparison.OrdinalIgnoreCase)) return 11;
+        if (String.Equals(two, "th", StringComparison.OrdinalIgnoreCase)) return 12;
+        if (String.Equals(two, "it", StringComparison.OrdinalIgnoreCase)) return 13;
+        if (String.Equals(two, "tr", StringComparison.OrdinalIgnoreCase)) return 14;
+        if (String.Equals(two, "pl", StringComparison.OrdinalIgnoreCase)) return 15;
+        if (String.Equals(two, "nl", StringComparison.OrdinalIgnoreCase)) return 16;
+        if (String.Equals(two, "uk", StringComparison.OrdinalIgnoreCase)) return 17;
+        if (String.Equals(two, "ms", StringComparison.OrdinalIgnoreCase)) return 18;
+        if (String.Equals(two, "hi", StringComparison.OrdinalIgnoreCase)) return 19;
         return 0;
     }
 
     public static void VerifyAll(int coatCount, int actionCount, int sizeCount)
     {
+        if (Count != 20 || NativeNames.Length != Count || EnglishNames.Length != Count || Codes.Length != Count || SearchAliases.Length != Count)
+            throw new InvalidOperationException("Locale metadata count mismatch (expected 20, got " + Count + ")");
+        if (SearchLanguages("viet").IndexOf(0) < 0 || SearchLanguages("日本語").IndexOf(4) < 0 || SearchLanguages("de").IndexOf(8) < 0 || SearchLanguages("germany").IndexOf(8) < 0 || SearchLanguages("china").IndexOf(2) < 0 || SearchLanguages("taiwan").IndexOf(3) < 0 || SearchLanguages("hindi").IndexOf(19) < 0)
+            throw new InvalidOperationException("Locale.SearchLanguages self-test failed");
         int propCount = Enum.GetValues(typeof(PropKind)).Length;
-        for (int i = 0; i < All.Length; i++)
+        for (int i = 0; i < Count; i++)
         {
-            Locale loc = All[i];
+            Locale loc = Get(i);
             if (String.IsNullOrEmpty(loc.TrayText) || loc.TrayText.Length > 63)
                 throw new InvalidOperationException("Invalid tray text for locale " + i + " (len=" + (loc.TrayText == null ? 0 : loc.TrayText.Length) + ")");
             if (loc.GroupNames == null || loc.GroupNames.Length != 5 || loc.GroupNames.Length != Characters.GroupTotal)
@@ -1478,7 +1650,8 @@ sealed class Locale
                 loc.ActionTabBasic, loc.ActionTabAdvanced, loc.ActionTabTriggers, loc.BongoOnTypeLabel, loc.BlockedByTyping, loc.BlockedByHiddenPet,
                 loc.LookFurLabel, loc.LookEyeLabel, loc.LookResetBtn, loc.ReactionsResetBtn, loc.ShowcaseBtn,
                 loc.SafeClearanceLabel, loc.MarkerStyleLabel, loc.ToggleHotkeyLabel, loc.HotkeyRecordPrompt,
-                loc.HotkeyConflictMsg, loc.DropPackOverlay, loc.SettingsPageGeneral, loc.SettingsPageHotkeys, loc.HotkeyZoomLabel,
+                loc.HotkeyConflictMsg, loc.DropPackOverlay, loc.SettingsPageGeneral, loc.SettingsPageLanguages, loc.SettingsPageHotkeys, loc.HotkeyZoomLabel,
+                loc.LangSearchPlaceholder, loc.LangSearchNoResult, loc.LangSearchClear, loc.LangPickerHint,
                 loc.TabSupport, loc.DonatePageWise, loc.DonatePageSwift, loc.DonateCopyAll, loc.DonateCopied,
                 loc.DonateClickHint, loc.DonateQrTitle, loc.DonateQrDesc, loc.DonateCopyAcct, loc.DonateSaveQr, loc.DonateDirectNote
             };
@@ -1506,7 +1679,8 @@ sealed class Locale
             tw.PowerNames[7], tw.PowerNames[8], tw.PowerNames[9], tw.PowerNames[10], tw.PowerNames[11], tw.PowerNames[12], tw.PowerNames[13],
             tw.Cursors[13], tw.ActionTabTriggers, tw.LookFurLabel, tw.LookEyeLabel, tw.LookResetBtn,
             tw.ReactionsResetBtn, tw.ShowcaseBtn, tw.SafeClearanceLabel, tw.MarkerStyleLabel,
-            tw.ToggleHotkeyLabel, tw.HotkeyRecordPrompt, tw.HotkeyConflictMsg, tw.DropPackOverlay, tw.SettingsPageGeneral, tw.SettingsPageHotkeys, tw.HotkeyZoomLabel,
+            tw.ToggleHotkeyLabel, tw.HotkeyRecordPrompt, tw.HotkeyConflictMsg, tw.DropPackOverlay, tw.SettingsPageGeneral, tw.SettingsPageLanguages, tw.SettingsPageHotkeys, tw.HotkeyZoomLabel,
+            tw.LangSearchPlaceholder, tw.LangSearchNoResult, tw.LangSearchClear, tw.LangPickerHint,
             tw.TabSupport, tw.DonatePageWise, tw.DonatePageSwift, tw.DonateCopyAll, tw.DonateCopied,
             tw.DonateClickHint, tw.DonateQrTitle, tw.DonateQrDesc, tw.DonateCopyAcct, tw.DonateSaveQr, tw.DonateDirectNote,
             tw.ShadingNames[0], tw.ShadingNames[1], tw.ShadingNames[2],

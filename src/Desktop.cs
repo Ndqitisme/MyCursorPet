@@ -223,6 +223,8 @@ partial class DesktopCat : Form
     volatile bool trayMenuVisibleFlag;
     volatile bool yarnBallOutFlag;
     volatile int studioL, studioT, studioR, studioB;
+    bool hasSavedStudioPos;
+    int savedStudioX, savedStudioY;
     volatile string activeCompanionBubble = "";
     long companionBubbleUntilTicks;
     string customCursorPath = "";
@@ -811,9 +813,12 @@ partial class DesktopCat : Form
             return;
         }
         Point pt = Cursor.Position;
+        Screen[] allScreens = Screen.AllScreens;
+        Rectangle[] allWorks = new Rectangle[allScreens.Length];
+        for (int i = 0; i < allScreens.Length; i++) allWorks[i] = allScreens[i].WorkingArea;
         float monDpi = GetMonitorDpi(pt);
         Rectangle work = Screen.FromPoint(pt).WorkingArea;
-        studio.OpenNear(pt, work, BuildStudioState(monDpi));
+        studio.OpenPositioned(pt, work, BuildStudioState(monDpi), hasSavedStudioPos, savedStudioX, savedStudioY, allWorks, GetMonitorDpi);
         studioVisibleFlag = true;
         UpdateStudioBounds(studio.Bounds);
     }
@@ -860,6 +865,8 @@ partial class DesktopCat : Form
             if (roleLines != "") roleLines += Environment.NewLine;
             string ocrLines = SerializeOcrOptionLines();
             if (ocrLines != "") roleLines += ocrLines + Environment.NewLine;
+            if (hasSavedStudioPos)
+                roleLines += "studio_pos=" + savedStudioX.ToString(CultureInfo.InvariantCulture) + "," + savedStudioY.ToString(CultureInfo.InvariantCulture) + Environment.NewLine;
             roleLines += customSuite.SerializeLines();
             string body = String.IsNullOrEmpty(line2) && String.IsNullOrEmpty(line3) && String.IsNullOrEmpty(roleLines)
                 ? line1
@@ -968,7 +975,7 @@ partial class DesktopCat : Form
                     for (int li = 3; li < lines.Length; li++)
                     {
                         string trimmedLine = lines[li].Trim();
-                        if (!TryParseOcrOptionLine(trimmedLine) && !Hotkeys.TryParseLine(trimmedLine))
+                        if (!TryParseOcrOptionLine(trimmedLine) && !TryParseStudioOptionLine(trimmedLine) && !Hotkeys.TryParseLine(trimmedLine))
                             customSuite.TryParseLine(trimmedLine);
                     }
 
@@ -1211,6 +1218,13 @@ partial class DesktopCat : Form
             SaveOptions();
             SyncStudio();
         };
+        studio.PositionCommitted += (sx, sy) =>
+        {
+            hasSavedStudioPos = true;
+            savedStudioX = sx;
+            savedStudioY = sy;
+            SaveOptions();
+        };
         studio.PauseToggled += delegate { TogglePause(); };
         studio.QuitRequested += delegate { Close(); };
 
@@ -1330,6 +1344,7 @@ partial class DesktopCat : Form
         {
             // The shutdown can still be cancelled; when it goes ahead FormClosed and Dispose clean up.
             if (e.CloseReason == CloseReason.WindowsShutDown) return;
+            if (!studio.IsDisposed) studio.CommitPendingPosition();
             UnregisterAllHotkeysSafe();
             companionTimer.Stop();
             trayClickTimer.Stop();
@@ -1477,6 +1492,26 @@ partial class DesktopCat : Form
                     if (isHttps || isLocalHttp)
                         ocrTranslateConfig.CustomEndpointUrl = ep;
                 }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    bool TryParseStudioOptionLine(string line)
+    {
+        if (string.IsNullOrEmpty(line)) return false;
+        if (line.StartsWith("studio_pos=", StringComparison.Ordinal))
+        {
+            string[] xy = line.Substring(11).Split(',');
+            int sx, sy;
+            if (xy.Length == 2
+                && Int32.TryParse(xy[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out sx)
+                && Int32.TryParse(xy[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out sy))
+            {
+                hasSavedStudioPos = true;
+                savedStudioX = sx;
+                savedStudioY = sy;
             }
             return true;
         }
@@ -3005,7 +3040,7 @@ partial class DesktopCat : Form
         if (seenProps.Count != Enum.GetValues(typeof(PropKind)).Length)
             throw new InvalidDataException("Not all PropKinds exercised: " + seenProps.Count);
 
-        // 6. Verify StudioWindow snapshots across all 6 locales, ALL 6 tabs (incl. Tab 4 Tools & Tab 5 Support), 3 themes & DPI scales
+        // 6. Verify StudioWindow snapshots across all 20 locales, ALL 6 tabs (incl. Tab 4 Tools & Tab 5 Support), 3 themes & DPI scales
         float[] testDpis = { 1f, 1.25f, 1.5f, 1.75f, 2f };
         for (int id = 0; id < Locale.Count; id++)
         {
@@ -3062,6 +3097,7 @@ partial class DesktopCat : Form
         }
 
         // 8. Verify ALL Suite Subsystems (incl. Snip V2 + Two-Tier OCR) + Full Windows Cursor Pack (.ani / 13 OCR_* / Scroll Cue) + Donate VietQR
+        StudioWindow.RunWindowPositionSelfTest();
         QrCodeEncoder.RunSelfTest();
         DonateInfo.RunSelfTest();
         Gif89aEncoder.RunSelfTest();
@@ -3187,7 +3223,7 @@ partial class DesktopCat : Form
                 throw new InvalidDataException("Live drift violated cooldown and re-triggered immediately!");
         }
 
-        // 9d. Tab 2 Page 0, Page 1 & Page 2 (Triggers) snapshots across all 6 locales
+        // 9d. Tab 2 Page 0, Page 1 & Page 2 (Triggers) snapshots across all 20 locales
         for (int lid = 0; lid < Locale.Count; lid++)
         {
             var st2 = new StudioWindow.State

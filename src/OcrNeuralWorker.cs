@@ -24,10 +24,14 @@ public sealed class OcrPackLocator : IOcrPackLocator
 {
     public const string FileOnnxRuntimeDll = "onnxruntime.dll";
     public const string FileDbNetDet = "ch_PP-OCRv4_det_infer.onnx";
+    public const string FileDbNetDetAlt = "det.onnx";
     public const string FileLatinRecPrimary = "latin_g2.onnx";
     public const string FileLatinRecAlt = "itext-EasyOCR-latin_g2.onnx";
+    public const string FileLatinRecShort = "rec_latin.onnx";
     public const string FileLatinDict = "latin_g2_dict.txt";
+    public const string FileLatinDictAlt = "latin_dict.txt";
     public const string FileChineseRec = "ch_PP-OCRv4_rec_infer.onnx";
+    public const string FileChineseRecAlt = "rec_ch.onnx";
     public const string FileChineseDict = "ppocr_keys_v1.txt";
 
     public const string FileTesseractPrimary = "tesseract50.dll";
@@ -218,23 +222,32 @@ public sealed class OcrPackLocator : IOcrPackLocator
             return info;
         }
 
-        // Probe Layout A (ONNX Dual Pipeline)
+        // Probe Layout A (ONNX Dual Pipeline — canonical names + short aliases)
         string ortDll = Path.Combine(dir, FileOnnxRuntimeDll);
-        string detModel = Path.Combine(dir, FileDbNetDet);
+        string detPrimary = Path.Combine(dir, FileDbNetDet);
+        string detAlt = Path.Combine(dir, FileDbNetDetAlt);
+        string detModel = NonEmptyFileExists(detPrimary) ? detPrimary : (NonEmptyFileExists(detAlt) ? detAlt : "");
         string latinPrimary = Path.Combine(dir, FileLatinRecPrimary);
         string latinAlt = Path.Combine(dir, FileLatinRecAlt);
-        string latinDict = Path.Combine(dir, FileLatinDict);
-        string chRec = Path.Combine(dir, FileChineseRec);
+        string latinShort = Path.Combine(dir, FileLatinRecShort);
+        string latinDictPrimary = Path.Combine(dir, FileLatinDict);
+        string latinDictAlt = Path.Combine(dir, FileLatinDictAlt);
+        string latinDict = NonEmptyFileExists(latinDictPrimary) ? latinDictPrimary : (NonEmptyFileExists(latinDictAlt) ? latinDictAlt : "");
+        string chRecPrimary = Path.Combine(dir, FileChineseRec);
+        string chRecAlt = Path.Combine(dir, FileChineseRecAlt);
+        string chRec = NonEmptyFileExists(chRecPrimary) ? chRecPrimary : (NonEmptyFileExists(chRecAlt) ? chRecAlt : "");
         string chDict = Path.Combine(dir, FileChineseDict);
 
         bool hasOrt = NonEmptyFileExists(ortDll);
-        bool hasDet = NonEmptyFileExists(detModel);
-        bool hasLatinModel = NonEmptyFileExists(latinPrimary) || NonEmptyFileExists(latinAlt);
-        string resolvedLatinModel = NonEmptyFileExists(latinPrimary) ? latinPrimary : (NonEmptyFileExists(latinAlt) ? latinAlt : "");
-        bool hasLatinDict = NonEmptyFileExists(latinDict);
+        bool hasDet = !string.IsNullOrEmpty(detModel);
+        string resolvedLatinModel = NonEmptyFileExists(latinPrimary)
+            ? latinPrimary
+            : (NonEmptyFileExists(latinAlt) ? latinAlt : (NonEmptyFileExists(latinShort) ? latinShort : ""));
+        bool hasLatinModel = !string.IsNullOrEmpty(resolvedLatinModel);
+        bool hasLatinDict = !string.IsNullOrEmpty(latinDict);
         bool hasLatinRec = hasLatinModel && hasLatinDict;
 
-        bool hasChModel = NonEmptyFileExists(chRec);
+        bool hasChModel = !string.IsNullOrEmpty(chRec);
         bool hasChDict = NonEmptyFileExists(chDict);
         bool hasChRec = hasChModel && hasChDict;
 
@@ -256,11 +269,10 @@ public sealed class OcrPackLocator : IOcrPackLocator
 
         // Collect all recognized present files
         if (hasOrt) st.PresentFiles.Add(FileOnnxRuntimeDll);
-        if (hasDet) st.PresentFiles.Add(FileDbNetDet);
-        if (NonEmptyFileExists(latinPrimary)) st.PresentFiles.Add(FileLatinRecPrimary);
-        else if (NonEmptyFileExists(latinAlt)) st.PresentFiles.Add(FileLatinRecAlt);
-        if (hasLatinDict) st.PresentFiles.Add(FileLatinDict);
-        if (hasChModel) st.PresentFiles.Add(FileChineseRec);
+        if (hasDet) st.PresentFiles.Add(Path.GetFileName(detModel));
+        if (hasLatinModel) st.PresentFiles.Add(Path.GetFileName(resolvedLatinModel));
+        if (hasLatinDict) st.PresentFiles.Add(Path.GetFileName(latinDict));
+        if (hasChModel) st.PresentFiles.Add(Path.GetFileName(chRec));
         if (hasChDict) st.PresentFiles.Add(FileChineseDict);
 
         if (NonEmptyFileExists(tessPrimary)) st.PresentFiles.Add(FileTesseractPrimary);

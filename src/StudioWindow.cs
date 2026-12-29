@@ -24,11 +24,14 @@ sealed class StudioWindow : Form
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
 
     const float LogicalW = 820f, LogicalH = 656f;
     const float TitleH = 54f, LeftW = 288f;
     const int BlockedAlpha = 95;
     const int WM_DPICHANGED = 0x02E0;
+    const int WM_EXITSIZEMOVE = 0x0232;
+    const int EM_SETCUEBANNER = 0x1501;
 
     public sealed class State
     {
@@ -84,6 +87,7 @@ sealed class StudioWindow : Form
     public event Action ReactSystemToggled;
     public event Action StartLoginToggled;
     public event Action<int> LangPicked;
+    public event Action<int, int> PositionCommitted;
     public event Action PauseToggled;
     public event Action QuitRequested;
     // Stage 1-3 Tools Tab Events
@@ -196,6 +200,17 @@ sealed class StudioWindow : Form
 
     string cachedFontFamily = "";
     Font titleFont, badgeFont, btnFont, secFont, nameFont, subFont, chipFont, tabFont, itemFont, noteFont, tinyFont, monoFont;
+    readonly Dictionary<string, Font> langScriptFonts = new Dictionary<string, Font>(StringComparer.Ordinal);
+    readonly TextBox langSearchBox = new TextBox();
+    Font langSearchBoxFont;
+    string cachedSearchFontFam = "";
+    float cachedSearchFontDpi;
+    string langSearchText = "";
+    int langHighlightIdx;
+    bool langKbNavActive;
+    bool suppressPosSave;
+    bool posDirtySinceCommit;
+    int lastCommittedX = int.MinValue, lastCommittedY = int.MinValue;
     StringFormat fmtL, fmtC, fmtR, fmtWrap;
 
     float dpi = 1f;
@@ -277,6 +292,196 @@ sealed class StudioWindow : Form
 
         stageTimer.Interval = 16;
         stageTimer.Tick += OnStageTick;
+
+        langSearchBox.BorderStyle = BorderStyle.None;
+        langSearchBox.Visible = false;
+        langSearchBox.TabStop = true;
+        langSearchBox.MaxLength = 48;
+        langSearchBox.TextChanged += delegate
+        {
+            string next = langSearchBox.Text ?? "";
+            if (!String.Equals(langSearchText, next, StringComparison.Ordinal))
+            {
+                langSearchText = next;
+                langHighlightIdx = String.IsNullOrEmpty(next) ? current.Lang : 0;
+                langKbNavActive = false;
+                MarkStaticDirty();
+            }
+        };
+        langSearchBox.GotFocus += delegate { MarkStaticDirty(); };
+        langSearchBox.LostFocus += delegate { MarkStaticDirty(); };
+        langSearchBox.KeyDown += OnLangSearchKeyDown;
+        Controls.Add(langSearchBox);
+    }
+
+    void OnLangSearchKeyDown(object sender, KeyEventArgs e)
+    {
+        List<int> matches = Locale.SearchLanguages(langSearchText);
+        if (e.KeyCode == Keys.Down)
+        {
+            if (matches.Count > 0)
+            {
+                if (!langKbNavActive && String.IsNullOrEmpty(langSearchText))
+                {
+                    int curPos = matches.IndexOf(current.Lang);
+                    langHighlightIdx = (curPos >= 0 ? curPos + 1 : 0) % matches.Count;
+                }
+                else
+                {
+                    langHighlightIdx = (langHighlightIdx + 1) % matches.Count;
+                }
+                langKbNavActive = true;
+                MarkStaticDirty();
+            }
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            return;
+        }
+        if (e.KeyCode == Keys.Up)
+        {
+            if (matches.Count > 0)
+            {
+                if (!langKbNavActive && String.IsNullOrEmpty(langSearchText))
+                {
+                    int curPos = matches.IndexOf(current.Lang);
+                    langHighlightIdx = (curPos >= 0 ? curPos + matches.Count - 1 : matches.Count - 1) % matches.Count;
+                }
+                else
+                {
+                    langHighlightIdx = (langHighlightIdx + matches.Count - 1) % matches.Count;
+                }
+                langKbNavActive = true;
+                MarkStaticDirty();
+            }
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            return;
+        }
+        if (e.KeyCode == Keys.Enter)
+        {
+            bool hasQ = !String.IsNullOrEmpty(langSearchText);
+            if (matches.Count > 0 && (hasQ || langKbNavActive))
+            {
+                int pick = matches[Math.Max(0, Math.Min(matches.Count - 1, langHighlightIdx))];
+                if (LangPicked != null) LangPicked(pick);
+            }
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            return;
+        }
+        if (e.KeyCode == Keys.Escape)
+        {
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            if (!String.IsNullOrEmpty(langSearchBox.Text))
+            {
+                langSearchBox.Text = "";
+                langSearchText = "";
+                langHighlightIdx = current.Lang;
+                langKbNavActive = false;
+                MarkStaticDirty();
+            }
+            else
+            {
+                HidePanel();
+            }
+        }
+    }
+
+    Font GetLangScriptFont(int langId)
+    {
+        string fam = Locale.Get(langId).FontFamily;
+        if (String.IsNullOrEmpty(fam)) fam = "Segoe UI";
+        Font f;
+        if (!langScriptFonts.TryGetValue(fam, out f) || f == null)
+        {
+            f = new Font(fam, 11.4f, FontStyle.Bold, GraphicsUnit.Pixel);
+            langScriptFonts[fam] = f;
+        }
+        return f;
+    }
+
+    void SyncLangSearchBox(bool focusNow)
+    {
+        if (IsDisposed || langSearchBox.IsDisposed) return;
+        bool shouldShow = Visible && activeTab == 3 && activeSettingsPage == 1;
+        if (!shouldShow)
+        {
+            if (langSearchBox.Visible)
+            {
+                bool wasFocused = langSearchBox.Focused;
+                langSearchBox.Visible = false;
+                if (wasFocused && CanFocus) Focus();
+            }
+            return;
+        }
+
+        Color bg, titleBg, stagePane, card, cardHover, border, accent, accentSoft, accentInk, accentText, teal, tealSoft, tealInk, ink, muted;
+        GetThemeColors(dark, current.Theme, out bg, out titleBg, out stagePane, out card, out cardHover, out border, out accent, out accentSoft, out accentInk, out accentText, out teal, out tealSoft, out tealInk, out ink, out muted);
+        Locale loc = Locale.Get(current.Lang);
+        string fam = String.IsNullOrEmpty(loc.FontFamily) ? "Segoe UI" : loc.FontFamily;
+        float sc = Math.Max(0.75f, dpi);
+
+        if (langSearchBoxFont == null || !String.Equals(cachedSearchFontFam, fam, StringComparison.Ordinal) || Math.Abs(cachedSearchFontDpi - sc) > 0.001f)
+        {
+            Font oldFont = langSearchBoxFont;
+            Font nextFont = new Font(fam, 12.2f * sc, FontStyle.Regular, GraphicsUnit.Pixel);
+            langSearchBox.Font = nextFont;
+            langSearchBoxFont = nextFont;
+            cachedSearchFontFam = fam;
+            cachedSearchFontDpi = sc;
+            if (oldFont != null) oldFont.Dispose();
+        }
+
+        langSearchBox.BackColor = card;
+        langSearchBox.ForeColor = ink;
+
+        float rx = LeftW + 20f;
+        float rw = LogicalW - LeftW - 40f;
+        float searchY = TitleH + 12f + 40f + 8f + 34f + 8f; // tabBar + gap + setPageBar + gap
+        int bx = (int)Math.Round((rx + 36f) * sc);
+        int by = (int)Math.Round((searchY + 11f) * sc);
+        int bw = Math.Max(80, (int)Math.Round((rw - 126f) * sc));
+        int bh = Math.Max(16, (int)Math.Round(19f * sc));
+        var targetBounds = new Rectangle(bx, by, bw, bh);
+        if (langSearchBox.Bounds != targetBounds)
+            langSearchBox.Bounds = targetBounds;
+
+        if (!langSearchBox.Visible)
+            langSearchBox.Visible = true;
+        if (langSearchBox.IsHandleCreated)
+        {
+            try { SendMessageW(langSearchBox.Handle, EM_SETCUEBANNER, (IntPtr)1, loc.LangSearchPlaceholder); }
+            catch (Exception) { }
+        }
+        if (focusNow)
+        {
+            langSearchBox.Focus();
+            langSearchBox.SelectionStart = langSearchBox.Text.Length;
+        }
+    }
+
+    static void DrawSearchIcon(Graphics g, float cx, float cy, Color col)
+    {
+        using (var p = new Pen(col, 1.65f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+        {
+            g.DrawEllipse(p, cx - 5.5f, cy - 5.5f, 9.2f, 9.2f);
+            g.DrawLine(p, cx + 2.4f, cy + 2.4f, cx + 6.0f, cy + 6.0f);
+        }
+    }
+
+    public void CommitPendingPosition()
+    {
+        CommitPositionIfMoved();
+    }
+
+    void CommitPositionIfMoved()
+    {
+        if (!posDirtySinceCommit || IsDisposed) return;
+        posDirtySinceCommit = false;
+        lastCommittedX = Location.X;
+        lastCommittedY = Location.Y;
+        if (PositionCommitted != null) PositionCommitted(lastCommittedX, lastCommittedY);
     }
 
     void MarkStaticDirty()
@@ -488,6 +693,9 @@ sealed class StudioWindow : Form
         if (fmtC != null) { fmtC.Dispose(); fmtC = null; }
         if (fmtR != null) { fmtR.Dispose(); fmtR = null; }
         if (fmtWrap != null) { fmtWrap.Dispose(); fmtWrap = null; }
+        foreach (var kv in langScriptFonts)
+            if (kv.Value != null) kv.Value.Dispose();
+        langScriptFonts.Clear();
         cachedFontFamily = "";
     }
 
@@ -528,13 +736,27 @@ sealed class StudioWindow : Form
         if (nowDark == dark) return;
         dark = nowDark;
         ApplyDwmFrame();
+        SyncLangSearchBox(false);
         MarkStaticDirty();
+    }
+
+    protected override void OnLocationChanged(EventArgs e)
+    {
+        base.OnLocationChanged(e);
+        if (Visible && !suppressPosSave && (Location.X != lastCommittedX || Location.Y != lastCommittedY))
+            posDirtySinceCommit = true;
     }
 
     protected override void WndProc(ref Message m)
     {
         if (!suppressZClamp)
             DesktopSense.KeepBehindTopMostOverlay(ref m, Handle, GetPetOverlayAnchor, GetPetOverlayHandles, RequestPetOverlayRaise);
+        if (m.Msg == WM_EXITSIZEMOVE)
+        {
+            base.WndProc(ref m);
+            CommitPositionIfMoved();
+            return;
+        }
         if (m.Msg == WM_DPICHANGED)
         {
             int newDpiX = m.WParam.ToInt32() & 0xFFFF;
@@ -549,6 +771,7 @@ sealed class StudioWindow : Form
                 int x = Math.Max(work.Left + 8, Math.Min(work.Right - w - 8, nr.Left));
                 int y = Math.Max(work.Top + 8, Math.Min(work.Bottom - h - 8, nr.Top));
                 Bounds = new Rectangle(x, y, w, h);
+                SyncLangSearchBox(false);
                 MarkStaticDirty();
                 return;
             }
@@ -627,6 +850,12 @@ sealed class StudioWindow : Form
         {
             stageTimer.Stop();
             stageTimer.Dispose();
+            if (langSearchBoxFont != null)
+            {
+                if (!langSearchBox.IsDisposed) langSearchBox.Font = Control.DefaultFont;
+                langSearchBoxFont.Dispose();
+                langSearchBoxFont = null;
+            }
             DisposeFonts();
             if (staticCache != null) { staticCache.Dispose(); staticCache = null; }
             if (vietQrBmp != null) { vietQrBmp.Dispose(); vietQrBmp = null; }
@@ -692,29 +921,114 @@ sealed class StudioWindow : Form
         RefreshCustomThumb();
         if (ShouldKeepSystemArrowCursor() && Cursor == Cursors.Hand)
             Cursor = Cursors.Default;
+        SyncLangSearchBox(false);
         MarkStaticDirty();
     }
 
+    public static Point ComputeOpenLocation(Rectangle activeWorkArea, int winW, int winH, float titleBarPx,
+        bool hasSavedPos, int savedX, int savedY, Rectangle[] allWorkAreas, out Rectangle chosenWorkArea)
+    {
+        if (hasSavedPos && allWorkAreas != null && allWorkAreas.Length > 0)
+        {
+            int titleH = Math.Max(24, (int)Math.Ceiling(titleBarPx));
+            var titleRect = new Rectangle(savedX, savedY, winW, titleH);
+            long bestArea = 0;
+            Rectangle bestWork = activeWorkArea;
+            int bestW = 0, bestH = 0;
+            for (int i = 0; i < allWorkAreas.Length; i++)
+            {
+                Rectangle inter = Rectangle.Intersect(titleRect, allWorkAreas[i]);
+                long area = (long)inter.Width * inter.Height;
+                if (area > bestArea)
+                {
+                    bestArea = area;
+                    bestW = inter.Width;
+                    bestH = inter.Height;
+                    bestWork = allWorkAreas[i];
+                }
+            }
+            if (bestW >= 80 && bestH >= 24)
+            {
+                chosenWorkArea = bestWork;
+                return new Point(savedX, savedY);
+            }
+        }
+
+        chosenWorkArea = activeWorkArea;
+        int cx = activeWorkArea.Left + (activeWorkArea.Width - winW) / 2;
+        int cy = activeWorkArea.Top + (activeWorkArea.Height - winH) / 2;
+        if (cx < activeWorkArea.Left) cx = activeWorkArea.Left;
+        if (cy < activeWorkArea.Top) cy = activeWorkArea.Top;
+        return new Point(cx, cy);
+    }
+
+    public static float ClampDpiForWorkArea(float rawDpi, Rectangle workArea)
+    {
+        float safeRaw = Math.Max(1f, rawDpi);
+        return Math.Max(0.75f, Math.Min(safeRaw, Math.Min((workArea.Width - 20f) / LogicalW, (workArea.Height - 20f) / LogicalH)));
+    }
+
+    public static void ResolveOpenPlacement(Rectangle activeWorkArea, float activeMonitorDpi,
+        bool hasSavedPos, int savedX, int savedY, Rectangle[] allWorkAreas, Func<Point, float> dpiAtPoint,
+        out Point openLocation, out float resolvedDpi, out Size resolvedSize, out Rectangle chosenWorkArea)
+    {
+        float estDpi = ClampDpiForWorkArea(activeMonitorDpi, activeWorkArea);
+        int estW = (int)Math.Ceiling(LogicalW * estDpi);
+        int estH = (int)Math.Ceiling(LogicalH * estDpi);
+
+        // First probe which monitor owns the saved title bar (or falls back to activeWorkArea)
+        ComputeOpenLocation(activeWorkArea, estW, estH, TitleH * estDpi, hasSavedPos, savedX, savedY, allWorkAreas, out chosenWorkArea);
+
+        // Query true monitor DPI on chosenWorkArea and clamp strictly to chosenWorkArea
+        Point targetCenter = new Point(chosenWorkArea.Left + chosenWorkArea.Width / 2, chosenWorkArea.Top + chosenWorkArea.Height / 2);
+        float targetRawDpi = (dpiAtPoint != null) ? Math.Max(1f, dpiAtPoint(targetCenter)) : Math.Max(1f, activeMonitorDpi);
+        resolvedDpi = ClampDpiForWorkArea(targetRawDpi, chosenWorkArea);
+        int finalW = (int)Math.Ceiling(LogicalW * resolvedDpi);
+        int finalH = (int)Math.Ceiling(LogicalH * resolvedDpi);
+        resolvedSize = new Size(finalW, finalH);
+
+        Rectangle finalWork;
+        openLocation = ComputeOpenLocation(chosenWorkArea, finalW, finalH, TitleH * resolvedDpi, hasSavedPos, savedX, savedY, allWorkAreas, out finalWork);
+        chosenWorkArea = finalWork;
+    }
+
     public void OpenNear(Point cursorScreen, Rectangle workArea, State s)
+    {
+        OpenPositioned(cursorScreen, workArea, s, false, 0, 0, new[] { workArea }, null);
+    }
+
+    public void OpenPositioned(Point cursorScreen, Rectangle workArea, State s, bool hasSavedPos, int savedX, int savedY, Rectangle[] allWorkAreas)
+    {
+        OpenPositioned(cursorScreen, workArea, s, hasSavedPos, savedX, savedY, allWorkAreas, null);
+    }
+
+    public void OpenPositioned(Point cursorScreen, Rectangle workArea, State s, bool hasSavedPos, int savedX, int savedY, Rectangle[] allWorkAreas, Func<Point, float> dpiAtPoint)
     {
         current = s;
         activeGroup = Characters.GroupOf(s.Coat);
         RefreshCustomThumb();
         dark = DetectDarkTheme();
-        float rawDpi = Math.Max(1f, s.Dpi);
-        dpi = Math.Max(0.75f, Math.Min(rawDpi, Math.Min((workArea.Width - 20f) / LogicalW, (workArea.Height - 20f) / LogicalH)));
-        int w = (int)Math.Ceiling(LogicalW * dpi);
-        int h = (int)Math.Ceiling(LogicalH * dpi);
-        Size = new Size(w, h);
         if (previewCat == null) previewCat = new Cat(2);
 
-        int x = workArea.Left + (workArea.Width - w) / 2;
-        int y = workArea.Top + (workArea.Height - h) / 2;
-        int cx = cursorScreen.X - w / 2, cy = cursorScreen.Y - h / 2;
-        int pad = (int)Math.Round(12 * dpi);
-        x = Math.Max(workArea.Left + pad, Math.Min(workArea.Right - w - pad, (x + cx * 2) / 3));
-        y = Math.Max(workArea.Top + pad, Math.Min(workArea.Bottom - h - pad, (y + cy * 2) / 3));
-        Location = new Point(x, y);
+        Point openPt;
+        Size targetSize;
+        Rectangle chosenWork;
+        ResolveOpenPlacement(workArea, s.Dpi, hasSavedPos, savedX, savedY, allWorkAreas, dpiAtPoint,
+            out openPt, out dpi, out targetSize, out chosenWork);
+
+        suppressPosSave = true;
+        try
+        {
+            Size = targetSize;
+            Location = openPt;
+        }
+        finally
+        {
+            suppressPosSave = false;
+        }
+        posDirtySinceCommit = false;
+        lastCommittedX = Location.X;
+        lastCommittedY = Location.Y;
 
         hoverTag = ""; hoverIndex = -1;
         Cursor = Cursors.Default;
@@ -725,6 +1039,7 @@ sealed class StudioWindow : Form
         ApplyDwmFrame();
         staticDirty = true;
         if (!Visible) Show();
+        SyncLangSearchBox(false);
         Activate();
         BringToFront();
         if (RequestPetOverlayRaise != null) RequestPetOverlayRaise();
@@ -734,6 +1049,7 @@ sealed class StudioWindow : Form
 
     public void HidePanel()
     {
+        CommitPositionIfMoved();
         stageTimer.Stop();
         showcaseActive = false;
         recordingHotkey = 0;
@@ -742,7 +1058,49 @@ sealed class StudioWindow : Form
         dragDropHover = false;
         hoverTag = ""; hoverIndex = -1;
         Cursor = Cursors.Default;
+        if (langSearchBox.Visible) langSearchBox.Visible = false;
         if (Visible) Hide();
+    }
+
+    public static void RunWindowPositionSelfTest()
+    {
+        var primary = new Rectangle(0, 0, 1920, 1040);
+        var secondary = new Rectangle(1920, 0, 1920, 1040);
+        Rectangle chosen;
+
+        // 1. First open -> strictly centered in primary WorkingArea
+        Point pFirst = ComputeOpenLocation(primary, 820, 656, 54f, false, 0, 0, new[] { primary, secondary }, out chosen);
+        if (pFirst.X != 550 || pFirst.Y != 192 || chosen != primary)
+            throw new InvalidOperationException("Studio first-open center mismatch: got " + pFirst);
+
+        // 2. Saved dragged position on primary -> exact restore
+        Point pSaved = ComputeOpenLocation(primary, 820, 656, 54f, true, 140, 88, new[] { primary, secondary }, out chosen);
+        if (pSaved.X != 140 || pSaved.Y != 88)
+            throw new InvalidOperationException("Studio saved position mismatch: got " + pSaved);
+
+        // 3. Saved dragged position on secondary monitor -> exact restore
+        Point pSec = ComputeOpenLocation(primary, 820, 656, 54f, true, 2120, 110, new[] { primary, secondary }, out chosen);
+        if (pSec.X != 2120 || pSec.Y != 110 || chosen != secondary)
+            throw new InvalidOperationException("Studio secondary monitor restore mismatch: got " + pSec);
+
+        // 4. Disconnected secondary monitor -> safe fallback to centered primary
+        Point pFallback = ComputeOpenLocation(primary, 820, 656, 54f, true, 2120, 110, new[] { primary }, out chosen);
+        if (pFallback.X != 550 || pFallback.Y != 192 || chosen != primary)
+            throw new InvalidOperationException("Studio off-screen fallback mismatch: got " + pFallback);
+
+        // 5. Heterogeneous DPI multi-monitor (1366x720 laptop @ 125% + 3840x2120 4K @ 150%)
+        var laptop = new Rectangle(0, 0, 1366, 720);
+        var mon4k = new Rectangle(1366, 0, 3840, 2120);
+        Func<Point, float> hetDpi = delegate(Point pt) { return mon4k.Contains(pt) ? 1.5f : 1.25f; };
+        Point locA; float dpiA; Size szA; Rectangle workA;
+        ResolveOpenPlacement(laptop, 1.25f, true, 1600, 140, new[] { laptop, mon4k }, hetDpi, out locA, out dpiA, out szA, out workA);
+        if (Math.Abs(dpiA - 1.5f) > 0.01f || workA != mon4k || locA.X != 1600 || locA.Y != 140)
+            throw new InvalidOperationException("Heterogeneous DPI laptop->4K restore failed: dpi=" + dpiA + " loc=" + locA);
+
+        Point locB; float dpiB; Size szB; Rectangle workB;
+        ResolveOpenPlacement(mon4k, 1.5f, true, -200, 20, new[] { laptop, mon4k }, hetDpi, out locB, out dpiB, out szB, out workB);
+        if (szB.Height > laptop.Height || workB != laptop || locB.X != -200 || locB.Y != 20)
+            throw new InvalidOperationException("Heterogeneous DPI 4K->laptop clamp failed: sz=" + szB + " work=" + workB);
     }
 
     // Created once for the app's lifetime: Alt+F4 hides it, "End task" quits the app.
@@ -778,6 +1136,11 @@ sealed class StudioWindow : Form
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (langSearchBox.Visible && langSearchBox.Focused)
+        {
+            base.OnKeyDown(e);
+            return;
+        }
         if (recordingHotkey != 0)
         {
             e.Handled = true;
@@ -826,6 +1189,7 @@ sealed class StudioWindow : Form
         {
             activeTab = (int)(e.KeyCode - Keys.D1);
             hotkeyWarning = "";
+            SyncLangSearchBox(false);
             MarkStaticDirty();
             e.Handled = true;
             return;
@@ -1470,9 +1834,9 @@ sealed class StudioWindow : Form
             {
                 var setPageBar = new RectangleF(rx, contentY - 4, rw, 34);
                 FillRound(g, setPageBar, 11f, stagePane, border, 1f);
-                string[] setPages = { loc.SettingsPageGeneral, loc.SettingsPageHotkeys };
-                float spW = (rw - 8f) / 2f;
-                for (int i = 0; i < 2; i++)
+                string[] setPages = { loc.SettingsPageGeneral, loc.SettingsPageLanguages + " (" + Locale.Count + ")", loc.SettingsPageHotkeys };
+                float spW = (rw - 8f) / 3f;
+                for (int i = 0; i < 3; i++)
                 {
                     var pr = new RectangleF(setPageBar.X + 4 + i * spW, setPageBar.Y + 4, spW, 26);
                     bool act = activeSettingsPage == i, hov = IsHover("setPage", i);
@@ -2013,6 +2377,110 @@ sealed class StudioWindow : Form
             }
             else if (activeTab == 3 && activeSettingsPage == 1)
             {
+                // Settings Page 1: 20-Language Picker with Real-Time Search Bar
+                List<int> matches = Locale.SearchLanguages(langSearchText);
+                if (langHighlightIdx >= matches.Count) langHighlightIdx = Math.Max(0, matches.Count - 1);
+
+                var searchBarR = new RectangleF(rx, contentY, rw, 38f);
+                bool sbFocused = langSearchBox.Visible && langSearchBox.Focused;
+                bool sbHov = IsHover("langSearchFocus", 0);
+                FillRound(g, searchBarR, 11f, card, sbFocused || sbHov ? accent : border, sbFocused ? 1.6f : 1.1f);
+                DrawSearchIcon(g, searchBarR.X + 18f, searchBarR.Y + searchBarR.Height * 0.5f, sbFocused ? accentText : muted);
+                if (recordZones) AddZone(new RectangleF(searchBarR.X, searchBarR.Y, searchBarR.Width - 88f, searchBarR.Height), "langSearchFocus", 0);
+
+                // In static Snapshot (when native TextBox isn't shown), paint query or placeholder cleanly
+                if (!langSearchBox.Visible)
+                {
+                    bool hasQ = !String.IsNullOrEmpty(langSearchText);
+                    using (var qb = new SolidBrush(hasQ ? ink : muted))
+                        g.DrawString(hasQ ? langSearchText : loc.LangSearchPlaceholder, chipFont, qb,
+                            new RectangleF(searchBarR.X + 36f, searchBarR.Y, searchBarR.Width - 126f, searchBarR.Height), fmtL);
+                }
+
+                bool hasQuery = !String.IsNullOrEmpty(langSearchText);
+                float countRight = hasQuery ? (searchBarR.Right - 34f) : (searchBarR.Right - 10f);
+                string cntTxt = matches.Count + "/" + Locale.Count;
+                float cntW = Math.Max(42f, g.MeasureString(cntTxt, tinyFont).Width + 14f);
+                var cntR = new RectangleF(countRight - cntW, searchBarR.Y + 8f, cntW, 22f);
+                FillRound(g, cntR, 7f, matches.Count == 0 ? Color.FromArgb(darkMode ? 65 : 28, danger) : stagePane, border, 1f);
+                using (var cb = new SolidBrush(matches.Count == 0 ? danger : muted))
+                    g.DrawString(cntTxt, tinyFont, cb, cntR, fmtC);
+
+                if (hasQuery)
+                {
+                    var clrR = new RectangleF(searchBarR.Right - 28f, searchBarR.Y + 8f, 22f, 22f);
+                    bool clrHov = IsHover("langSearchClear", 0);
+                    FillRound(g, clrR, 7f, clrHov ? accentSoft : stagePane, clrHov ? accent : border, 1f);
+                    using (var xp = new Pen(clrHov ? accentText : muted, 1.55f) { StartCap = LineCap.Round })
+                    {
+                        float xcx = clrR.X + clrR.Width * 0.5f, xcy = clrR.Y + clrR.Height * 0.5f;
+                        g.DrawLine(xp, xcx - 3.6f, xcy - 3.6f, xcx + 3.6f, xcy + 3.6f);
+                        g.DrawLine(xp, xcx + 3.6f, xcy - 3.6f, xcx - 3.6f, xcy + 3.6f);
+                    }
+                    if (recordZones) AddZone(clrR, "langSearchClear", 0);
+                }
+
+                var gridCard = new RectangleF(rx, searchBarR.Bottom + 8f, rw, LogicalH - (searchBarR.Bottom + 8f) - 14f);
+                FillRound(g, gridCard, 12f, card, border, 1.05f);
+
+                if (matches.Count == 0)
+                {
+                    float emptyCy = gridCard.Y + gridCard.Height * 0.44f;
+                    DrawSearchIcon(g, gridCard.X + gridCard.Width * 0.5f, emptyCy - 24f, muted);
+                    g.DrawString(loc.LangSearchNoResult, itemFont, mutedB, new RectangleF(gridCard.X + 20f, emptyCy - 6f, gridCard.Width - 40f, 24f), fmtC);
+                    var resetBtnR = new RectangleF(gridCard.X + (gridCard.Width - 148f) * 0.5f, emptyCy + 26f, 148f, 32f);
+                    bool rbHov = IsHover("langSearchClear", 1);
+                    FillRound(g, resetBtnR, 9f, rbHov ? accent : accentSoft, accent, 1.2f);
+                    using (var rbb = new SolidBrush(rbHov ? accentInk : accentText))
+                        g.DrawString(loc.LangSearchClear, chipFont, rbb, resetBtnR, fmtC);
+                    if (recordZones) AddZone(resetBtnR, "langSearchClear", 1);
+                }
+                else
+                {
+                    const float padX = 10f, padY = 9f, cGap = 8f, rGap = 4f;
+                    float cw = (gridCard.Width - padX * 2f - cGap) / 2f;
+                    float ch = 38f;
+                    for (int mIdx = 0; mIdx < matches.Count; mIdx++)
+                    {
+                        int langId = matches[mIdx];
+                        int col = mIdx % 2, row = mIdx / 2;
+                        float ly = gridCard.Y + padY + row * (ch + rGap);
+                        if (ly + ch > gridCard.Bottom - 4f) break;
+                        var lr = new RectangleF(gridCard.X + padX + col * (cw + cGap), ly, cw, ch);
+                        bool sel = current.Lang == langId;
+                        bool hov = IsHover("lang", langId);
+                        bool kbFocus = (hasQuery || langKbNavActive) && mIdx == langHighlightIdx;
+                        FillRound(g, lr, 9f,
+                            sel ? accentSoft : hov ? cardHover : stagePane,
+                            sel ? accent : (hov || kbFocus) ? accent : border,
+                            sel ? 1.65f : (hov || kbFocus) ? 1.25f : 1f);
+
+                        string codeTxt = Locale.Codes[langId].ToUpperInvariant();
+                        float codeW = Math.Max(32f, g.MeasureString(codeTxt, tinyFont).Width + 10f);
+                        float rightEdge = lr.Right - 8f;
+                        if (sel)
+                        {
+                            DrawCheckIcon(g, rightEdge - 6f, lr.Y + lr.Height * 0.5f, accentText);
+                            rightEdge -= 16f;
+                        }
+                        var codeR = new RectangleF(rightEdge - codeW, lr.Y + (ch - 18f) * 0.5f, codeW, 18f);
+                        FillRound(g, codeR, 5f, sel ? accent : card, sel ? accent : border, 0.9f);
+                        using (var cb = new SolidBrush(sel ? accentInk : muted))
+                            g.DrawString(codeTxt, tinyFont, cb, codeR, fmtC);
+
+                        float textX = lr.X + 10f;
+                        float textW = Math.Max(40f, codeR.X - textX - 6f);
+                        Font scriptFont = GetLangScriptFont(langId);
+                        using (var nb = new SolidBrush(sel ? (darkMode ? Color.White : accentText) : ink))
+                            g.DrawString(Locale.NativeNames[langId], scriptFont, nb, new RectangleF(textX, lr.Y + 3f, textW, 19f), fmtL);
+                        using (var eb = new SolidBrush(sel ? (darkMode ? Color.FromArgb(228, 218, 210) : accentText) : muted))
+                            g.DrawString(Locale.EnglishNames[langId], noteFont, eb, new RectangleF(textX, lr.Y + 20f, textW, 15f), fmtL);
+                        if (recordZones) AddZone(lr, "lang", langId);
+                    }
+                }
+            }
+            else if (activeTab == 3 && activeSettingsPage == 2)
+            {
                 string[] hkNames =
                 {
                     "Studio", loc.ToggleHotkeyLabel, loc.ToolSnip, loc.ToolPin, loc.ToolOcr, loc.ToolColor, loc.ToolRuler,
@@ -2162,18 +2630,25 @@ sealed class StudioWindow : Form
                 float langY = sy0 + sRows * sh2 + (sRows - 1) * sRowGap + 7;
                 var langCard = new RectangleF(rx, langY, rw, 80);
                 FillRound(g, langCard, 12f, card, border, 1.05f);
-                g.DrawString(loc.LanguageSection, secFont, mutedB, new RectangleF(langCard.X + 14, langCard.Y + 6, 220, 16), fmtL);
-                float lw = (rw - 28 - 16) / 3f;
-                for (int i = 0; i < Locale.Count; i++)
-                {
-                    int col = i % 3, row = i / 3;
-                    var lr = new RectangleF(langCard.X + 14 + col * (lw + 8), langCard.Y + 26 + row * 25, lw, 22);
-                    bool sel = current.Lang == i, hov = IsHover("lang", i);
-                    FillRound(g, lr, 7f, sel ? accent : hov ? cardHover : stagePane, sel ? accent : border, 1f);
-                    using (var lb = new SolidBrush(sel ? accentInk : ink))
-                        g.DrawString(Locale.NativeNames[i], tinyFont, lb, lr, fmtC);
-                    if (recordZones) AddZone(lr, "lang", i);
-                }
+                g.DrawString(loc.LanguageSection, secFont, mutedB, new RectangleF(langCard.X + 14, langCard.Y + 7, 220, 18), fmtL);
+
+                string curLangBadge = Locale.NativeNames[current.Lang] + " · " + Locale.Codes[current.Lang].ToUpperInvariant();
+                Font curLangFont = GetLangScriptFont(current.Lang);
+                float curLangW = Math.Min(rw - 240f, Math.Max(84f, g.MeasureString(curLangBadge, curLangFont).Width + 18f));
+                var curPillR = new RectangleF(langCard.Right - 14f - curLangW, langCard.Y + 6f, curLangW, 20f);
+                FillRound(g, curPillR, 7f, accentSoft, accent, 1f);
+                using (var cpb = new SolidBrush(accentText))
+                    g.DrawString(curLangBadge, curLangFont, cpb, curPillR, fmtC);
+
+                var quickSearchR = new RectangleF(langCard.X + 14f, langCard.Y + 32f, rw - 28f, 36f);
+                bool qsHov = IsHover("openLangSearch", 0);
+                FillRound(g, quickSearchR, 9f, qsHov ? cardHover : stagePane, qsHov ? accent : border, qsHov ? 1.35f : 1.05f);
+                DrawSearchIcon(g, quickSearchR.X + 17f, quickSearchR.Y + quickSearchR.Height * 0.5f, qsHov ? accentText : muted);
+                using (var qsb = new SolidBrush(qsHov ? ink : muted))
+                    g.DrawString(loc.LangPickerHint, chipFont, qsb, new RectangleF(quickSearchR.X + 34f, quickSearchR.Y, quickSearchR.Width - 70f, quickSearchR.Height), fmtL);
+                using (var ab = new SolidBrush(qsHov ? accentText : muted))
+                    g.DrawString("→", chipFont, ab, new RectangleF(quickSearchR.Right - 30f, quickSearchR.Y, 22f, quickSearchR.Height), fmtC);
+                if (recordZones) AddZone(quickSearchR, "openLangSearch", 0);
             }
             else if (activeTab == 4)
             {
@@ -2712,7 +3187,7 @@ sealed class StudioWindow : Form
         if (tag == "showBones") { if (ShowBonesToggled != null) ShowBonesToggled(); return; }
         if (tag == "throwYarn") { if (ThrowYarnRequested != null) ThrowYarnRequested(); return; }
         if (tag == "quit") { HidePanel(); if (QuitRequested != null) QuitRequested(); return; }
-        if (tag == "tab") { activeTab = idx; recordingHotkey = 0; hotkeyWarning = ""; MarkStaticDirty(); return; }
+        if (tag == "tab") { activeTab = idx; recordingHotkey = 0; hotkeyWarning = ""; SyncLangSearchBox(false); MarkStaticDirty(); return; }
         if (tag == "group") { activeGroup = idx; MarkStaticDirty(); return; }
         if (tag == "theme") { if (ThemePicked != null) ThemePicked(idx); return; }
         if (tag == "power") { previewPower.Clear(); if (PowerOverridePicked != null) PowerOverridePicked(idx); return; }
@@ -2777,7 +3252,39 @@ sealed class StudioWindow : Form
         if (tag == "captureHide") { if (CaptureHideToggled != null) CaptureHideToggled(); return; }
         if (tag == "hideTyping") { if (HideTypingToggled != null) HideTypingToggled(); return; }
         if (tag == "bongoType") { if (BongoOnTypeToggled != null) BongoOnTypeToggled(); return; }
-        if (tag == "setPage") { activeSettingsPage = idx; recordingHotkey = 0; hotkeyWarning = ""; MarkStaticDirty(); return; }
+        if (tag == "setPage")
+        {
+            activeSettingsPage = idx;
+            recordingHotkey = 0;
+            hotkeyWarning = "";
+            if (idx == 1) { langHighlightIdx = String.IsNullOrEmpty(langSearchText) ? current.Lang : 0; langKbNavActive = false; }
+            SyncLangSearchBox(idx == 1);
+            MarkStaticDirty();
+            return;
+        }
+        if (tag == "openLangSearch")
+        {
+            activeTab = 3;
+            activeSettingsPage = 1;
+            recordingHotkey = 0;
+            hotkeyWarning = "";
+            langHighlightIdx = String.IsNullOrEmpty(langSearchText) ? current.Lang : 0;
+            langKbNavActive = false;
+            SyncLangSearchBox(true);
+            MarkStaticDirty();
+            return;
+        }
+        if (tag == "langSearchFocus") { SyncLangSearchBox(true); MarkStaticDirty(); return; }
+        if (tag == "langSearchClear")
+        {
+            langSearchBox.Text = "";
+            langSearchText = "";
+            langHighlightIdx = current.Lang;
+            langKbNavActive = false;
+            SyncLangSearchBox(true);
+            MarkStaticDirty();
+            return;
+        }
         if (tag == "donatePage") { activeDonatePage = idx == 1 ? 1 : 0; MarkStaticDirty(); return; }
         if (tag == "donateWiseRow" && idx >= 0 && idx < DonateInfo.WiseRows.Length) { CopyDonateValue(DonateInfo.WiseRows[idx].Value, "wise_" + idx); return; }
         if (tag == "donateSwiftRow" && idx >= 0 && idx < DonateInfo.SwiftRows.Length) { CopyDonateValue(DonateInfo.SwiftRows[idx].Value, "swift_" + idx); return; }
@@ -2856,15 +3363,17 @@ sealed class StudioWindow : Form
         }
     }
 
-    public Bitmap Snapshot(State s, int tab, bool darkMode, int actionPage = 0)
+    public Bitmap Snapshot(State s, int tab, bool darkMode, int actionPage = 0, string previewLangSearch = "")
     {
         current = s;
         activeGroup = Characters.GroupOf(s.Coat);
         RefreshCustomThumb();
         activeTab = tab;
         activeActionPage = (actionPage >= 0 && actionPage <= 2) ? actionPage : 0;
-        activeSettingsPage = actionPage == 1 ? 1 : 0;
+        activeSettingsPage = (actionPage >= 0 && actionPage <= 2) ? actionPage : 0;
         activeDonatePage = actionPage == 1 ? 1 : 0;
+        langSearchText = previewLangSearch ?? "";
+        langHighlightIdx = 0;
         copiedDonateKey = "";
         hoverTag = ""; hoverIndex = -1;
         recordingHotkey = 0;

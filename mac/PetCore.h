@@ -8,6 +8,7 @@ const double *pet_frame(double time, double dt, double x, double y, double width
 const char *pet_sounds(double time, int32_t coat);
 int32_t pet_count(void);
 int32_t pet_group(int32_t coat);
+int32_t pet_lang_count(void);
 // The result of pet_sounds and pet_text is valid until the next call of either.
 const char *pet_text(int32_t kind, int32_t index, int32_t language);
 enum { PetTextGroup, PetTextCharacter, PetTextSize, PetTextLanguage, PetTextSizeTitle, PetTextSound,

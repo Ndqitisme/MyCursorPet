@@ -12,7 +12,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Character core shared with the Windows app and the web embed. -->
-    <Compile Include="../src/Cat.cs;../src/Fur.cs;../src/Surface.cs;../src/Characters.cs;../src/Posture.cs;../src/Pursuit.cs;../src/Footwork.cs;../src/Movement.cs;../src/Gestures.cs;../src/Kitten.cs;../src/Keyboard.cs;../src/Accents.cs;../src/IdleToys.cs;../src/Locale.cs" LinkBase="core" />
+    <Compile Include="../src/Cat.cs;../src/Fur.cs;../src/Surface.cs;../src/Characters.cs;../src/Posture.cs;../src/Pursuit.cs;../src/Footwork.cs;../src/Movement.cs;../src/Gestures.cs;../src/Kitten.cs;../src/Keyboard.cs;../src/Accents.cs;../src/IdleToys.cs;../src/Locale.cs;../src/LocaleExtended.cs" LinkBase="core" />
     <Compile Include="../web/Drawing.cs;../web/PetFrame.cs" LinkBase="shared" />
   </ItemGroup>
 </Project>

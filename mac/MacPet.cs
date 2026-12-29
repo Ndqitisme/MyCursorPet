@@ -64,6 +64,9 @@ internal static class MacPet
     [UnmanagedCallersOnly(EntryPoint = "pet_group")]
     static int Group(int coat) { return Characters.Get(coat).Group; }
 
+    [UnmanagedCallersOnly(EntryPoint = "pet_lang_count")]
+    static int LangCount() { return Locale.Count; }
+
     [UnmanagedCallersOnly(EntryPoint = "pet_text")]
     static nint Text(int kind, int index, int language)
     {
