@@ -1461,11 +1461,23 @@ partial class DesktopCat : Form
         if (line.StartsWith("ocr_tr_endpoint=", StringComparison.Ordinal))
         {
             string ep = line.Substring(16).Trim();
-            if (ep.Length == 0
-                || ep.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-                || ep.StartsWith("http://localhost", StringComparison.OrdinalIgnoreCase)
-                || ep.StartsWith("http://127.0.0.1", StringComparison.OrdinalIgnoreCase))
-                ocrTranslateConfig.CustomEndpointUrl = ep;
+            if (ep.Length == 0)
+            {
+                ocrTranslateConfig.CustomEndpointUrl = "";
+            }
+            else
+            {
+                Uri u;
+                if (Uri.TryCreate(ep, UriKind.Absolute, out u))
+                {
+                    bool isHttps = string.Equals(u.Scheme, "https", StringComparison.OrdinalIgnoreCase);
+                    bool isLocalHttp = string.Equals(u.Scheme, "http", StringComparison.OrdinalIgnoreCase)
+                        && (string.Equals(u.Host, "localhost", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(u.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase));
+                    if (isHttps || isLocalHttp)
+                        ocrTranslateConfig.CustomEndpointUrl = ep;
+                }
+            }
             return true;
         }
         return false;

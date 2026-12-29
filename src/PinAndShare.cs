@@ -1416,6 +1416,11 @@ sealed class CaptureHistoryForm : Form
     int S(float px) { return Math.Max(1, (int)Math.Round(px * dpi)); }
 
     public CaptureHistoryForm(int lang, Action<Bitmap> annotateCb, Action<Bitmap, string> qrCb, Action<Bitmap> ocrCb = null, int theme = 0)
+        : this(lang, annotateCb, qrCb, ocrCb, theme, 0f)
+    {
+    }
+
+    public CaptureHistoryForm(int lang, Action<Bitmap> annotateCb, Action<Bitmap, string> qrCb, Action<Bitmap> ocrCb, int theme, float dpiOverride)
     {
         langId = lang;
         ui = SnipUiStrings.ForLang(lang);
@@ -1425,12 +1430,12 @@ sealed class CaptureHistoryForm : Form
         studioTheme = (theme >= 0 && theme <= 2) ? theme : 0;
         isDarkTheme = SnipThemePalette.DetectSystemDarkTheme();
         palette = SnipThemePalette.Create(isDarkTheme, studioTheme);
-        dpi = SnipOverlayFormV2.GetMonitorDpi(Cursor.Position);
+        dpi = dpiOverride > 0.5f ? Math.Max(1f, Math.Min(2.5f, dpiOverride)) : SnipOverlayFormV2.GetMonitorDpi(Cursor.Position);
 
         Text = ui.HistoryTitle;
         AutoScaleMode = AutoScaleMode.None;
         Rectangle work = Screen.FromPoint(Cursor.Position).WorkingArea;
-        int winW = Math.Min(work.Width - S(40), S(828));
+        int winW = Math.Min(work.Width - S(40), S(912));
         int winH = Math.Min(work.Height - S(40), S(520));
         ClientSize = new Size(Math.Max(S(560), winW), Math.Max(S(360), winH));
         StartPosition = FormStartPosition.CenterScreen;
@@ -1561,7 +1566,7 @@ sealed class CaptureHistoryForm : Form
             });
             return;
         }
-        int cardW = S(252);
+        int cardW = S(276);
         int cardH = S(186);
         int pad = S(8);
         int thumbW = cardW - pad * 2 - 2;
@@ -1571,7 +1576,44 @@ sealed class CaptureHistoryForm : Form
         int gap = S(4);
         Color cardBg = palette.IsDark ? palette.PanelSubtleBg : Color.White;
         Color secBg = palette.IsDark ? Color.FromArgb(255, 58, 62, 78) : Color.FromArgb(255, 240, 236, 230);
+        Color secHover = palette.IsDark ? Color.FromArgb(255, 72, 77, 96) : Color.FromArgb(255, 229, 224, 217);
+        Color secBorder = palette.IsDark ? Color.FromArgb(255, 76, 80, 98) : Color.FromArgb(255, 218, 212, 204);
         Color secFg = palette.TextPrimary;
+        Color priBg = palette.IsDark ? palette.Accent : palette.ActiveIcon;
+        Color priHover = palette.IsDark ? Color.FromArgb(255, 246, 160, 86) : Color.FromArgb(255, 198, 92, 24);
+        Color priFg = palette.IsDark ? Color.FromArgb(30, 21, 13) : Color.White;
+        Color delHover = palette.IsDark ? Color.FromArgb(255, 78, 36, 44) : Color.FromArgb(255, 250, 216, 220);
+
+        int delW = S(26);
+        string[] btnLabels = { ui.HistoryPinBtn, ui.HistoryCopyBtn, "OCR", "QR", ui.HistoryEditBtn };
+        int[] minW = new int[5];
+        int totalMin = 0;
+        for (int k = 0; k < 5; k++)
+        {
+            Size m = TextRenderer.MeasureText(btnLabels[k], fMiniBtn, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            minW[k] = m.Width + S(10);
+            totalMin += minW[k];
+        }
+        int availW = Math.Max(S(120), thumbW - delW - gap * 5);
+        int[] btnW = new int[5];
+        if (availW >= totalMin)
+        {
+            int extra = availW - totalMin;
+            int perBtn = extra / 5;
+            int rem = extra - perBtn * 5;
+            for (int k = 0; k < 5; k++)
+                btnW[k] = minW[k] + perBtn + (k < rem ? 1 : 0);
+        }
+        else
+        {
+            int acc = 0;
+            for (int k = 0; k < 5; k++)
+            {
+                btnW[k] = (k == 4) ? Math.Max(S(20), availW - acc) : Math.Max(S(20), (int)Math.Round((double)minW[k] * availW / totalMin));
+                acc += btnW[k];
+            }
+        }
+        int wPin = btnW[0], wCopy = btnW[1], ocrW = btnW[2], qrW = btnW[3], wEdit = btnW[4];
 
         flow.SuspendLayout();
         for (int i = 0; i < files.Count; i++)
@@ -1616,24 +1658,17 @@ sealed class CaptureHistoryForm : Form
                 AutoEllipsis = true
             };
 
-            int delW = S(26);
-            int qrW = S(32);
-            int ocrW = S(38);
-            int remW = thumbW - delW - qrW - ocrW - gap * 5;
-            int wPin = remW / 3;
-            int wCopy = remW / 3;
-            int wEdit = Math.Max(S(32), remW - wPin - wCopy);
             int bx = pad;
 
-            var bPin = MakeMiniBtn(ui.HistoryPinBtn, bx, btnY, wPin, btnH, fMiniBtn, palette.IsDark ? palette.Accent : palette.ActiveIcon, palette.IsDark ? Color.FromArgb(30, 21, 13) : Color.White);
+            var bPin = MakeMiniBtn(ui.HistoryPinBtn, bx, btnY, wPin, btnH, fMiniBtn, priBg, priHover, Color.Empty, priFg, dpi);
             bPin.Click += delegate { LoadAndRun(path, delegate(Bitmap b) { PinManager.PinBitmap(b, null, langId); }); };
             bx += wPin + gap;
 
-            var bCopy = MakeMiniBtn(ui.HistoryCopyBtn, bx, btnY, wCopy, btnH, fMiniBtn, secBg, secFg);
+            var bCopy = MakeMiniBtn(ui.HistoryCopyBtn, bx, btnY, wCopy, btnH, fMiniBtn, secBg, secHover, secBorder, secFg, dpi);
             bCopy.Click += delegate { LoadAndRun(path, delegate(Bitmap b) { try { Clipboard.SetImage(b); } catch (Exception) { } }); };
             bx += wCopy + gap;
 
-            var bOcr = MakeMiniBtn("OCR", bx, btnY, ocrW, btnH, fMiniBtn, secBg, secFg);
+            var bOcr = MakeMiniBtn("OCR", bx, btnY, ocrW, btnH, fMiniBtn, secBg, secHover, secBorder, secFg, dpi);
             bOcr.Click += delegate
             {
                 LoadAndRun(path, delegate(Bitmap b)
@@ -1644,15 +1679,15 @@ sealed class CaptureHistoryForm : Form
             };
             bx += ocrW + gap;
 
-            var bQr = MakeMiniBtn("QR", bx, btnY, qrW, btnH, fMiniBtn, secBg, secFg);
+            var bQr = MakeMiniBtn("QR", bx, btnY, qrW, btnH, fMiniBtn, secBg, secHover, secBorder, secFg, dpi);
             bQr.Click += delegate { LoadAndRun(path, delegate(Bitmap b) { if (onQrShare != null) onQrShare(new Bitmap(b), Path.GetFileName(path)); }); };
             bx += qrW + gap;
 
-            var bEdit = MakeMiniBtn(ui.HistoryEditBtn, bx, btnY, wEdit, btnH, fMiniBtn, secBg, secFg);
+            var bEdit = MakeMiniBtn(ui.HistoryEditBtn, bx, btnY, wEdit, btnH, fMiniBtn, secBg, secHover, secBorder, secFg, dpi);
             bEdit.Click += delegate { LoadAndRun(path, delegate(Bitmap b) { if (onAnnotate != null) onAnnotate(new Bitmap(b)); }); };
             bx += wEdit + gap;
 
-            var bDel = MakeMiniBtn("×", bx, btnY, delW, btnH, fMiniBtn, palette.CancelHoverBg, palette.CancelIcon);
+            var bDel = MakeMiniBtn("×", bx, btnY, delW, btnH, fMiniBtn, palette.CancelHoverBg, delHover, Color.Empty, palette.CancelIcon, dpi);
             bDel.Click += delegate
             {
                 string q = string.Format(CultureInfo.InvariantCulture, ui.HistoryDeleteConfirm, Path.GetFileName(path));
@@ -1666,21 +1701,82 @@ sealed class CaptureHistoryForm : Form
         flow.ResumeLayout();
     }
 
-    static Button MakeMiniBtn(string txt, int x, int y, int w, int h, Font f, Color bg, Color fg)
+    sealed class HistoryMiniButton : Control
     {
-        var b = new Button
+        readonly Color fillNormal, fillHover, borderCol, fgCol;
+        readonly float radiusPx;
+        bool hovered;
+        bool pressed;
+
+        public HistoryMiniButton(string txt, Rectangle bounds, Font f, Color bg, Color hoverBg, Color border, Color fg, float dpi)
         {
-            Text = txt,
-            UseMnemonic = false,
-            Bounds = new Rectangle(x, y, w, h),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = bg,
-            ForeColor = fg,
-            Font = f,
-            Cursor = Cursors.Hand
-        };
-        b.FlatAppearance.BorderSize = 0;
-        return b;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            DoubleBuffered = true;
+            Text = txt;
+            Bounds = bounds;
+            Font = f;
+            fillNormal = bg;
+            fillHover = hoverBg;
+            borderCol = border;
+            fgCol = fg;
+            radiusPx = Math.Max(3f, 6f * dpi);
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hovered = false; pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { pressed = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { pressed = false; Invalidate(); base.OnMouseUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Color hostBg = Parent != null ? Parent.BackColor : BackColor;
+            using (var brHost = new SolidBrush(hostBg))
+                g.FillRectangle(brHost, ClientRectangle);
+
+            Color fill = pressed ? fillHover : (hovered ? fillHover : fillNormal);
+            RectangleF pill = new RectangleF(0.5f, 0.5f, Math.Max(1f, Width - 1f), Math.Max(1f, Height - 1f));
+            float r = Math.Min(radiusPx, Math.Min(pill.Width, pill.Height) * 0.48f);
+            using (var gp = CreatePillPath(pill, r))
+            using (var br = new SolidBrush(fill))
+            {
+                g.FillPath(br, gp);
+                if (!borderCol.IsEmpty && borderCol.A > 0)
+                {
+                    using (var pen = new Pen(borderCol, 1f))
+                        g.DrawPath(pen, gp);
+                }
+            }
+
+            TextRenderer.DrawText(
+                g,
+                Text,
+                Font,
+                ClientRectangle,
+                fgCol,
+                Color.FromArgb(255, fill),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        }
+
+        static GraphicsPath CreatePillPath(RectangleF r, float radius)
+        {
+            var gp = new GraphicsPath();
+            float d = radius * 2f;
+            if (d <= 0.5f) { gp.AddRectangle(r); return gp; }
+            gp.AddArc(r.X, r.Y, d, d, 180f, 90f);
+            gp.AddArc(r.Right - d, r.Y, d, d, 270f, 90f);
+            gp.AddArc(r.Right - d, r.Bottom - d, d, d, 0f, 90f);
+            gp.AddArc(r.X, r.Bottom - d, d, d, 90f, 90f);
+            gp.CloseFigure();
+            return gp;
+        }
+    }
+
+    static HistoryMiniButton MakeMiniBtn(string txt, int x, int y, int w, int h, Font f, Color bg, Color hoverBg, Color border, Color fg, float dpi)
+    {
+        return new HistoryMiniButton(txt, new Rectangle(x, y, w, h), f, bg, hoverBg, border, fg, dpi);
     }
 
     static void LoadAndRun(string path, Action<Bitmap> act)
