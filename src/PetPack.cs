@@ -5,6 +5,7 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Text;
 
 // Stage 3 (Item 17): Portable .petpack ZIP Export/Import (built-in System.IO.Compression, zero external DLLs!)
@@ -25,6 +26,8 @@ sealed class PetPackManifest
     public int OutlineStyle = 0;
     public int CustomFurRgb = -1;
     public int CustomEyeRgb = -1;
+    public int CoatVariant = 0;
+    public int CustomMarkRgb = -1;
     public int ReactionMask = ReactionFlags.All;
     public int MarkerRgb = -1;
     public int MarkerSizeStep = 1;
@@ -243,6 +246,8 @@ static class PetPackManager
                     sw.WriteLine("outline=" + m.OutlineStyle.ToString(CultureInfo.InvariantCulture));
                     sw.WriteLine("furRgb=" + m.CustomFurRgb.ToString(CultureInfo.InvariantCulture));
                     sw.WriteLine("eyeRgb=" + m.CustomEyeRgb.ToString(CultureInfo.InvariantCulture));
+                    sw.WriteLine("coatVariant=" + m.CoatVariant.ToString(CultureInfo.InvariantCulture));
+                    sw.WriteLine("markRgb=" + m.CustomMarkRgb.ToString(CultureInfo.InvariantCulture));
                     sw.WriteLine("reactionMask=" + (m.ReactionMask & ReactionFlags.All).ToString(CultureInfo.InvariantCulture));
                     sw.WriteLine("markerRgb=" + m.MarkerRgb.ToString(CultureInfo.InvariantCulture));
                     sw.WriteLine("markerSize=" + m.MarkerSizeStep.ToString(CultureInfo.InvariantCulture));
@@ -339,6 +344,9 @@ static class PetPackManager
 
                 var m = new PetPackManifest { CursorSuite = new CustomCursorSuite() };
                 bool formatOk = false;
+                bool hasReactionMask = false;
+                bool hasCoatVarOrMark = false;
+                int rawReactionMask = ReactionFlags.All;
                 int lineCount = 0;
                 using (var sr = new StreamReader(new MemoryStream(manifestBytes), Encoding.UTF8))
                 {
@@ -368,7 +376,21 @@ static class PetPackManager
                         else if (k == "outline" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv <= 3) m.OutlineStyle = iv;
                         else if (k == "furRgb" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && (iv == -1 || (iv >= 0 && iv <= 0xFFFFFF))) m.CustomFurRgb = iv;
                         else if (k == "eyeRgb" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && (iv == -1 || (iv >= 0 && iv <= 0xFFFFFF))) m.CustomEyeRgb = iv;
-                        else if (k == "reactionMask" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv <= ReactionFlags.All) m.ReactionMask = iv;
+                        else if (k == "coatVariant")
+                        {
+                            hasCoatVarOrMark = true;
+                            if (int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv < Characters.CoatVariantCount) m.CoatVariant = iv;
+                        }
+                        else if (k == "markRgb")
+                        {
+                            hasCoatVarOrMark = true;
+                            if (int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && (iv == -1 || (iv >= 0 && iv <= 0xFFFFFF))) m.CustomMarkRgb = iv;
+                        }
+                        else if (k == "reactionMask" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv <= ReactionFlags.All)
+                        {
+                            hasReactionMask = true;
+                            rawReactionMask = iv;
+                        }
                         else if (k == "markerRgb" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && (iv == -1 || (iv >= 0 && iv <= 0xFFFFFF))) m.MarkerRgb = iv;
                         else if (k == "markerSize" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv) && iv >= 0 && iv <= 2) m.MarkerSizeStep = iv;
                         else if (k == "safeClearance") m.SafeClickClearance = v == "1";
@@ -389,6 +411,11 @@ static class PetPackManager
                     }
                 }
                 if (!formatOk) { errorMsg = PackErr(langId, 4); return false; }
+                if (hasReactionMask)
+                {
+                    bool isLegacy8Bit = !hasCoatVarOrMark && rawReactionMask <= 0xFF;
+                    m.ReactionMask = ReactionFlags.MigrateLegacyMask(rawReactionMask, isLegacy8Bit);
+                }
 
                 // Extract allowlisted cursor roles safely (bounded stream + magic validation + total 8 MB budget + atomic swap)
                 string[] exts = { ".ani", ".gif", ".cur", ".ico", ".png" };
@@ -499,6 +526,7 @@ static class PetPackManager
                 Name = "SnowballTest", Coat = Characters.Prismbara, Size = 3, PowerOverride = 13,
                 Theme = 1, CursorToy = CursorToys.PawPrint, WearGlasses = true,
                 ShadingMode = 1, OutlineStyle = 2, CustomFurRgb = 0x1188CC, CustomEyeRgb = 0x00E5FF,
+                CoatVariant = 2, CustomMarkRgb = 0x9C40D4,
                 ReactionMask = 0xAF, MarkerRgb = 0xE84B3C, MarkerSizeStep = 2, SafeClickClearance = true
             };
             ExportPack(packFile, m, curPng);
@@ -511,6 +539,7 @@ static class PetPackManager
                 loaded.CursorToy != CursorToys.PawPrint ||
                 loaded.ShadingMode != 1 || loaded.OutlineStyle != 2 ||
                 loaded.CustomFurRgb != 0x1188CC || loaded.CustomEyeRgb != 0x00E5FF ||
+                loaded.CoatVariant != 2 || loaded.CustomMarkRgb != 0x9C40D4 ||
                 loaded.ReactionMask != 0xAF || loaded.MarkerRgb != 0xE84B3C ||
                 loaded.MarkerSizeStep != 2 || !loaded.SafeClickClearance ||
                 string.IsNullOrEmpty(extracted) || !File.Exists(extracted))
@@ -534,9 +563,63 @@ static class PetPackManager
                 throw new InvalidDataException("PetPack v1 backward-compat import failed: " + err);
             if (loaded.Coat != 8 || loaded.ShadingMode != 0 || loaded.OutlineStyle != 0 ||
                 loaded.CustomFurRgb != -1 || loaded.CustomEyeRgb != -1 ||
+                loaded.CoatVariant != 0 || loaded.CustomMarkRgb != -1 ||
                 loaded.ReactionMask != ReactionFlags.All || loaded.MarkerRgb != -1 ||
                 loaded.MarkerSizeStep != 1 || loaded.SafeClickClearance)
                 throw new InvalidDataException("PetPack v1 defaults mismatch");
+
+            // Verify legacy v2 (without coatVariant/markRgb) defaults + out-of-range coatVariant/markRgb rejection
+            string v2LegacyPack = Path.Combine(dir, "legacy_v2_oob.petpack");
+            using (var fs = new FileStream(v2LegacyPack, FileMode.Create))
+            using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+            {
+                var me = zip.CreateEntry("manifest.txt");
+                using (var sw = new StreamWriter(me.Open(), Encoding.UTF8))
+                {
+                    sw.WriteLine("format=mycursorpet-pack-v2");
+                    sw.WriteLine("name=LegacyV2Oob");
+                    sw.WriteLine("coat=6");
+                    sw.WriteLine("coatVariant=99");
+                    sw.WriteLine("markRgb=99999999");
+                }
+            }
+            if (!ImportPackInternal(v2LegacyPack, isolatedPacks, 1, out loaded, out extracted, out err))
+                throw new InvalidDataException("PetPack v2 out-of-range import failed: " + err);
+            if (loaded.Coat != 6 || loaded.CoatVariant != 0 || loaded.CustomMarkRgb != -1)
+                throw new InvalidDataException("PetPack out-of-range coatVariant/markRgb was not ignored to default");
+
+            // Verify legacy v2 (without coatVariant/markRgb) reactionMask migration: 0xFF -> 0x1FF, 0x00 -> 0x00
+            string v2LegMaskOn = Path.Combine(dir, "legacy_v2_mask_on.petpack");
+            using (var fs = new FileStream(v2LegMaskOn, FileMode.Create))
+            using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+            {
+                var me = zip.CreateEntry("manifest.txt");
+                using (var sw = new StreamWriter(me.Open(), Encoding.UTF8))
+                {
+                    sw.WriteLine("format=mycursorpet-pack-v2");
+                    sw.WriteLine("name=LegacyV2MaskOn");
+                    sw.WriteLine("reactionMask=255");
+                }
+            }
+            if (!ImportPackInternal(v2LegMaskOn, isolatedPacks, 1, out loaded, out extracted, out err) ||
+                loaded.ReactionMask != ReactionFlags.All)
+                throw new InvalidDataException("PetPack legacy v2 reactionMask=255 did not migrate to 0x1FF");
+
+            string v2LegMaskZero = Path.Combine(dir, "legacy_v2_mask_zero.petpack");
+            using (var fs = new FileStream(v2LegMaskZero, FileMode.Create))
+            using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+            {
+                var me = zip.CreateEntry("manifest.txt");
+                using (var sw = new StreamWriter(me.Open(), Encoding.UTF8))
+                {
+                    sw.WriteLine("format=mycursorpet-pack-v2");
+                    sw.WriteLine("name=LegacyV2MaskZero");
+                    sw.WriteLine("reactionMask=0");
+                }
+            }
+            if (!ImportPackInternal(v2LegMaskZero, isolatedPacks, 1, out loaded, out extracted, out err) ||
+                loaded.ReactionMask != 0)
+                throw new InvalidDataException("PetPack legacy v2 reactionMask=0 was not preserved as 0");
 
             // Verify missing format=mycursorpet-pack-v1 is rejected
             string badPack = Path.Combine(dir, "bad.petpack");
@@ -611,10 +694,162 @@ static class PetPackManager
             }
             if (ImportPackInternal(overPack, isolatedPacks, 1, out loaded, out extracted, out err))
                 throw new InvalidDataException(">8 MB cursor budget pack was accepted instead of rejected");
+
+            RunCoatVariantPixelSelfTest();
         }
         finally
         {
             try { Directory.Delete(dir, true); } catch (Exception) { }
+        }
+    }
+
+    static int CountDiffPixels(int[] a, int[] b)
+    {
+        int diff = 0;
+        for (int i = 0; i < a.Length; i++)
+            if (a[i] != b[i]) diff++;
+        return diff;
+    }
+
+    static void RunCoatVariantPixelSelfTest()
+    {
+        // Verify PetLookOptions.IsDefault, Create overloads, clamping, and SameAs
+        if (!PetLookOptions.Default.IsDefault)
+            throw new InvalidDataException("PetLookOptions.Default.IsDefault must be true");
+        PetLookOptions v0 = PetLookOptions.Create(0, 0, -1, -1, 0, -1);
+        if (!v0.IsDefault || !v0.SameAs(PetLookOptions.Default))
+            throw new InvalidDataException("CoatVariant=0 without mark must equal Default");
+        PetLookOptions v1 = PetLookOptions.Create(0, 0, -1, -1, 1, -1);
+        if (v1.IsDefault || v1.SameAs(v0))
+            throw new InvalidDataException("CoatVariant=1 must not be Default or SameAs v0");
+        PetLookOptions vMark = PetLookOptions.Create(0, 0, -1, -1, 0, 0xCC4488);
+        if (vMark.IsDefault || vMark.SameAs(v0) || !vMark.HasCustomMark || vMark.CustomMarkRgb != 0xCC4488)
+            throw new InvalidDataException("CustomMarkRgb option mismatch");
+        PetLookOptions vClampHi = PetLookOptions.Create(0, 0, -1, -1, 99, -1);
+        PetLookOptions vClampLo = PetLookOptions.Create(0, 0, -1, -1, -5, -1);
+        if (vClampHi.CoatVariant != 2 || vClampLo.CoatVariant != 0)
+            throw new InvalidDataException("PetLookOptions.Create coatVariant clamping mismatch");
+
+        const int side = 192;
+        int[] bufDef = new int[side * side];
+        int[] buf0 = new int[side * side];
+        int[] buf1 = new int[side * side];
+        int[] buf2 = new int[side * side];
+        int[] bufCur = new int[side * side];
+        GCHandle pin = GCHandle.Alloc(bufCur, GCHandleType.Pinned);
+        try
+        {
+            using (var bmp = new Bitmap(side, side, side * 4, PixelFormat.Format32bppPArgb, pin.AddrOfPinnedObject()))
+            using (var gfx = Graphics.FromImage(bmp))
+            using (var cat = new Cat(2))
+            {
+                int[] testCoats =
+                {
+                    Characters.PawSiamese,
+                    Characters.PawWhite,
+                    Characters.PawBlack,
+                    Characters.RedFox,
+                    Characters.Solalion
+                };
+                Posture pose = Moves.Idle(0.15);
+                pose.yaw = -0.35;
+
+                for (int ci = 0; ci < testCoats.Length; ci++)
+                {
+                    int cid = testCoats[ci];
+
+                    Array.Clear(bufCur, 0, bufCur.Length);
+                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Default);
+                    Array.Copy(bufCur, bufDef, bufCur.Length);
+
+                    Array.Clear(bufCur, 0, bufCur.Length);
+                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Create(0, 0, -1, -1, 0, -1));
+                    Array.Copy(bufCur, buf0, bufCur.Length);
+
+                    int dDef0 = CountDiffPixels(bufDef, buf0);
+                    if (dDef0 != 0)
+                        throw new InvalidDataException("CoatVariant 0 differed from Default on coat " + cid + " (diff=" + dDef0 + ")");
+
+                    Array.Clear(bufCur, 0, bufCur.Length);
+                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Create(0, 0, -1, -1, 1, -1));
+                    Array.Copy(bufCur, buf1, bufCur.Length);
+
+                    Array.Clear(bufCur, 0, bufCur.Length);
+                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Create(0, 0, -1, -1, 2, -1));
+                    Array.Copy(bufCur, buf2, bufCur.Length);
+
+                    int d01 = CountDiffPixels(buf0, buf1);
+                    int d02 = CountDiffPixels(buf0, buf2);
+                    int d12 = CountDiffPixels(buf1, buf2);
+                    if (d01 <= 100 || d02 <= 100 || d12 <= 100)
+                        throw new InvalidDataException("CoatVariant pixel delta too small on coat " + cid + " (0v1=" + d01 + ", 0v2=" + d02 + ", 1v2=" + d12 + ")");
+
+                    // Return to CoatVariant 0 after rendering 1 & 2 -> must match Default 100% pixel-for-pixel (no stale state!)
+                    Array.Clear(bufCur, 0, bufCur.Length);
+                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Create(0, 0, -1, -1, 0, -1));
+                    int dReturn = CountDiffPixels(bufDef, bufCur);
+                    if (dReturn != 0)
+                        throw new InvalidDataException("Returning to CoatVariant 0 left stale state on coat " + cid + " (diff=" + dReturn + ")");
+                }
+
+                // Verify CustomMarkRgb alone AND combined CustomFurRgb + CustomMarkRgb across Soft/Flat/Velvet
+                PetLookOptions markOnly = PetLookOptions.Create(0, 0, -1, -1, 0, 0xD946EF);
+                PetLookOptions furAndMark = PetLookOptions.Create(2, 0, 0x2FA89B, -1, 1, 0xFFCC22);
+                Array.Clear(bufCur, 0, bufCur.Length);
+                cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, Characters.PawSiamese, pose, 0.5, false, 0, 0, PetLookOptions.Default);
+                Array.Copy(bufCur, bufDef, bufCur.Length);
+                Array.Clear(bufCur, 0, bufCur.Length);
+                cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, Characters.PawSiamese, pose, 0.5, false, 0, 0, markOnly);
+                if (CountDiffPixels(bufDef, bufCur) <= 100)
+                    throw new InvalidDataException("CustomMarkRgb had insufficient visible delta on PawSiamese");
+                Array.Copy(bufCur, buf1, bufCur.Length);
+                Array.Clear(bufCur, 0, bufCur.Length);
+                cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, Characters.PawSiamese, pose, 0.5, false, 0, 0, furAndMark);
+                if (CountDiffPixels(buf1, bufCur) <= 100 || CountDiffPixels(bufDef, bufCur) <= 100)
+                    throw new InvalidDataException("Combined CustomFurRgb + CustomMarkRgb had insufficient visible delta on PawSiamese");
+
+                // Verify ALL 7 previously-collapsing characters keep distinct V0/V1/V2 even when BOTH CustomFurRgb + CustomMarkRgb are set!
+                int[] geoCoats =
+                {
+                    Characters.Momonga, Characters.Kurimanju, Characters.Shisa,
+                    Characters.Furuhonya, Characters.Usagi, Characters.Rakko, Characters.Chloe
+                };
+                for (int gi = 0; gi < geoCoats.Length; gi++)
+                {
+                    int cid = geoCoats[gi];
+                    Array.Clear(bufCur, 0, bufCur.Length);
+                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Create(0, 0, 0x2FA89B, -1, 0, 0xFFCC22));
+                    Array.Copy(bufCur, buf0, bufCur.Length);
+                    Array.Clear(bufCur, 0, bufCur.Length);
+                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Create(0, 0, 0x2FA89B, -1, 1, 0xFFCC22));
+                    Array.Copy(bufCur, buf1, bufCur.Length);
+                    Array.Clear(bufCur, 0, bufCur.Length);
+                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Create(0, 0, 0x2FA89B, -1, 2, 0xFFCC22));
+                    Array.Copy(bufCur, buf2, bufCur.Length);
+                    int g01 = CountDiffPixels(buf0, buf1), g02 = CountDiffPixels(buf0, buf2), g12 = CountDiffPixels(buf1, buf2);
+                    if (g01 <= 100 || g02 <= 100 || g12 <= 100)
+                        throw new InvalidDataException("CustomFur+CustomMark collapsed coat variants on coat " + cid + " (0v1=" + g01 + ", 0v2=" + g02 + ", 1v2=" + g12 + ")");
+                }
+
+                // Verify GoldenDog, Chiikawa, PawBlack show strong visible CustomMarkRgb delta (>= 200px)
+                int[] markCoats = { Characters.GoldenDog, Characters.Chiikawa, Characters.PawBlack };
+                for (int mi = 0; mi < markCoats.Length; mi++)
+                {
+                    int cid = markCoats[mi];
+                    Array.Clear(bufCur, 0, bufCur.Length);
+                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Default);
+                    Array.Copy(bufCur, bufDef, bufCur.Length);
+                    Array.Clear(bufCur, 0, bufCur.Length);
+                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, markOnly);
+                    int md = CountDiffPixels(bufDef, bufCur);
+                    if (md < 200)
+                        throw new InvalidDataException("CustomMarkRgb visible delta too small on coat " + cid + " (diff=" + md + ")");
+                }
+            }
+        }
+        finally
+        {
+            pin.Free();
         }
     }
 }

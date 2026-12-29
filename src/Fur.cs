@@ -14,6 +14,7 @@ internal sealed partial class Cat
     }
 
     const int Siamese = Characters.PawSiamese;
+    int coatVar;
     int fur, stripe, seam, iris, lid, border, pupil, muzzle, peach, apricot, shadeLo, shadeHi, accCol, accCol2, accCol3;
     V leftEye, rightEye, brow, bodyFwd, bodyAcr;
     double eyeSize, invLen, invHead, velvetHiK, velvetLoK;
@@ -57,6 +58,10 @@ internal sealed partial class Cat
         if (coat == Characters.PawBlack || coat == Characters.SantaPaws)
             shadeHi = RGB(0x52487a); // Silky moonlight-violet velvet highlight!
 
+        coatVar = look.CoatVariant >= 0 && look.CoatVariant < Characters.CoatVariantCount ? look.CoatVariant : 0;
+        if (coatVar != 0)
+            ApplyCoatVariantPalette();
+
         if (look.HasCustomFur)
         {
             fur = RGB(look.CustomFurRgb);
@@ -82,6 +87,8 @@ internal sealed partial class Cat
             iris = RGB(look.CustomEyeRgb);
             if (darkCoat) lid = iris;
         }
+        if (look.HasCustomMark)
+            ApplyCustomMarkPalette();
 
         bool isChiikawa = spec.Face == FaceKind.Chiikawa;
         bool isSnowball = spec.Face == FaceKind.Snowball;
@@ -312,7 +319,655 @@ internal sealed partial class Cat
                 tailBase[j] = f > .855 || Ease.Fraction(f * 4.6 + .11) < .33 ? stripe : fur;
             }
         }
+        if (coatVar != 0 || look.HasCustomMark)
+            ApplyCoatVariantTail();
         for (int leg = 0; leg < 4; leg++) legSole[leg] = -pawAxes[leg].up.z;
+    }
+
+    static bool IsOtherClassicCat(int id)
+    {
+        return id == Characters.PawBlack || id == Characters.PawOrange ||
+               id == Characters.PawCalico || id == Characters.PawSilver ||
+               id == Characters.PawTabby || id == Characters.SantaPaws;
+    }
+
+    static double ColorLuma(int argb)
+    {
+        return 0.299 * ((argb >> 16) & 255) + 0.587 * ((argb >> 8) & 255) + 0.114 * (argb & 255);
+    }
+
+    void ApplyCoatVariantPalette()
+    {
+        // Group 0: Classic 8 Cats
+        if (coat == Siamese)
+        {
+            if (coatVar == 1)
+            {
+                // Lynx Point Siamese: luminous light cream base + silver-slate tabby points + crisp bright whisker pads
+                fur = RGB(0xf7f1e6);
+                stripe = RGB(0x5c6270);
+                muzzle = RGB(0xfdfaf4);
+                shadeLo = RGB(0xd2ccbf);
+                shadeHi = RGB(0xffffff);
+                seam = RGB(0x5e6472);
+                border = RGB(0x7a8090);
+                lid = RGB(0x88c8f5);
+            }
+            else
+            {
+                // Star Point Siamese: frosty alabaster-pearl coat + elegant lilac-grey points + snow forehead star
+                fur = RGB(0xf9f5fb);
+                stripe = RGB(0x86759a);
+                muzzle = RGB(0xfcf9fe);
+                shadeLo = RGB(0xd5cbe0);
+                shadeHi = RGB(0xffffff);
+                seam = RGB(0x6c5d80);
+                border = RGB(0x7d7091);
+                lid = RGB(0xa8c8ff);
+            }
+            return;
+        }
+        if (coat == Characters.PawWhite)
+        {
+            if (coatVar == 1)
+            {
+                // Pure Snow White: spotless pearlescent white (heart removed, front-paw AO preserved)
+                fur = RGB(0xfcfdff);
+                shadeLo = RGB(0xcfd6ea);
+                shadeHi = RGB(0xffffff);
+                seam = RGB(0x747b92);
+                border = RGB(0x7c839c);
+                peach = RGB(0xffb4c0);
+                iris = RGB(0x46c4d8);
+            }
+            else
+            {
+                // Turkish Van: pristine warm-white body with warm amber-peach ear & tail patches
+                fur = RGB(0xfffdf9);
+                apricot = RGB(0xf28d46);
+                stripe = RGB(0xd46a28);
+                shadeLo = RGB(0xded5cc);
+                shadeHi = RGB(0xffffff);
+                seam = RGB(0x7c6c65);
+                border = RGB(0x88766e);
+                iris = RGB(0x45b8c8);
+            }
+            return;
+        }
+        if (IsOtherClassicCat(coat))
+        {
+            if (coatVar == 1)
+            {
+                // Tuxedo / White Socks & Chest Bib
+                if (coat == Characters.PawBlack || coat == Characters.SantaPaws)
+                {
+                    fur = RGB(0x1b1a28);
+                    stripe = RGB(0xfbfaf6);
+                    shadeHi = RGB(0x524c7a);
+                }
+                else if (coat == Characters.PawCalico)
+                {
+                    fur = RGB(0xfff7ea);
+                    apricot = RGB(0xeb7e34);
+                    stripe = RGB(0x2c2533);
+                }
+            }
+            else
+            {
+                // Blaze Forehead Star & Dorsal Tabby Saddle
+                if (coat == Characters.PawBlack || coat == Characters.SantaPaws)
+                {
+                    fur = RGB(0x232236);
+                    stripe = RGB(0x7d82a3);
+                    shadeLo = RGB(0x100f1c);
+                    shadeHi = RGB(0x64628f);
+                    seam = RGB(0x4e4b6b);
+                    border = RGB(0xf6f6f3);
+                }
+                else if (coat == Characters.PawOrange)
+                {
+                    fur = RGB(0xf2822d);
+                    stripe = RGB(0x8f3812);
+                    shadeLo = RGB(0xb84c18);
+                    shadeHi = RGB(0xffe2b5);
+                }
+                else if (coat == Characters.PawCalico)
+                {
+                    fur = RGB(0xfcf0d8);
+                    apricot = RGB(0xe66f28);
+                    stripe = RGB(0x2c2230);
+                }
+                else if (coat == Characters.PawSilver)
+                {
+                    fur = RGB(0xd6dee8);
+                    stripe = RGB(0x343c4d);
+                    shadeLo = RGB(0x8c97ab);
+                }
+                else if (coat == Characters.PawTabby)
+                {
+                    fur = RGB(0xc99a67);
+                    stripe = RGB(0x3c2218);
+                    shadeLo = RGB(0x8a5e3a);
+                }
+            }
+            return;
+        }
+
+        // Group 4: 6 Wild 3D Animals (1 = Winter / Snow, 2 = Sunset / Deep Natural)
+        if (spec.Group == 4)
+        {
+            if (coat == Characters.RedFox)
+            {
+                if (coatVar == 1)
+                {
+                    // Arctic Fox: silvery snow-white winter coat + soft ice-grey paws & dorsal frost
+                    fur = RGB(0xf1f5fb);
+                    stripe = RGB(0x8f9db5);
+                    accCol = RGB(0xffffff);
+                    accCol2 = RGB(0x8f9db5);
+                    iris = RGB(0x5ebdf0);
+                    shadeLo = RGB(0xc0cde0);
+                    shadeHi = RGB(0xffffff);
+                    seam = RGB(0x6c7a91);
+                    border = RGB(0x7c8aa3);
+                    velvetHiK = 0.08;
+                    velvetLoK = 0.24;
+                }
+                else
+                {
+                    // Cross Fox: toasted russet-gold coat + iconic dark charcoal dorsal cross & stockings
+                    fur = RGB(0xc96b30);
+                    stripe = RGB(0x221a1c);
+                    accCol = RGB(0xf2e4d0);
+                    accCol2 = RGB(0x221a1c);
+                    iris = RGB(0xf7aa28);
+                    shadeLo = RGB(0x873b14);
+                    shadeHi = RGB(0xeb985c);
+                    seam = RGB(0x542410);
+                    border = RGB(0xf6f6f3);
+                }
+            }
+            else if (coat == Characters.RedPanda)
+            {
+                if (coatVar == 1)
+                {
+                    // Cream-Snow Winter Red Panda
+                    fur = RGB(0xebd6bc);
+                    stripe = RGB(0x75594c);
+                    accCol = RGB(0xffffff);
+                    accCol2 = RGB(0xbd8d6b);
+                    shadeLo = RGB(0xc6ad90);
+                    shadeHi = RGB(0xfffdf8);
+                    seam = RGB(0x7a6052);
+                    border = RGB(0x856d60);
+                    velvetHiK = 0.14;
+                }
+                else
+                {
+                    // Deep Chestnut Autumn Red Panda
+                    fur = RGB(0x8c2a1b);
+                    stripe = RGB(0x1c1110);
+                    accCol = RGB(0xfcecd8);
+                    accCol2 = RGB(0x59180f);
+                    shadeLo = RGB(0x54170e);
+                    shadeHi = RGB(0xc45436);
+                    seam = RGB(0x3a130d);
+                    border = RGB(0xf6f6f3);
+                }
+            }
+            else if (coat == Characters.CoralCrab)
+            {
+                if (coatVar == 1)
+                {
+                    // Sea-Pearl Turquoise Crab
+                    fur = RGB(0x39b6c4);
+                    stripe = RGB(0xebfcff);
+                    accCol = RGB(0x2899a8);
+                    accCol2 = RGB(0xbbf5fa);
+                    shadeLo = RGB(0x1b6f7d);
+                    shadeHi = RGB(0x9ff2f8);
+                    seam = RGB(0x185561);
+                    border = RGB(0x567e8a);
+                }
+                else
+                {
+                    // Deep Crimson Coral Crab with Burnished Gold Trim
+                    fur = RGB(0x9e1b2a);
+                    stripe = RGB(0xffe0a3);
+                    accCol = RGB(0xb82433);
+                    accCol2 = RGB(0xf7c242);
+                    shadeLo = RGB(0x610d17);
+                    shadeHi = RGB(0xe04858);
+                    seam = RGB(0x4f0c14);
+                    border = RGB(0xf6f6f3);
+                }
+            }
+            else if (coat == Characters.GoldenDog)
+            {
+                if (coatVar == 1)
+                {
+                    // Platinum Cream Golden Retriever
+                    fur = RGB(0xf5e8cf);
+                    stripe = RGB(0xd4bc92);
+                    accCol = RGB(0xfffdf6);
+                    accCol2 = RGB(0xdfd0b2);
+                    shadeLo = RGB(0xcfbba0);
+                    shadeHi = RGB(0xffffff);
+                    seam = RGB(0x8a7962);
+                    border = RGB(0x877b6a);
+                    velvetHiK = 0.10;
+                }
+                else
+                {
+                    // Mahogany Field Golden Retriever
+                    fur = RGB(0xb85822);
+                    stripe = RGB(0x7a3210);
+                    accCol = RGB(0xe69e58);
+                    accCol2 = RGB(0x994218);
+                    shadeLo = RGB(0x7a3510);
+                    shadeHi = RGB(0xe88e50);
+                    seam = RGB(0x57240b);
+                    border = RGB(0xf6f6f3);
+                }
+            }
+            else if (coat == Characters.Capybara)
+            {
+                if (coatVar == 1)
+                {
+                    // Bright Honey Capybara + Lemon Yuzu
+                    fur = RGB(0xd1a264);
+                    stripe = RGB(0x8f6234);
+                    accCol = RGB(0xffd84a);
+                    accCol2 = RGB(0x5ac458);
+                    shadeLo = RGB(0x9e7442);
+                    shadeHi = RGB(0xf4d4a0);
+                    seam = RGB(0x6e4c27);
+                    border = RGB(0x7a5c3b);
+                }
+                else
+                {
+                    // Dark Espresso-Chocolate Capybara + Tangerine Yuzu
+                    fur = RGB(0x5c3a26);
+                    stripe = RGB(0x2e1b11);
+                    accCol = RGB(0xff8a24);
+                    accCol2 = RGB(0x2e8f3b);
+                    shadeLo = RGB(0x362014);
+                    shadeHi = RGB(0x8f6043);
+                    seam = RGB(0x26150d);
+                    border = RGB(0xf6f6f3);
+                }
+            }
+            else if (coat == Characters.Penguin)
+            {
+                if (coatVar == 1)
+                {
+                    // Arctic Silver-Neck Penguin
+                    fur = RGB(0x566c8c);
+                    stripe = RGB(0xf8fbff);
+                    accCol = RGB(0xf0a054);
+                    accCol2 = RGB(0xdceeff);
+                    shadeLo = RGB(0x364864);
+                    shadeHi = RGB(0xa2bee6);
+                    seam = RGB(0x2a3a52);
+                    border = RGB(0xf6f6f3);
+                }
+                else
+                {
+                    // Royal Midnight-Blue & Burnished Gold Penguin
+                    fur = RGB(0x131d3a);
+                    stripe = RGB(0xfffdf5);
+                    accCol = RGB(0xff7d1a);
+                    accCol2 = RGB(0xffc924);
+                    shadeLo = RGB(0x090f24);
+                    shadeHi = RGB(0x364d88);
+                    seam = RGB(0x1e2c52);
+                    border = RGB(0xf6f6f3);
+                }
+            }
+            return;
+        }
+
+        // Group 1: 8 Chiikawa Characters (1 = Pastel / Moonlight, 2 = Golden / Rich Contrast)
+        if (spec.Group == 1)
+        {
+            if (coatVar == 1)
+            {
+                switch (coat)
+                {
+                    case Characters.Chiikawa:
+                        fur = RGB(0xffedf4); shadeLo = RGB(0xe8c7d5); accCol = RGB(0xff8ab4); border = RGB(0x543c47); break;
+                    case Characters.Hachiware:
+                        fur = RGB(0xfaf8ff); stripe = RGB(0x9b92e8); accCol = stripe; shadeLo = RGB(0xdad4f2); seam = RGB(0x564e82); border = RGB(0x463f6e); break;
+                    case Characters.Usagi:
+                        fur = RGB(0xf1f7d4); stripe = RGB(0xfffefa); shadeLo = RGB(0xd0deb0); accCol = RGB(0xff9ec8); break;
+                    case Characters.Momonga:
+                        fur = RGB(0xf8f6ff); stripe = RGB(0xb8a4f8); accCol = RGB(0xd8ccff); accCol2 = stripe; shadeLo = RGB(0xd8d2f0); break;
+                    case Characters.Rakko:
+                        fur = RGB(0xf5eef8); stripe = RGB(0x5c4a66); shadeLo = RGB(0xd8cce0); accCol = RGB(0xffffff); accCol2 = RGB(0xb8a0f0); accCol3 = RGB(0x6e597a); break;
+                    case Characters.Kurimanju:
+                        fur = RGB(0xfcf2e8); stripe = RGB(0xa87690); accCol = stripe; shadeLo = RGB(0xe0cbd4); break;
+                    case Characters.Shisa:
+                        fur = RGB(0xfff4ea); stripe = RGB(0xf29eb4); accCol = stripe; accCol2 = RGB(0xdc7c98); shadeLo = RGB(0xe8d0d4); break;
+                    case Characters.Furuhonya:
+                        fur = RGB(0xf4ecff); stripe = RGB(0xc28ef0); accCol = stripe; accCol2 = RGB(0x9f68d6); shadeLo = RGB(0xdac8f0); break;
+                }
+            }
+            else
+            {
+                switch (coat)
+                {
+                    case Characters.Chiikawa:
+                        fur = RGB(0xfff0c8); shadeLo = RGB(0xdeb874); seam = RGB(0x6b4b24); border = RGB(0x52391c); accCol = RGB(0xf59e38); break;
+                    case Characters.Hachiware:
+                        fur = RGB(0xfff9ea); stripe = RGB(0x26599e); accCol = stripe; shadeLo = RGB(0xd4dcef); seam = RGB(0x1c3d6e); border = RGB(0x1c3252); break;
+                    case Characters.Usagi:
+                        fur = RGB(0xffd86b); stripe = RGB(0xfff7dc); shadeLo = RGB(0xd69d2c); seam = RGB(0x6b4714); border = RGB(0x54360e); accCol = RGB(0xf26b8a); break;
+                    case Characters.Momonga:
+                        fur = RGB(0xfffaf0); stripe = RGB(0x2b8ec9); accCol = RGB(0x7bc8f6); accCol2 = stripe; shadeLo = RGB(0xc8deee); break;
+                    case Characters.Rakko:
+                        fur = RGB(0xecd098); stripe = RGB(0x261712); shadeLo = RGB(0xc49f60); accCol = RGB(0xfff8e6); accCol2 = RGB(0xffbe24); accCol3 = RGB(0x5e3418); break;
+                    case Characters.Kurimanju:
+                        fur = RGB(0xf7dca0); stripe = RGB(0x6e3514); accCol = stripe; shadeLo = RGB(0xcfa462); break;
+                    case Characters.Shisa:
+                        fur = RGB(0xffe4a8); stripe = RGB(0xd94b1e); accCol = stripe; accCol2 = RGB(0xa82e10); shadeLo = RGB(0xd4a462); break;
+                    case Characters.Furuhonya:
+                        fur = RGB(0xffe6e0); stripe = RGB(0xd13b64); accCol = stripe; accCol2 = RGB(0x9e1f45); shadeLo = RGB(0xdcb4be); break;
+                }
+            }
+            return;
+        }
+
+        // Group 2: 8 The Secret Life of Pets Characters (1 = Pastel / Moonlight, 2 = Golden / Rich Contrast)
+        if (spec.Group == 2)
+        {
+            if (coatVar == 1)
+            {
+                switch (coat)
+                {
+                    case Characters.Snowball:
+                        fur = RGB(0xf5f4ff); shadeLo = RGB(0xbec0e2); accCol = RGB(0x5ec7d4); accCol2 = RGB(0x7ae2b8); accCol3 = RGB(0xd8a8e0); seam = RGB(0x888ab2); border = RGB(0x8486ad); break;
+                    case Characters.Max:
+                        fur = RGB(0xfffdf8); stripe = RGB(0xd89d72); shadeLo = RGB(0xdad2ca); accCol = RGB(0x5ec4e8); accCol2 = RGB(0xffe07d); break;
+                    case Characters.Duke:
+                        fur = RGB(0xa68b76); stripe = RGB(0x705948); muzzle = RGB(0xc9b29d); shadeLo = RGB(0x6b5647); shadeHi = RGB(0xd8c6b6); accCol = RGB(0x45536b); accCol2 = RGB(0xe8d59a); break;
+                    case Characters.Gidget:
+                        fur = RGB(0xfff7fc); shadeLo = RGB(0xdccce0); accCol = RGB(0xc28af0); accCol2 = RGB(0x9a62cc); seam = RGB(0x9282a8); border = RGB(0x8d7da4); break;
+                    case Characters.Chloe:
+                        fur = RGB(0xa8afc4); stripe = RGB(0x848ca6); muzzle = RGB(0xc4cadb); shadeLo = RGB(0x7a829c); shadeHi = RGB(0xd8def0); accCol = RGB(0xe6b4c8); break;
+                    case Characters.Mel:
+                        fur = RGB(0xf5e8d4); stripe = RGB(0x7a655e); muzzle = stripe; shadeLo = RGB(0xd0bfa8); shadeHi = RGB(0xfffaf2); accCol = RGB(0x629ad6); break;
+                    case Characters.Buddy:
+                        fur = RGB(0x444558); stripe = RGB(0xecd09e); muzzle = stripe; shadeLo = RGB(0x2a2b3a); shadeHi = RGB(0x7c7e9c); accCol = RGB(0x8d84e8); break;
+                    case Characters.Norman:
+                        fur = RGB(0xfffcf8); stripe = RGB(0xf2a874); accCol = RGB(0x5c5362); accCol2 = RGB(0xfcb8c6); shadeLo = RGB(0xdcd4d2); break;
+                }
+            }
+            else
+            {
+                switch (coat)
+                {
+                    case Characters.Snowball:
+                        fur = RGB(0xfff5dc); shadeLo = RGB(0xd4bc8e); accCol = RGB(0xffa812); accCol2 = RGB(0x28b866); accCol3 = RGB(0xe88a96); seam = RGB(0x968262); border = RGB(0x8a7656); break;
+                    case Characters.Max:
+                        fur = RGB(0xfff7e8); stripe = RGB(0x8a3210); shadeLo = RGB(0xd2bfa8); accCol = RGB(0xd9363e); accCol2 = RGB(0xffc824); break;
+                    case Characters.Duke:
+                        fur = RGB(0x5c2e14); stripe = RGB(0x2d1407); muzzle = RGB(0x995826); shadeLo = RGB(0x2b1206); shadeHi = RGB(0xc47e42); accCol = RGB(0x8f1d24); accCol2 = RGB(0xffcf33); border = RGB(0xf6f6f3); break;
+                    case Characters.Gidget:
+                        fur = RGB(0xfff3d8); shadeLo = RGB(0xd6be94); accCol = RGB(0xe62e7a); accCol2 = RGB(0xffb824); seam = RGB(0x96805e); border = RGB(0x8d7756); break;
+                    case Characters.Chloe:
+                        fur = RGB(0x454f66); stripe = RGB(0x2e364a); muzzle = RGB(0x626f8a); shadeLo = RGB(0x252c3d); shadeHi = RGB(0x7c8aa8); accCol = RGB(0xf08ca4); border = RGB(0xf6f6f3); velvetHiK = 0.36; break;
+                    case Characters.Mel:
+                        fur = RGB(0xdba968); stripe = RGB(0x261a16); muzzle = stripe; shadeLo = RGB(0xa87a3e); shadeHi = RGB(0xf7d8a4); accCol = RGB(0xb83828); break;
+                    case Characters.Buddy:
+                        fur = RGB(0x100e16); stripe = RGB(0xf09226); muzzle = stripe; shadeLo = RGB(0x06050a); shadeHi = RGB(0x4c4266); accCol = RGB(0xd9382e); accCol2 = RGB(0xffcf36); break;
+                    case Characters.Norman:
+                        fur = RGB(0xfff8ec); stripe = RGB(0xd95f14); accCol = RGB(0x141012); accCol2 = RGB(0xf794a8); shadeLo = RGB(0xd4c2b2); break;
+                }
+            }
+            return;
+        }
+
+        // Group 3: 12 Superheroes (1 = Moonlight / Pastel Suit, 2 = Golden Prestige / Rich Contrast Suit)
+        if (spec.Group == 3)
+        {
+            if (coatVar == 1)
+            {
+                switch (coat)
+                {
+                    case Characters.Voltpaw:   fur = RGB(0xfff2d8); stripe = RGB(0x6f68c9); accCol = RGB(0x8cd4ff); accCol2 = RGB(0xffe066); break;
+                    case Characters.Emberfox:  fur = RGB(0xf5a06e); stripe = RGB(0x525a75); accCol = RGB(0xff8a7a); accCol2 = RGB(0xffd078); break;
+                    case Characters.Frostbun:  fur = RGB(0xffffff); stripe = RGB(0x6cc4d9); accCol = RGB(0xb8e6ff); accCol2 = RGB(0xe8d4ff); accCol3 = RGB(0xf4fbff); break;
+                    case Characters.Bouldor:   fur = RGB(0xc99c7c); stripe = RGB(0x58a88c); accCol = RGB(0xf2b078); accCol2 = RGB(0xffe296); break;
+                    case Characters.Duskclaw:  fur = RGB(0xc4c2d8); stripe = RGB(0x4c4478); accCol = RGB(0x9c86f0); accCol2 = RGB(0x9ef5d0); break;
+                    case Characters.Novahound: fur = RGB(0xfff9f0); stripe = RGB(0x4eaec4); accCol = RGB(0xff9ec4); accCol2 = RGB(0xffe588); break;
+                    case Characters.Tideguin:  fur = RGB(0x4e75a8); stripe = RGB(0x4ba8d8); accCol = RGB(0x8ef5ff); accCol2 = RGB(0xffc078); break;
+                    case Characters.Bloompan:  fur = RGB(0xe89468); stripe = RGB(0x62bd8c); accCol = RGB(0xffa6cc); accCol2 = RGB(0xc8f5a2); break;
+                    case Characters.Galewolf:  fur = RGB(0xf5f9ff); stripe = RGB(0x4e96a8); accCol = RGB(0x7ef2cc); accCol2 = RGB(0xe0fff6); break;
+                    case Characters.Solalion:  fur = RGB(0xfff0c4); stripe = RGB(0xd96c82); accCol = RGB(0xffd266); accCol2 = RGB(0xfff7c8); break;
+                    case Characters.Pulsechip: fur = RGB(0xfff0e0); stripe = RGB(0x5a5096); accCol = RGB(0xff82be); accCol2 = RGB(0x7ef2ff); break;
+                    case Characters.Prismbara: fur = RGB(0xc9a482); stripe = RGB(0x8c68c9); accCol = RGB(0xdfa6ff); accCol2 = RGB(0x9ef5ff); break;
+                }
+            }
+            else
+            {
+                switch (coat)
+                {
+                    case Characters.Voltpaw:   fur = RGB(0xffd06e); stripe = RGB(0x1b1636); accCol = RGB(0xffbe14); accCol2 = RGB(0xfff08a); break;
+                    case Characters.Emberfox:  fur = RGB(0xd9461a); stripe = RGB(0x16141c); accCol = RGB(0xff9d1a); accCol2 = RGB(0xffe052); break;
+                    case Characters.Frostbun:  fur = RGB(0xffffff); stripe = RGB(0x154082); accCol = RGB(0xffca3a); accCol2 = RGB(0x9ce8ff); accCol3 = RGB(0xfff7db); break;
+                    case Characters.Bouldor:   fur = RGB(0x8f5632); stripe = RGB(0x124734); accCol = RGB(0xffb824); accCol2 = RGB(0xffe680); break;
+                    case Characters.Duskclaw:  fur = RGB(0x5e5870); stripe = RGB(0x100d1a); accCol = RGB(0xf2b528); accCol2 = RGB(0x54e8a0); break;
+                    case Characters.Novahound: fur = RGB(0xfff0cc); stripe = RGB(0x0a4a54); accCol = RGB(0xffc41f); accCol2 = RGB(0xf2467c); break;
+                    case Characters.Tideguin:  fur = RGB(0x0e2046); stripe = RGB(0x103278); accCol = RGB(0xffc224); accCol2 = RGB(0x00e5ff); break;
+                    case Characters.Bloompan:  fur = RGB(0xb53c1a); stripe = RGB(0x0e5c34); accCol = RGB(0xffbd2e); accCol2 = RGB(0xff5e9c); break;
+                    case Characters.Galewolf:  fur = RGB(0xdce6f2); stripe = RGB(0x112d38); accCol = RGB(0xffc62e); accCol2 = RGB(0x4ef5c0); break;
+                    case Characters.Solalion:  fur = RGB(0xffcf64); stripe = RGB(0x7a1020); accCol = RGB(0xffc800); accCol2 = RGB(0xfff8b8); break;
+                    case Characters.Pulsechip: fur = RGB(0xf5cc9e); stripe = RGB(0x120e28); accCol = RGB(0xffbe1f); accCol2 = RGB(0xff2e88); break;
+                    case Characters.Prismbara: fur = RGB(0x784e32); stripe = RGB(0x2e1458); accCol = RGB(0xffc226); accCol2 = RGB(0xd478ff); break;
+                }
+            }
+            double suitLuma = ColorLuma(stripe);
+            seam = suitLuma < 80 ? Blend(stripe, RGB(0x9a92ba), 0.36) : Blend(stripe, RGB(0x181426), 0.42);
+            shadeLo = Blend(stripe, RGB(0x120f1e), suitLuma > 140 ? 0.30 : 0.44);
+            shadeHi = Blend(fur, RGB(0xfffcf4), 0.24);
+            if (suitLuma < 85 && look.OutlineStyle == 0)
+                border = RGB(0xfafaf7);
+        }
+    }
+
+    void ApplyCustomMarkPalette()
+    {
+        int markCol = RGB(look.CustomMarkRgb);
+        double markLuma = ColorLuma(markCol);
+        stripe = markCol;
+
+        if (spec.Costume != CostumeKind.None)
+        {
+            // Superhero suit/mask takes CustomMarkRgb; harmonize seam & outline for readability on light/dark desktops
+            seam = markLuma < 75 ? Blend(markCol, RGB(0x968eb8), 0.42) : Blend(markCol, RGB(0x1a1526), 0.44);
+            if (markLuma < 85 && look.OutlineStyle == 0)
+                border = RGB(0xfafaf7);
+            return;
+        }
+
+        if (coat == Characters.SantaPaws)
+        {
+            accCol = markCol;
+            peach = Blend(markCol, RGB(0xffd6dc), 0.40);
+        }
+        else if (coat == Characters.PawBlack)
+        {
+            peach = Blend(markCol, RGB(0xffe0e6), 0.32);
+        }
+        else if (coat == Characters.PawWhite)
+        {
+            apricot = markCol;
+            peach = Blend(markCol, RGB(0xffe0e6), 0.38);
+        }
+        else if (coat == Characters.PawCalico)
+        {
+            apricot = Blend(apricot, markCol, 0.25);
+        }
+        else if (coat == Characters.Chiikawa || coat == Characters.Usagi)
+        {
+            accCol = markCol;
+        }
+        else if (coat == Characters.Hachiware || coat == Characters.Kurimanju)
+        {
+            accCol = markCol;
+        }
+        else if (coat == Characters.Momonga)
+        {
+            accCol = Blend(markCol, RGB(0xffffff), 0.32);
+            accCol2 = markCol;
+        }
+        else if (coat == Characters.Shisa || coat == Characters.Furuhonya)
+        {
+            accCol = markCol;
+            accCol2 = Blend(markCol, RGB(0x201218), markLuma > 130 ? 0.22 : 0.12);
+        }
+        else if (coat == Characters.Rakko)
+        {
+            accCol2 = Blend(markCol, RGB(0xffe49c), 0.45);
+        }
+        else if (coat == Characters.Snowball)
+        {
+            accCol = markCol;
+            accCol3 = Blend(markCol, RGB(0xf8cad4), 0.40);
+        }
+        else if (coat == Characters.Gidget)
+        {
+            accCol = markCol;
+            accCol2 = Blend(markCol, RGB(0x22101c), 0.26);
+        }
+        else if (coat == Characters.Chloe)
+        {
+            accCol = Blend(markCol, RGB(0xf5c4d0), 0.30);
+            muzzle = Blend(fur, markCol, 0.38);
+            shadeHi = Blend(fur, markCol, 0.34);
+        }
+        else if (coat == Characters.Mel)
+        {
+            muzzle = markCol;
+        }
+        else if (coat == Characters.Buddy)
+        {
+            muzzle = markCol;
+        }
+        else if (coat == Characters.RedPanda)
+        {
+            accCol2 = markLuma < 85 ? Blend(markCol, RGB(0xffe6d0), 0.24) : Blend(markCol, RGB(0x22120e), 0.24);
+        }
+        else if (coat == Characters.CoralCrab)
+        {
+            accCol = Blend(fur, markCol, 0.45);
+            accCol2 = Blend(markCol, RGB(0xfff4d8), 0.32);
+        }
+        else if (coat == Characters.GoldenDog)
+        {
+            accCol = Blend(markCol, RGB(0xfff4dc), 0.36);
+            accCol2 = markCol;
+            muzzle = Blend(fur, markCol, 0.42);
+        }
+        else if (coat == Characters.Penguin)
+        {
+            accCol2 = Blend(markCol, RGB(0xffd268), 0.45);
+        }
+
+        if (!look.HasCustomFur)
+        {
+            double furLuma = ColorLuma(fur);
+            if (markLuma < 80 && furLuma < 90 && look.OutlineStyle == 0)
+                border = RGB(0xf6f6f3);
+        }
+    }
+
+    void ApplyCoatVariantTail()
+    {
+        for (int j = 0; j <= Segments; j++)
+        {
+            double f = (double)j / Segments;
+            if (coat == Siamese && coatVar != 0)
+            {
+                if (coatVar == 1)
+                {
+                    // Lynx Point: ringed silver-slate tabby tail with dark charcoal tip
+                    int tipCol = Blend(stripe, RGB(0x222630), 0.48);
+                    int bandLo = Blend(fur, stripe, 0.22);
+                    tailBase[j] = f > 0.84 ? tipCol : (Ease.Fraction(f * 5.4 + 0.08) < 0.40 ? stripe : bandLo);
+                }
+                else
+                {
+                    // Star Point: lilac-grey gradient deepening toward plum-lilac with snow-white star tip
+                    int deepLilac = Blend(stripe, RGB(0x4e3d66), 0.36);
+                    int bodyCol = Blend(Blend(fur, stripe, 0.35), deepLilac, Ease.Ramp(f, 0.05, 0.72));
+                    tailBase[j] = f > 0.86 ? RGB(0xffffff) : bodyCol;
+                }
+            }
+            else if (coat == Characters.PawWhite && coatVar == 2)
+            {
+                // Turkish Van: full warm amber-peach plumed tail with subtle tonal amber rings
+                int deepAmber = Blend(apricot, stripe, 0.42);
+                tailBase[j] = f > 0.84 ? deepAmber : (Ease.Fraction(f * 4.5 + 0.12) < 0.34 ? deepAmber : apricot);
+            }
+            else if (IsOtherClassicCat(coat) && coatVar != 0)
+            {
+                if (coatVar == 1)
+                {
+                    // Tuxedo / Socks: snowy white tail tip
+                    if (f > 0.68)
+                        tailBase[j] = Blend(tailBase[j], RGB(0xfdfcf9), Ease.Ramp(f, 0.68, 0.78));
+                }
+                else
+                {
+                    // Blaze / Tabby: bold contrasting tabby rings & dark tip
+                    if (coat == Characters.PawCalico)
+                    {
+                        int baseC = f < 0.45 ? apricot : fur;
+                        tailBase[j] = f > 0.84 || Ease.Fraction(f * 5.0 + 0.10) < 0.38 ? stripe : baseC;
+                    }
+                    else
+                    {
+                        tailBase[j] = f > 0.84 || Ease.Fraction(f * 5.0 + 0.10) < 0.38 ? stripe : fur;
+                    }
+                }
+            }
+            else if (coat == Characters.RedFox && coatVar != 0)
+            {
+                if (coatVar == 1)
+                {
+                    // Arctic Fox: frosty silver-white plume with pure snow tip
+                    tailBase[j] = f > 0.58 ? RGB(0xffffff) : Blend(fur, stripe, 0.24 * (1.0 - f));
+                }
+                else
+                {
+                    // Cross Fox: smoky charcoal-russet plume with warm cream tip
+                    tailBase[j] = f > 0.72 ? accCol : Blend(fur, stripe, 0.52 + 0.30 * Ease.Ramp(f, 0.08, 0.62));
+                }
+            }
+            else if (coat == Characters.RedPanda && coatVar != 0)
+            {
+                int ringLight = coatVar == 1 ? RGB(0xffffff) : RGB(0xf0c288);
+                tailBase[j] = f > 0.87 ? stripe : (((int)(f * 9.0) % 2 == 1) ? ringLight : fur);
+            }
+            else if (coat == Characters.Momonga && (coatVar != 0 || look.HasCustomMark))
+            {
+                tailBase[j] = Blend(stripe, Blend(stripe, RGB(0xffffff), 0.52), Ease.Ramp(f, 0.08, 0.88));
+            }
+            else if (coat == Characters.Chloe && coatVar != 0)
+            {
+                if (coatVar == 1)
+                {
+                    int tipC = ColorLuma(fur) > 215 ? Blend(stripe, RGB(0x28243a), 0.35) : RGB(0xfffdf8);
+                    if (f > 0.66) tailBase[j] = Blend(tailBase[j], tipC, Ease.Ramp(f, 0.66, 0.80));
+                }
+                else
+                {
+                    int ringC = Math.Abs(ColorLuma(fur) - ColorLuma(stripe)) > 28 ? stripe : Blend(stripe, RGB(0x1f1c2b), 0.45);
+                    tailBase[j] = f > 0.82 || Ease.Fraction(f * 5.0 + 0.10) < 0.40 ? ringC : fur;
+                }
+            }
+        }
     }
 
     int Velvet(int color, double shade)
@@ -523,6 +1178,13 @@ internal sealed partial class Cat
                         case Characters.Prismbara: badgeBg = RGB(0x2e1454); emblemCol = RGB(0x5ce8ff); coreCol = RGB(0xf2d4ff); break;
                         default:                   badgeBg = RGB(0x085256); emblemCol = RGB(0xffd23f); coreCol = RGB(0xfff9db); break;
                     }
+                    if (coatVar != 0 || look.HasCustomMark)
+                    {
+                        badgeBg = Blend(stripe, pupil, 0.36);
+                        ringCol = accCol;
+                        if (coatVar == 2)
+                            emblemCol = accCol;
+                    }
                     if (er2 > 1.06) return ringCol;
                     int sym = HeroChestEmblem(ex, ey);
                     if (sym == 2) return coreCol;
@@ -584,7 +1246,8 @@ internal sealed partial class Cat
                     if (wK > occ) occ = wK;
                 }
             }
-            return occ > 0 ? Blend(fur, RGB(0xb8c8de), occ * 0.56) : fur;
+            int aoCol = (coatVar != 0 || look.HasCustomFur) ? Blend(shadeLo, seam, 0.25) : RGB(0xb8c8de);
+            return occ > 0 ? Blend(fur, aoCol, occ * 0.56) : fur;
         }
 
         if (coat == Characters.Gidget)
@@ -610,7 +1273,8 @@ internal sealed partial class Cat
                     if (wK > occ) occ = wK;
                 }
             }
-            return occ > 0 ? Blend(fur, RGB(0xc2cde0), occ * 0.68) : fur;
+            int aoCol = (coatVar != 0 || look.HasCustomFur) ? Blend(shadeLo, seam, 0.25) : RGB(0xc2cde0);
+            return occ > 0 ? Blend(fur, aoCol, occ * 0.68) : fur;
         }
 
         if (coat >= Characters.Chiikawa && coat <= Characters.Furuhonya)
@@ -637,7 +1301,49 @@ internal sealed partial class Cat
                     if (wK > occ) occ = wK;
                 }
             }
-            return occ > 0 ? Blend(fur, Blend(shadeLo, seam, 0.25), occ * 0.74) : fur;
+            int baseChibi = fur;
+            if (coat == Characters.Chiikawa && look.HasCustomMark)
+            {
+                double cxC = qx - chest.x, cyC = qy - chest.y, czC = qz - chest.z;
+                double cSideC = cxC * body.side.x + cyC * body.side.y + czC * body.side.z;
+                double cUpC   = cxC * body.up.x   + cyC * body.up.y   + czC * body.up.z;
+                double cFwdC  = cxC * body.nose.x + cyC * body.nose.y + czC * body.nose.z;
+                double medD = (cSideC * cSideC) / 64.0 + ((cUpC + 2.0) * (cUpC + 2.0)) / 56.0;
+                if (cFwdC > 4.0 && medD < 1.0)
+                    baseChibi = Blend(baseChibi, accCol, Ease.Ramp(medD, 1.0, 0.25) * Ease.Ramp(cFwdC, 4.0, 8.0) * 0.62);
+            }
+            if (coatVar != 0 && (coat == Characters.Usagi || coat == Characters.Momonga || coat == Characters.Rakko ||
+                coat == Characters.Kurimanju || coat == Characters.Shisa || coat == Characters.Furuhonya))
+            {
+                double cxC = qx - chest.x, cyC = qy - chest.y, czC = qz - chest.z;
+                double cSideC = cxC * body.side.x + cyC * body.side.y + czC * body.side.z;
+                double cUpC   = cxC * body.up.x   + cyC * body.up.y   + czC * body.up.z;
+                double cFwdC  = cxC * body.nose.x + cyC * body.nose.y + czC * body.nose.z;
+                if (coatVar == 1)
+                {
+                    // Moonlight / Pastel geometric chest bib medallion (distinct even when CustomFur+CustomMark are active!)
+                    int v1Col = ColorLuma(fur) > 215 ? Blend(stripe, RGB(0x2e2a44), 0.34) : RGB(0xfffdf8);
+                    double bibD = (cSideC * cSideC) / 68.0 + ((cUpC + 1.5) * (cUpC + 1.5)) / 58.0;
+                    if (cFwdC > 3.5 && bibD < 1.0)
+                        baseChibi = Blend(baseChibi, v1Col, Ease.Ramp(bibD, 1.0, 0.30) * Ease.Ramp(cFwdC, 3.5, 7.5) * 0.85);
+                }
+                else
+                {
+                    // Golden / Contrast geometric waist sash & dorsal shoulder trim
+                    int v2Col = Math.Abs(ColorLuma(fur) - ColorLuma(stripe)) > 32 ? stripe
+                              : (ColorLuma(stripe) > 125 ? Blend(stripe, RGB(0x261a14), 0.42) : Blend(stripe, RGB(0xffdf82), 0.48));
+                    double sashDist = Math.Abs(cUpC + 5.2);
+                    if (sashDist < 3.4)
+                        baseChibi = Blend(baseChibi, v2Col, Ease.Ramp(sashDist, 3.4, 1.1) * 0.84);
+                    else if (cFwdC < 1.5 && Math.Abs(cSideC) < 10.5 && cUpC > -1.0 && cUpC < 9.5)
+                    {
+                        double bBar = Math.Abs(Math.Sin(cUpC * 0.72));
+                        if (bBar > 0.48)
+                            baseChibi = Blend(baseChibi, v2Col, Ease.Ramp(bBar, 0.48, 0.85) * 0.72);
+                    }
+                }
+            }
+            return occ > 0 ? Blend(baseChibi, Blend(shadeLo, seam, 0.25), occ * 0.74) : baseChibi;
         }
 
         if (coat == Characters.PawWhite)
@@ -664,19 +1370,109 @@ internal sealed partial class Cat
                     if (wK > occ) occ = wK;
                 }
             }
-            return occ > 0 ? Blend(fur, RGB(0xc2c5da), occ * 0.72) : fur;
+            int aoCol = (coatVar != 0 || look.HasCustomFur) ? Blend(shadeLo, seam, 0.25) : RGB(0xc2c5da);
+            int whiteCol = occ > 0 ? Blend(fur, aoCol, occ * 0.72) : fur;
+            if (coatVar == 2)
+            {
+                // Turkish Van: subtle warm amber-peach rump thumbprint near tail root (front paws stay spotless with AO!)
+                double rxV = qx - hips.x, ryV = qy - hips.y, rzV = qz - hips.z;
+                double uV = (rxV * bodyFwd.x + ryV * bodyFwd.y + rzV * bodyFwd.z) * invLen;
+                double highV = rxV * brow.x + ryV * brow.y + rzV * brow.z;
+                double sideV = rxV * bodyAcr.x + ryV * bodyAcr.y + rzV * bodyAcr.z;
+                double dVan = (uV + 0.04) * (uV + 0.04) * 14.0 + (highV - 8.0) * (highV - 8.0) / 72.0 + sideV * sideV / 96.0;
+                if (dVan < 1.15)
+                    return Blend(whiteCol, apricot, Ease.Ramp(dVan, 1.15, 0.55));
+            }
+            return whiteCol;
         }
 
-        if (coat == Characters.PawBlack || coat == Characters.SantaPaws ||
-            coat == Characters.Mel)
+        if (coat == Characters.Mel)
             return fur;
 
-        double rx = qx - hips.x, ry = qy - hips.y, rz = qz - hips.z;
-        if (coat == Characters.PawCalico) return CalicoBody(rx, ry, rz);
+        if ((coat == Characters.PawBlack || coat == Characters.SantaPaws) && coatVar == 0)
+        {
+            if (coat == Characters.PawBlack && look.HasCustomMark)
+            {
+                // Sleek custom-mark chest locket tuft on PawBlack V0 (0px impact when !HasCustomMark)
+                double cxB = qx - chest.x, cyB = qy - chest.y, czB = qz - chest.z;
+                double cSideB = cxB * body.side.x + cyB * body.side.y + czB * body.side.z;
+                double cUpB   = cxB * body.up.x   + cyB * body.up.y   + czB * body.up.z;
+                double cFwdB  = cxB * body.nose.x + cyB * body.nose.y + czB * body.nose.z;
+                double locketD = (cSideB * cSideB) / 48.0 + ((cUpB + 1.2) * (cUpB + 1.2)) / 62.0;
+                if (cFwdB > 4.6 && locketD < 1.0)
+                    return Blend(fur, stripe, Ease.Ramp(locketD, 1.0, 0.28) * Ease.Ramp(cFwdB, 4.6, 8.2) * 0.92);
+            }
+            return fur;
+        }
 
+        double rx = qx - hips.x, ry = qy - hips.y, rz = qz - hips.z;
         double u = (rx * bodyFwd.x + ry * bodyFwd.y + rz * bodyFwd.z) * invLen;
         double high = rx * brow.x + ry * brow.y + rz * brow.z;
         double side = rx * bodyAcr.x + ry * bodyAcr.y + rz * bodyAcr.z;
+
+        if (IsOtherClassicCat(coat) && coatVar != 0)
+        {
+            if (coatVar == 1)
+            {
+                // Tuxedo / White Socks & Chest Bib across all 6 classic cats
+                int baseCoat = coat == Characters.PawCalico ? CalicoBody(rx, ry, rz) : fur;
+                if (coat == Characters.PawCalico)
+                {
+                    // Richer saddle mantle on Calico Tuxedo so the pure snowy chest bib & socks contrast sharply
+                    double saddleK = Ease.Ramp(high, -2.5, 8.5) * Ease.Ramp(u, 0.96, 0.08);
+                    if (saddleK > 0)
+                        baseCoat = Blend(baseCoat, side < 0 ? stripe : apricot, saddleK * 0.58);
+                }
+                else if (coat == Characters.PawOrange && u > -.17 && u < .94 && high > -1.5)
+                {
+                    double sO = (u + .16) * 4.25 + .06 * Math.Sin(high * .36 + u * 5);
+                    double tO = Ease.Limit((high + 1.5) * (1 / 15.0));
+                    if (Math.Abs(sO - Math.Round(sO)) < .18 * Math.Sqrt(tO)) baseCoat = stripe;
+                }
+                else if ((coat == Characters.PawSilver || coat == Characters.PawTabby) && u <= 1.08 && high > -5)
+                {
+                    double mT = u * (coat == Characters.PawSilver ? 3 : 4) + .09 * Math.Sin(high * .25);
+                    if (Math.Abs(mT - Math.Round(mT)) < .038 + .16 * Ease.Limit((high + 5) * (1 / 16.0))) baseCoat = stripe;
+                }
+                double cxB = qx - chest.x, cyB = qy - chest.y, czB = qz - chest.z;
+                double cSideB = cxB * body.side.x + cyB * body.side.y + czB * body.side.z;
+                double cUpB   = cxB * body.up.x   + cyB * body.up.y   + czB * body.up.z;
+                double cFwdB  = cxB * body.nose.x + cyB * body.nose.y + czB * body.nose.z;
+                double bibHalfW = 9.2 * Ease.Limit(0.45 + (cUpB + 9.5) / 19.0);
+                double bibEdge = bibHalfW - Math.Abs(cSideB);
+                if (cFwdB > 4.2 && cUpB > -9.6 && cUpB < 10.5 && bibEdge > -1.2)
+                {
+                    double bibK = Ease.Ramp(bibEdge, -1.0, 1.4) * Ease.Ramp(cFwdB, 4.2, 7.2) * Ease.Ramp(cUpB, -9.6, -6.2);
+                    int bibCol = (coat == Characters.PawBlack || coat == Characters.SantaPaws) && look.HasCustomMark ? stripe : RGB(0xfdfcf9);
+                    return Blend(baseCoat, bibCol, bibK);
+                }
+                // Subtle narrow belly stripe connecting chest bib smoothly downward
+                if (high < -5.8 && Math.Abs(side) < 5.6 && u > 0.25 && u < 0.92)
+                {
+                    int bibCol = (coat == Characters.PawBlack || coat == Characters.SantaPaws) && look.HasCustomMark ? stripe : RGB(0xfdfcf9);
+                    return Blend(baseCoat, bibCol, Ease.Ramp(-high, 5.8, 8.8) * Ease.Ramp(5.6 - Math.Abs(side), 0, 2.2) * 0.85);
+                }
+                return baseCoat;
+            }
+            else
+            {
+                // CoatVariant 2: Dorsal Saddle & Bold Tabby Stripes across all 6 classic cats
+                int baseCoat = coat == Characters.PawCalico ? CalicoBody(rx, ry, rz) : fur;
+                if (u <= 1.08 && high > -5.0)
+                {
+                    // Bold dorsal spine saddle band along top back
+                    double spineK = Ease.Ramp(high, 5.0, 11.5) * Ease.Ramp(7.2 - Math.Abs(side), 0.0, 3.2) * Ease.Ramp(u, 1.08, 0.72);
+                    double ribMark = u * 4.4 + 0.11 * Math.Sin(high * 0.28);
+                    double ribW = 0.075 + 0.19 * Ease.Limit((high + 5.0) * (1 / 15.0));
+                    double ribK = Math.Abs(ribMark - Math.Round(ribMark)) < ribW ? Ease.Ramp(high, -5.0, 1.5) : 0.0;
+                    double k = Math.Max(spineK * 0.82, ribK * 0.92);
+                    if (k > 0) return Blend(baseCoat, stripe, k);
+                }
+                return baseCoat;
+            }
+        }
+
+        if (coat == Characters.PawCalico) return CalicoBody(rx, ry, rz);
 
         if (coat == Characters.Max)
         {
@@ -729,6 +1525,23 @@ internal sealed partial class Cat
                 if (d2A < 68.0) { double wA = 1.0 - d2A / 68.0; if (wA > occ) occ = wA; }
             }
             if (occ > 0) col = Blend(col, shadeLo, occ * 0.56);
+            if (coatVar == 1)
+            {
+                // Moonlight Tuxedo Chloe: snowy chest bib locket (0px impact at CoatVariant 0!)
+                int bibCol = ColorLuma(fur) > 215 ? Blend(stripe, RGB(0x28243a), 0.35) : RGB(0xfffdf8);
+                double bibD = (sideC * sideC) / 110.0 + ((upC - 0.5) * (upC - 0.5)) / 88.0;
+                if (fwdC > 7.5 && bibD < 1.0)
+                    col = Blend(col, bibCol, Ease.Ramp(bibD, 1.0, 0.28) * Ease.Ramp(fwdC, 7.5, 13.0) * 0.90);
+            }
+            else if (coatVar == 2)
+            {
+                // Royal Tabby Chloe: bold mackerel flank & back tabby stripes
+                int tabCol = Math.Abs(ColorLuma(fur) - ColorLuma(stripe)) > 28 ? stripe
+                           : (ColorLuma(stripe) > 125 ? Blend(stripe, RGB(0x1f1c2b), 0.45) : Blend(stripe, RGB(0xffdf82), 0.45));
+                double bar = Math.Sin(upC * 0.44 + Math.Abs(sideC) * 0.16);
+                if (upC > -14.0 && bar > 0.42)
+                    col = Blend(col, tabCol, Ease.Ramp(bar, 0.42, 0.82) * 0.78);
+            }
             return col;
         }
         if (coat == Characters.Buddy)
@@ -762,9 +1575,24 @@ internal sealed partial class Cat
             // RedFox: fiery orange coat with lush creamy-white chest bib & belly!
             double upF = (qx - chest.x) * body.up.x + (qy - chest.y) * body.up.y + (qz - chest.z) * body.up.z;
             double fwdF = (qx - chest.x) * body.nose.x + (qy - chest.y) * body.nose.y + (qz - chest.z) * body.nose.z;
+            int foxCol = fur;
+            if (coatVar == 1)
+            {
+                // Arctic Fox: subtle frosted silver-grey dorsal veil for winter depth
+                double frost = Ease.Ramp(high, 1.5, 13.0) * Ease.Ramp(u, 1.15, -0.2);
+                if (frost > 0) foxCol = Blend(foxCol, stripe, frost * 0.30);
+            }
+            else if (coatVar == 2)
+            {
+                // Cross Fox: iconic bold dark charcoal dorsal spine stripe + intersecting shoulder cross band!
+                double spine = Ease.Ramp(high, 2.0, 7.5) * Ease.Ramp(5.6 - Math.Abs(side), 0.0, 2.4) * Ease.Ramp(u, 1.12, -0.15);
+                double shBand = Ease.Ramp(high, -2.5, 3.0) * Ease.Ramp(0.18 - Math.Abs(u - 0.70), 0.0, 0.08);
+                double crossK = Math.Max(spine, shBand * 0.90);
+                if (crossK > 0) foxCol = Blend(foxCol, stripe, crossK * 0.92);
+            }
             if (high < -3.2 || (fwdF > 6.5 && Math.Abs(side) < 9.5 && upF < 7.5))
-                return Blend(fur, accCol, Ease.Limit(Math.Max(Ease.Ramp(-high, 3.2, 6.2), Ease.Ramp(fwdF, 6.5, 10.5) * Ease.Ramp(9.5 - Math.Abs(side), 0, 3.5))));
-            return fur;
+                return Blend(foxCol, accCol, Ease.Limit(Math.Max(Ease.Ramp(-high, 3.2, 6.2), Ease.Ramp(fwdF, 6.5, 10.5) * Ease.Ramp(9.5 - Math.Abs(side), 0, 3.5))));
+            return foxCol;
         }
         if (coat == Characters.RedPanda)
         {
@@ -826,8 +1654,27 @@ internal sealed partial class Cat
         }
         if (coat == Siamese)
         {
-            double saddle = Ease.Ramp(high, -6, 16) * Ease.Ramp(u, 1.2, -.3);
-            return saddle > 0 ? Blend(fur, RGB(0xc99f77), saddle * .68) : fur;
+            if (coatVar == 1)
+            {
+                // Lynx Point Siamese: silver-cream shaded saddle + soft ghostly tabby flank bars
+                double saddle = Ease.Ramp(high, -4, 15) * Ease.Ramp(u, 1.18, -.28);
+                int col = saddle > 0 ? Blend(fur, Blend(fur, stripe, 0.42), saddle * .62) : fur;
+                if (u <= 1.05 && high > -4.5)
+                {
+                    double lm = u * 4.2 + 0.08 * Math.Sin(high * 0.26);
+                    if (Math.Abs(lm - Math.Round(lm)) < 0.05 + 0.14 * Ease.Limit((high + 4.5) * (1 / 16.0)))
+                        col = Blend(col, stripe, 0.46 * Ease.Ramp(high, -4.5, 3.0));
+                }
+                return col;
+            }
+            if (coatVar == 2)
+            {
+                // Star Point Siamese: delicate frosted lilac-pearl dorsal veil
+                double saddle = Ease.Ramp(high, -2, 16) * Ease.Ramp(u, 1.12, -.28);
+                return saddle > 0 ? Blend(fur, Blend(fur, stripe, 0.48), saddle * .52) : fur;
+            }
+            double saddle0 = Ease.Ramp(high, -6, 16) * Ease.Ramp(u, 1.2, -.3);
+            return saddle0 > 0 ? Blend(fur, RGB(0xc99f77), saddle0 * .68) : fur;
         }
         if (u > 1.08) return fur;
         if (coat == Characters.PawSilver && u < .47)
@@ -1007,7 +1854,9 @@ internal sealed partial class Cat
                 // Concave warm dusty-rose inner ear depth gradient (deeper cozy rose in center/base, soft blush toward rim!)
                 double dy = ((qx - head.x) * face.up.x + (qy - head.y) * face.up.y + (qz - head.z) * face.up.z) * invHead;
                 double depthMix = Ease.Ramp(dy, 48.0, 22.0);
-                int earPink = Blend(RGB(0xeca4b2), RGB(0xb86a78), depthMix * 0.72);
+                int rimPink = (coatVar != 0 || look.HasCustomMark) ? accCol3 : RGB(0xeca4b2);
+                int deepPink = (coatVar != 0 || look.HasCustomMark) ? Blend(accCol3, RGB(0x5a3044), 0.36) : RGB(0xb86a78);
+                int earPink = Blend(rimPink, deepPink, depthMix * 0.72);
                 return Velvet(earPink, shade * 0.85);
             }
             return Velvet(accCol3, shade);
@@ -1127,7 +1976,7 @@ internal sealed partial class Cat
                 baseColor = earStrand > 0 ? fur : Blend(fur, stripe, .55);
             }
             else if (coat == Characters.Mel)
-                baseColor = RGB(0x362622);
+                baseColor = (coatVar != 0 || look.HasCustomMark) ? Blend(stripe, pupil, 0.25) : RGB(0x362622);
             else if (coat == Characters.Buddy)
             {
                 // Buddy: glossy jet-black hound ears with warm golden-tan inner cheek-facing edge (1:1 BuddySmiling!)
@@ -1140,7 +1989,14 @@ internal sealed partial class Cat
                 // Norman (1:1 Norman_transparent.png!): tiny coral-pink petal ears with soft ginger (left) / dark espresso (right) outer rim!
                 baseColor = tz > 0.2 ? accCol2 : (tx < 0 ? Blend(stripe, accCol2, .45) : Blend(accCol, accCol2, .42));
             else if (coat == Siamese)
+            {
                 baseColor = Blend(fur, stripe, Ease.Ramp(ty, 7, 19));
+                if (coatVar == 1 && tz < -0.8 && ty > 14.5 && ty < 22.5 && Math.Abs(Math.Abs(tx) - 12.2) < 3.6)
+                    baseColor = Blend(baseColor, fur, 0.42); // Lynx Point pale silver ear thumbprint on back of ear
+            }
+            else if (coat == Characters.PawWhite && coatVar == 2)
+                // Turkish Van: warm amber-peach ears darkening gently toward tips
+                baseColor = Blend(apricot, stripe, Ease.Ramp(ty, 14.0, 27.0) * 0.36);
             else if (coat == Characters.Hachiware || coat == Characters.Rakko || coat == Characters.Furuhonya)
                 baseColor = stripe;
 
@@ -1156,13 +2012,13 @@ internal sealed partial class Cat
                 {
                     double ax = Math.Abs(tx) - 4.7;
                     if (Math.Abs(ax) < 1.95)
-                        return Velvet(Blend(baseColor, RGB(0xffa4bc), .88), shade);
+                        return Velvet(Blend(baseColor, (coatVar != 0 || look.HasCustomMark) ? accCol : RGB(0xffa4bc), .88), shade);
                 }
             }
             else if (spec.Ears == EarKind.ChiikawaRound)
             {
                 if (tz > 0.4 && Math.Abs(Math.Abs(tx) - 15.2) < 2.0 && Math.Abs(ty - 19.0) < 1.7)
-                    return Velvet(Blend(baseColor, RGB(0xf9d2dc), .58), shade);
+                    return Velvet(Blend(baseColor, (coatVar != 0 || look.HasCustomMark) ? Blend(accCol, RGB(0xffffff), 0.35) : RGB(0xf9d2dc), .58), shade);
             }
             else if (spec.Ears == EarKind.BunnyTall)
             {
@@ -1170,7 +2026,7 @@ internal sealed partial class Cat
                 {
                     double ax = Math.Abs(tx) - 8.4;
                     if (Math.Abs(ax) < 2.25)
-                        return Velvet(Blend(baseColor, coat == Characters.Frostbun ? RGB(0x9ee4ff) : RGB(0xf0c0ba), .84), shade);
+                        return Velvet(Blend(baseColor, coat == Characters.Frostbun ? ((coatVar != 0 || look.HasCustomMark) ? Blend(accCol, RGB(0xffffff), 0.25) : RGB(0x9ee4ff)) : RGB(0xf0c0ba), .84), shade);
                 }
             }
             else if (spec.Ears == EarKind.RoundSmall)
@@ -1202,7 +2058,7 @@ internal sealed partial class Cat
                     double edx = (Math.Abs(tx) - 17.6) / 3.9;
                     double edy = (ty - 20.6) / 4.8;
                     if (edx * edx + edy * edy < 1.0)
-                        return Velvet(RGB(0xbce6fe), shade);
+                        return Velvet((coatVar != 0 || look.HasCustomMark) ? accCol : RGB(0xbce6fe), shade);
                 }
             }
             else if (coat == Characters.Pulsechip)
@@ -1240,7 +2096,7 @@ internal sealed partial class Cat
             {
                 // Emberfox, RedFox & Galewolf: sleek smooth dark ear tips!
                 if ((coat == Characters.Emberfox || coat == Characters.RedFox) && ty > 27.2)
-                    baseColor = Blend(baseColor, RGB(0x281e1c), Ease.Ramp(ty, 27.2, 33.0) * 0.88);
+                    baseColor = Blend(baseColor, (coat == Characters.RedFox && (coatVar != 0 || look.HasCustomMark)) ? stripe : RGB(0x281e1c), Ease.Ramp(ty, 27.2, 33.0) * 0.88);
                 else if (coat == Characters.Galewolf && ty > 26.8)
                     baseColor = Blend(baseColor, stripe, Ease.Ramp(ty, 26.8, 32.8) * 0.86);
                 bool isSlopEar = coat == Characters.Gidget || coat == Characters.Chloe;
@@ -1260,8 +2116,8 @@ internal sealed partial class Cat
                                      : coat == Characters.Emberfox ? RGB(0x3a2019)
                                      : coat == Characters.Galewolf ? accCol
                                      : coat == Characters.RedFox ? accCol
-                                     : coat == Characters.Gidget ? RGB(0xffb8cc)
-                                     : coat == Characters.Chloe ? RGB(0xc29cb0)
+                                     : coat == Characters.Gidget ? ((coatVar != 0 || look.HasCustomMark) ? Blend(accCol, RGB(0xffd4e2), 0.38) : RGB(0xffb8cc))
+                                     : coat == Characters.Chloe ? ((coatVar != 0 || look.HasCustomMark) ? accCol : RGB(0xc29cb0))
                                      : peach;
                         double innerK = (coat == Characters.Voltpaw || coat == Characters.Duskclaw || coat == Characters.Emberfox || coat == Characters.RedFox || coat == Characters.Galewolf) ? .86
                                       : coat == Characters.PawBlack || coat == Characters.SantaPaws ? .74 : coat == Characters.Chloe ? .62 : isSlopEar ? .76 : .74;
@@ -1391,9 +2247,52 @@ internal sealed partial class Cat
         {
             double pdx = qx - pw.x, pdy = qy - pw.y, pdz = qz - pw.z;
             double along = Math.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
-            double w = Ease.Ramp(along, leg < 2 ? 16.5 : 18.8, 7);
             int topFur = rootBlend > 0 ? Blend(fur, TrunkCoat(qx, qy, qz), rootBlend) : fur;
-            lcol = Blend(Blend(topFur, RGB(0xa87e64), Ease.Ramp(along, 23, 11)), stripe, w);
+            if (coatVar == 1)
+            {
+                // Lynx Point: silver-slate lower paws + crisp ankle tabby bracelets!
+                double w = Ease.Ramp(along, leg < 2 ? 11.5 : 13.0, 5.2);
+                int baseLeg = Blend(topFur, Blend(fur, stripe, 0.35), Ease.Ramp(along, 22.0, 10.0));
+                bool bracelet = (along > 10.2 && along < 12.6) || (along > 15.0 && along < 17.4) || (along > 19.6 && along < 21.6);
+                lcol = bracelet ? Blend(baseLeg, stripe, 0.82) : Blend(baseLeg, stripe, w * 0.85);
+            }
+            else if (coatVar == 2)
+            {
+                // Star Point: lilac-grey stockings + crisp snowy-white toe tips!
+                double w = Ease.Ramp(along, leg < 2 ? 16.8 : 19.0, 7.5);
+                int sockCol = Blend(Blend(topFur, Blend(fur, stripe, 0.45), Ease.Ramp(along, 23, 12)), stripe, w);
+                lcol = along < 7.2 ? Blend(sockCol, RGB(0xffffff), Ease.Ramp(along, 7.2, 5.2)) : sockCol;
+            }
+            else
+            {
+                double w = Ease.Ramp(along, leg < 2 ? 16.5 : 18.8, 7);
+                lcol = Blend(Blend(topFur, RGB(0xa87e64), Ease.Ramp(along, 23, 11)), stripe, w);
+            }
+        }
+        else if (IsOtherClassicCat(coat) && coatVar != 0)
+        {
+            double pdx = qx - pw.x, pdy = qy - pw.y, pdz = qz - pw.z;
+            double along = Math.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+            int topFur = rootBlend > 0 ? Blend(fur, TrunkCoat(qx, qy, qz), rootBlend * .85) : fur;
+            if (coatVar == 1)
+            {
+                // Tuxedo / White Socks: all 4 paws wear crisp snowy mittens with delicate 3D underside depth!
+                int sockCol = (coat == Characters.PawBlack || coat == Characters.SantaPaws) && look.HasCustomMark ? stripe : RGB(0xfdfcf9);
+                double sockLim = leg < 2 ? 11.4 : 12.6;
+                double sockK = Ease.Ramp(along, sockLim + 1.8, sockLim - 1.4);
+                V pc = pawCenters[leg];
+                double down = (qx - pc.x) * body.up.x + (qy - pc.y) * body.up.y + (qz - pc.z) * body.up.z;
+                if (sockK > 0.25 && down < -0.2)
+                    sockCol = Blend(sockCol, RGB(0xc5cadc), Ease.Ramp(-down, 0.2, 3.4) * 0.62);
+                lcol = Blend(topFur, sockCol, sockK);
+            }
+            else
+            {
+                // Blaze / Tabby: crisp horizontal tabby bracelets on all 4 legs
+                lcol = topFur;
+                if ((along > 7.5 && along < 10.2) || (along > 13.0 && along < 15.8))
+                    lcol = Blend(lcol, stripe, 0.88);
+            }
         }
         else if (coat == Characters.PawCalico)
         {
@@ -1433,14 +2332,18 @@ internal sealed partial class Cat
         {
             if (leg < 2)
             {
-                // Glossy vibrant coral-vermilion pincers with warm peach-cream inner pincer ridge!
+                // Glossy vibrant coral-vermilion pincers with warm peach-cream inner pincer ridge (gleaming gold ridge & tip on V2!)
                 V pc = pawCenters[leg];
                 double down = (qx - pc.x) * body.up.x + (qy - pc.y) * body.up.y + (qz - pc.z) * body.up.z;
-                lcol = down < -1.2 ? Blend(accCol, accCol2, Ease.Ramp(-down, 1.2, 4.2) * 0.58) : accCol;
+                double fwdP = (qx - pc.x) * body.nose.x + (qy - pc.y) * body.nose.y + (qz - pc.z) * body.nose.z;
+                if (coatVar == 2 && fwdP > 3.2)
+                    lcol = Blend(accCol, accCol2, Ease.Ramp(fwdP, 3.2, 6.2) * 0.85);
+                else
+                    lcol = down < -1.2 ? Blend(accCol, accCol2, Ease.Ramp(-down, 1.2, 4.2) * (coatVar == 2 ? 0.82 : 0.58)) : accCol;
             }
             else
             {
-                lcol = id >= Tip ? Blend(fur, shadeLo, 0.30) : fur;
+                lcol = id >= Tip ? Blend(fur, coatVar == 2 ? accCol2 : shadeLo, coatVar == 2 ? 0.55 : 0.30) : fur;
             }
         }
         else if (coat == Characters.GoldenDog)
@@ -1617,10 +2520,12 @@ internal sealed partial class Cat
             if (muzzleZ > 0.02 && ty < muzzleArc && muzzleOval < 1.0)
                 return Blend(stripe, fur, muzzleZ * Ease.Ramp(muzzleOval, 1.0, 0.84));
 
-            int trimCol = coat == Characters.Voltpaw ? RGB(0xffca2c)
+            int trimCol = (coatVar != 0 || look.HasCustomMark) ? accCol
+                        : coat == Characters.Voltpaw ? RGB(0xffca2c)
                         : coat == Characters.Duskclaw ? RGB(0x7a56e8)
                         : accCol;
-            int browAccent = coat == Characters.Voltpaw ? RGB(0x3ad4ff)
+            int browAccent = (coatVar != 0 || look.HasCustomMark) ? accCol2
+                           : coat == Characters.Voltpaw ? RGB(0x3ad4ff)
                            : coat == Characters.Duskclaw ? RGB(0x7cf0b4)
                            : accCol2;
             // Crisp cowl edge piping curving cleanly along the open muzzle border!
@@ -1682,20 +2587,148 @@ internal sealed partial class Cat
             double nose = x * x * (1 / 138.0) + (ty + 5.0) * (ty + 5.0) * (1 / 110.0);
             double mask = eye < nose ? eye : nose;
             double depth = Ease.Ramp(tz, 1.0, 9.5);
+            if (coatVar == 1)
+            {
+                // Lynx Point Siamese: soft silver-slate face mask + bright whisker pads + sharp forehead M + 2 cheek stripes!
+                int silverHalo = Blend(fur, stripe, 0.42);
+                int col = Blend(fur, silverHalo, depth * Ease.Ramp(mask, 2.25, .68));
+                col = Blend(col, stripe, depth * Ease.Ramp(mask, 1.38, .28) * 0.72);
+                // Soft pale spectacle rings around eyes
+                double specD = (x - 7.3) * (x - 7.3) / 56.0 + (ty - 1.8) * (ty - 1.8) / 48.0;
+                if (tz > 7.0 && specD < 1.15 && specD > 0.42)
+                    col = Blend(col, muzzle, 0.46 * Ease.Ramp(Math.Abs(specD - 0.78), 0.36, 0.05));
+                // Bright cream whisker pads on lower muzzle
+                if (tz > 7.5 && ty < -2.3 && (x * x) / 76.0 + (ty + 6.4) * (ty + 6.4) / 20.0 < 1.0)
+                    col = Blend(col, muzzle, 0.86);
+                // Crisp dark silver-slate tabby M-marking on forehead!
+                int lynxInk = Blend(stripe, RGB(0x232732), 0.42);
+                if (tz > 5.0 && ty > 4.6 && ty < 15.8)
+                {
+                    double tU = (ty - 4.6) / 11.2;
+                    double taper = Math.Sqrt(Ease.Limit(tU));
+                    if (x < 0.28 + 1.05 * taper && ty > 5.2) return lynxInk;
+                    double outerX = 3.20 + 3.45 * Math.Pow(tU, 0.86);
+                    if (Math.Abs(x - outerX) < 0.26 + 0.95 * taper && ty > 5.0) return lynxInk;
+                    if (ty > 4.8 && ty < 9.5)
+                    {
+                        double mU = (ty - 4.8) / 4.7;
+                        double innerX = 2.05 - 0.85 * mU;
+                        if (Math.Abs(x - innerX) < 0.44 * Math.Sin(mU * Math.PI)) return lynxInk;
+                    }
+                }
+                // 2 crisp cheek tabby whisker stripes on each side!
+                if (tz > 3.2 && x > 11.8 && x < 20.0 && Math.Abs(Math.Abs(ty + .18 * (x - 11.8) + 2.2) - 2.0) < 0.92)
+                    return lynxInk;
+                return col;
+            }
+            if (coatVar == 2)
+            {
+                // Star Point Siamese: soft lilac-grey point mask + bright luminous 4-point snow-white diamond star on forehead!
+                int lilacHalo = Blend(fur, stripe, 0.46);
+                int col = Blend(fur, lilacHalo, depth * Ease.Ramp(mask, 2.30, .66));
+                col = Blend(col, stripe, depth * Ease.Ramp(mask, 1.54, .30));
+                if (tz > 6.0 && ty > 2.6 && ty < 15.6 && x < 6.8)
+                {
+                    double sx = x / 5.4;
+                    double sy = Math.Abs(ty - 9.0) / 5.8;
+                    double starD = Math.Pow(sx, 0.72) + Math.Pow(sy, 0.72);
+                    if (starD < 1.0)
+                        return Blend(col, RGB(0xffffff), Ease.Ramp(starD, 1.0, 0.74));
+                }
+                return col;
+            }
             int warm = Blend(fur, RGB(0xb88968), depth * Ease.Ramp(mask, 2.38, .70));
             return Blend(warm, stripe, depth * Ease.Ramp(mask, 1.60, .34));
         }
-        if (coat == Characters.PawWhite && tz > 0 && ty > 1.5)
+        if (coat == Characters.PawWhite)
         {
-            // Razor-crisp plump symmetrical grey heart blaze centered cleanly on PawWhite's forehead!
-            double hx = x / 7.4;
-            double hy = (ty - 8.5) / 5.7;
-            if (hx < 1.25 && hy > -1.25 && hy < 1.25)
+            if (coatVar == 0 && tz > 0 && ty > 1.5)
             {
-                double cyH = hy - 0.50 * Math.Pow(hx, 0.72);
-                double hd = hx * hx * 1.04 + cyH * cyH * 1.18;
-                if (hd < 0.74) return stripe;
+                // Razor-crisp plump symmetrical grey heart blaze centered cleanly on PawWhite's forehead!
+                double hx = x / 7.4;
+                double hy = (ty - 8.5) / 5.7;
+                if (hx < 1.25 && hy > -1.25 && hy < 1.25)
+                {
+                    double cyH = hy - 0.50 * Math.Pow(hx, 0.72);
+                    double hd = hx * hx * 1.04 + cyH * cyH * 1.18;
+                    if (hd < 0.74) return stripe;
+                }
             }
+            else if (coatVar == 2 && ty > 6.5)
+            {
+                // Turkish Van: twin symmetrical warm amber-peach crown ear-base patches framing a clean white center forehead blaze!
+                double dxV = (x - 12.0) / 9.2;
+                double dyV = (ty - 13.8) / 7.4;
+                double dzV = (tz + 2.0) / 14.5;
+                double vanD = dxV * dxV + dyV * dyV + dzV * dzV * 0.45;
+                if (vanD < 1.18 && x > 3.6)
+                    return Blend(fur, apricot, Ease.Ramp(vanD, 1.18, 0.62) * Ease.Ramp(x, 3.6, 6.2));
+            }
+            return fur;
+        }
+        if (IsOtherClassicCat(coat) && coatVar != 0)
+        {
+            int col = fur;
+            if (coat == Characters.PawCalico)
+            {
+                double w = 1.4 * Math.Sin(.18 * tz);
+                double dxC = tx + 11.5 - w, dyC = ty - 10.2, dzC = tz + 1.5;
+                double dChar = dxC * dxC * (1 / 185.0) + dyC * dyC * (1 / 115.0) + dzC * dzC * (1 / 320.0);
+                double dxG = tx - 11.8 - w, dyG = ty - 9.6, dzG = tz + .5;
+                double dGing = dxG * dxG * (1 / 195.0) + dyG * dyG * (1 / 125.0) + dzG * dzG * (1 / 320.0);
+                double kChar = Ease.Ramp(dChar, 1.38, .58) * Ease.Ramp(tx, 1.5, -3.0);
+                double kGing = Ease.Ramp(dGing, 1.38, .58) * Ease.Ramp(tx, -1.5, 3.0);
+                col = kGing > 0 ? Blend(col, apricot, kGing) : col;
+                col = kChar > 0 ? Blend(col, stripe, kChar) : col;
+                if (coatVar == 2 && ty > 5.0 && tz > 1.0)
+                {
+                    // Torbie crown hood so the bright forehead star/blaze pops crisply!
+                    double hood = Ease.Ramp(ty, 5.0, 10.5) * Ease.Ramp(14.5 - x, 0.0, 5.0);
+                    col = Blend(col, tx < 0 ? stripe : apricot, hood * 0.72);
+                }
+            }
+            else if (coat == Characters.PawOrange || coat == Characters.PawSilver || coat == Characters.PawTabby || coatVar == 2)
+            {
+                if (tz > 5.6)
+                {
+                    if ((coat == Characters.PawSilver || coat == Characters.PawTabby) && ty < -2.4 && tx * tx * (1 / 72.4) + (ty + 7.2) * (ty + 7.2) * (1 / 16.6) < 1)
+                        col = muzzle;
+                    if (ty > 4.8 && ty < 15.6)
+                    {
+                        double tU = (ty - 4.8) / 10.8;
+                        double taper = Math.Sqrt(Ease.Limit(tU));
+                        double outerX = 3.25 + 3.45 * Math.Pow(tU, 0.86);
+                        if (Math.Abs(x - outerX) < 0.24 + 0.96 * taper && ty > 5.2) col = stripe;
+                        if (coatVar == 1 && x < 0.25 + 1.08 * taper && ty > 5.4) col = stripe;
+                    }
+                    if (x > 12.6 && x < 20.2 && Math.Abs(Math.Abs(ty + .18 * (x - 12.6) + 2.4) - 2.0) < 0.98)
+                        col = stripe;
+                }
+            }
+
+            if (coatVar == 1)
+            {
+                // Tuxedo / Socks: neat snowy-white chin & lower muzzle locket!
+                if (tz > 8.0 && ty < -2.6 && (x * x) / 68.0 + (ty + 6.8) * (ty + 6.8) / 22.0 < 1.0)
+                {
+                    int chinCol = (coat == Characters.PawBlack || coat == Characters.SantaPaws) && look.HasCustomMark ? stripe : RGB(0xfdfcf9);
+                    return Blend(col, chinCol, Ease.Ramp(tz, 8.0, 11.2));
+                }
+            }
+            else
+            {
+                // Blaze / Tabby: bright tapered forehead star & nose-bridge blaze!
+                if (tz > 6.4 && ty > -2.2 && ty < 14.6 && x < 5.6)
+                {
+                    double nt = Ease.Limit((ty + 2.2) / 16.8);
+                    double bridgeW = 2.15 * Math.Sin(nt * Math.PI);
+                    double starFlare = 2.65 * Math.Exp(-((ty - 9.0) * (ty - 9.0)) / 9.0);
+                    double maxW = bridgeW + starFlare;
+                    if (x < maxW + 0.7)
+                        return Blend(col, RGB(0xfffdf8), Ease.Ramp(x, maxW + 0.7, Math.Max(0.0, maxW - 0.55)));
+                }
+            }
+            return col;
         }
         if (coat == Characters.PawCalico)
         {
@@ -1736,10 +2769,20 @@ internal sealed partial class Cat
         if (coat == Characters.RedFox)
         {
             // RedFox: fiery fox-orange upper head & snout bridge + snowy-cream fluffy cheeks & lower muzzle!
+            int headCol = fur;
+            if (coatVar == 2 && tz > 5.0)
+            {
+                // Cross Fox: smoky dark charcoal bridge & brow mask framing the eyes cleanly
+                double bridgeD = (x * x) / 30.0 + (ty - 1.5) * (ty - 1.5) / 54.0;
+                double maskD = (x - 7.0) * (x - 7.0) / 34.0 + (ty - 1.5) * (ty - 1.5) / 28.0;
+                double m = Math.Min(bridgeD, maskD);
+                if (m < 1.25)
+                    headCol = Blend(headCol, stripe, Ease.Ramp(m, 1.25, 0.50) * 0.76);
+            }
             double cheekY = -1.6 + Math.Max(0, x - 6.0) * 0.24 - Math.Max(0, x - 15.0) * 0.45;
             if (tz > 2.5 && ty < cheekY)
-                return Blend(fur, accCol, Ease.Ramp(cheekY - ty, 0.0, 2.2) * Ease.Ramp(tz, 2.5, 6.2));
-            return fur;
+                return Blend(headCol, accCol, Ease.Ramp(cheekY - ty, 0.0, 2.2) * Ease.Ramp(tz, 2.5, 6.2));
+            return headCol;
         }
         if (coat == Characters.GoldenDog)
         {
@@ -2298,9 +3341,24 @@ internal sealed partial class Cat
             case FaceKind.ChloeFatCat:
             {
                 // Chloe (1:1 Chloe_transparent.png!): 100% SOLID SMOOTH VELVETY RUSSIAN-BLUE (ZERO white bib/muzzle, ZERO forehead M-stripes!)
+                int col = fur;
                 if (tz > 9.0 && ty < -1.0 && ty > -7.5 && ax < 6.0)
-                    return Blend(fur, muzzle, Ease.Ramp(6.0 - ax, 0.0, 4.5) * 0.32);
-                return fur;
+                    col = Blend(col, muzzle, Ease.Ramp(6.0 - ax, 0.0, 4.5) * 0.32);
+                if (coatVar == 1 && tz > 8.5)
+                {
+                    int starCol = ColorLuma(fur) > 215 ? Blend(stripe, RGB(0x28243a), 0.35) : RGB(0xfffdf8);
+                    double dStar = Math.Abs(tx) * 0.72 + Math.Abs(ty - 10.6) * 0.68;
+                    if (dStar < 3.4) col = Blend(col, starCol, Ease.Ramp(dStar, 3.4, 1.4) * 0.90);
+                }
+                else if (coatVar == 2 && tz > 8.0 && ty > 6.5 && ty < 16.5 && ax < 9.5)
+                {
+                    int tabCol = Math.Abs(ColorLuma(fur) - ColorLuma(stripe)) > 28 ? stripe
+                               : (ColorLuma(stripe) > 125 ? Blend(stripe, RGB(0x1f1c2b), 0.45) : Blend(stripe, RGB(0xffdf82), 0.45));
+                    double m = Math.Abs(ax - 3.6);
+                    if (ax < 1.35 || m < 1.25 || Math.Abs(ax - 7.2) < 1.15)
+                        col = Blend(col, tabCol, 0.80);
+                }
+                return col;
             }
             case FaceKind.MelPug:
             {
@@ -2308,7 +3366,7 @@ internal sealed partial class Cat
                 // + crisp arched fawn forehead wrinkles right above his tiny high close-set marble eyes!
                 if (tz > 5.5)
                 {
-                    int maskCol = RGB(0x58423c);
+                    int maskCol = (coatVar != 0 || look.HasCustomMark) ? stripe : RGB(0x58423c);
                     double mMuzzle = tx * tx / 262.0 + (ty + 3.8) * (ty + 3.8) / 140.0;
                     double mNose   = tx * tx / 58.0  + (ty - 4.4) * (ty - 4.4) / 38.0;
                     double mEyes   = (ax - 4.0) * (ax - 4.0) / 34.0 + (ty - 8.2) * (ty - 8.2) / 22.0;
@@ -2389,7 +3447,10 @@ internal sealed partial class Cat
 
         // Soft volumetric chin/muzzle ambient occlusion on bright white-faced characters (Gidget, Max, Norman)
         if ((spec.Face == FaceKind.GidgetPom || spec.Face == FaceKind.MaxTerrier || spec.Face == FaceKind.NormanGuinea) && ty < -9.5 && ty > -19.0)
-            baseColor = Blend(baseColor, RGB(0xcad6e6), Ease.Ramp(-ty, 9.5, 18.0) * 0.28);
+        {
+            int chinAo = (coatVar != 0 || look.HasCustomFur) ? Blend(shadeLo, seam, 0.25) : RGB(0xcad6e6);
+            baseColor = Blend(baseColor, chinAo, Ease.Ramp(-ty, 9.5, 18.0) * 0.28);
+        }
 
         // 1. VOLUMETRIC ILLUMINATION CGI EYES
         V eye = tx > 0 ? leftEye : rightEye;
@@ -2841,6 +3902,7 @@ internal sealed partial class Cat
             double backCut = 9.0 - ax * 0.04;
             return ty > backCut ? Blend(fur, stripe, Ease.Ramp(ty - backCut, 0.0, 0.7)) : fur;
         }
+        int res = fur;
         if (coat == Characters.Kurimanju)
         {
             // Canon Kurimanju (1:1 kurimanju.png!): smooth 360° glossy roasted-chestnut brown glazed bun dome
@@ -2852,39 +3914,54 @@ internal sealed partial class Cat
                 // Subtle warm glossy baked-chestnut highlight near crown
                 double gloss = Ease.Ramp(ty, 14.5, 19.2) * Ease.Ramp(Math.Sqrt(tx * tx + (tz - 4.0) * (tz - 4.0)), 14.0, 3.0);
                 if (gloss > 0) glaze = Blend(glaze, RGB(0xb8764b), gloss * 0.45);
-                return Blend(fur, glaze, Ease.Ramp(ty - frontCurve, -0.35, 0.60));
+                res = Blend(fur, glaze, Ease.Ramp(ty - frontCurve, -0.35, 0.60));
             }
-            return fur;
         }
-        if (coat == Characters.Furuhonya)
+        else if (coat == Characters.Furuhonya)
         {
             // Delicate soft slightly-deeper pastel-rose front bangs right beneath her 3D coral-pink crab headband (back stays soft blush-pink!)
             if (tz > 4.6)
             {
                 double bangs = 14.8 - 0.0045 * tx * tx;
                 if (ty > bangs)
-                    return Blend(fur, stripe, Ease.Ramp(ty - bangs, 0.0, 0.75) * 0.42);
+                    res = Blend(fur, stripe, Ease.Ramp(ty - bangs, 0.0, 0.75) * 0.42);
             }
-            return fur;
         }
-        if (coat == Characters.Rakko)
+        else if (coat == Characters.Rakko)
         {
             // Canon Rakko: bright cream-white oval sea-otter muzzle framing his prominent dark otter nose & proud mouth!
             if (tz > 9.5 && tx * tx / 60.0 + (ty + 1.2) * (ty + 1.2) / 28.0 < 1.0)
-                return RGB(0xfffdf8);
-            return fur;
+                res = RGB(0xfffdf8);
         }
-        if (coat == Characters.Momonga)
+        else if (coat == Characters.Momonga)
         {
             // Canon Momonga (1:1 momonga.png!): crisp unmistakable soft powder-blue oval shadow bridge right between the huge starry eyes!
             if (tz > 10.5)
             {
                 double dBridge = tx * tx / 16.5 + (ty - 2.3) * (ty - 2.3) / 14.5;
-                if (dBridge < 1.0) return Blend(fur, RGB(0xbbe5fd), Ease.Ramp(dBridge, 1.0, 0.32) * 0.94);
+                if (dBridge < 1.0) res = Blend(fur, (coatVar != 0 || look.HasCustomMark) ? accCol : RGB(0xbbe5fd), Ease.Ramp(dBridge, 1.0, 0.32) * 0.94);
             }
-            return fur;
         }
-        return fur;
+        if (coatVar != 0 && tz > 8.5 && (coat == Characters.Usagi || coat == Characters.Momonga || coat == Characters.Rakko ||
+            coat == Characters.Kurimanju || coat == Characters.Shisa || coat == Characters.Furuhonya))
+        {
+            if (coatVar == 1)
+            {
+                int starCol = ColorLuma(res) > 215 ? Blend(stripe, RGB(0x2e2a44), 0.36) : RGB(0xfffdf8);
+                double dStar = Math.Abs(tx) * 0.74 + Math.Abs(ty - 12.2) * 0.70;
+                if (dStar < 3.4)
+                    res = Blend(res, starCol, Ease.Ramp(dStar, 3.4, 1.3) * 0.90);
+            }
+            else
+            {
+                int crownCol = Math.Abs(ColorLuma(res) - ColorLuma(stripe)) > 32 ? stripe
+                             : (ColorLuma(stripe) > 125 ? Blend(stripe, RGB(0x261a14), 0.42) : Blend(stripe, RGB(0xffdf82), 0.48));
+                double chev = Math.Abs(ty - (13.4 - ax * 0.42));
+                if (ax < 7.2 && chev < 1.45)
+                    res = Blend(res, crownCol, Ease.Ramp(chev, 1.45, 0.45) * 0.86);
+            }
+        }
+        return res;
     }
 
     int MaskChiikawa(double tx, double ty, double tz, double shade)
@@ -3039,7 +4116,8 @@ internal sealed partial class Cat
                 double blushAmt = (coat == Characters.Kurimanju && p.chibiSigh > .25) ? .76
                                 : (coat == Characters.Kurimanju || coat == Characters.Rakko) ? .52
                                 : .64;
-                int blushed = Blend(baseColor, RGB(0xffa4bc), (blushAmt + .28 * p.blush) * (1.0 - .28 * d));
+                int blushCol = (coat == Characters.Chiikawa && look.HasCustomMark) ? accCol : RGB(0xffa4bc);
+                int blushed = Blend(baseColor, blushCol, (blushAmt + .28 * p.blush) * (1.0 - .28 * d));
                 // 3 crisp, countable finite diagonal Nagano ink strokes (///)!
                 double lx = tx - (tx > 0 ? 14.2 : -14.2);
                 double s = lx * 0.88 - cy * 0.46;
@@ -3255,8 +4333,17 @@ internal sealed partial class Cat
         // Subtle glossy coral carapace dome highlights & warm shell speckles
         if (ty > 3.5 && (tx * tx / 260.0 + (tz - 2.0) * (tz - 2.0) / 150.0) < 1.0)
             shellCol = Blend(shellCol, shadeHi, Ease.Ramp(ty, 3.5, 13.5) * 0.28);
-        // Subtle warm peach-coral rim along lower shell lip
-        if (ty < -8.0)
+        if (coatVar == 1 && ty > 1.0 && tz > -10.0)
+        {
+            // Sea-Pearl Crab: subtle luminous seafoam shell pearl spots
+            double sp = Math.Sin(tx * 0.45) * Math.Cos(tz * 0.42 + ty * 0.25);
+            if (sp > 0.72)
+                shellCol = Blend(shellCol, accCol2, Ease.Ramp(sp, 0.72, 0.96) * 0.55);
+        }
+        // Subtle warm peach-coral rim along lower shell lip (vivid golden lip trim on CoatVariant 2!)
+        if (coatVar == 2 && ty < -6.2)
+            shellCol = Blend(shellCol, accCol2, Ease.Ramp(-ty, 6.2, 10.6) * 0.90);
+        else if (ty < -8.0)
             shellCol = Blend(shellCol, accCol2, Ease.Ramp(-ty, 8.0, 12.8) * 0.40);
 
         int baseColor = Velvet(shellCol, shade);

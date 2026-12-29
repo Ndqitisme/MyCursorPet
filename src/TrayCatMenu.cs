@@ -72,6 +72,9 @@ sealed class TrayCatMenu : Form
     Bitmap heroBmp;
     int heroBmpCoat = -1;
     PetLookOptions heroBmpLook;
+    Bitmap selectedMiniBmp;
+    int selectedMiniCoat = -1;
+    PetLookOptions selectedMiniLook;
     Cat miniCat, heroCat;
     MenuState state = new MenuState { Coat = Characters.Solalion, Dpi = 1f, Size = 2, Volume = 35 };
     int activeGroup = Characters.GroupOf(Characters.Solalion);
@@ -210,9 +213,7 @@ sealed class TrayCatMenu : Form
 
     static bool SameLook(PetLookOptions a, PetLookOptions b)
     {
-        return a.ShadingMode == b.ShadingMode && a.OutlineStyle == b.OutlineStyle &&
-               a.HasCustomFur == b.HasCustomFur && (!a.HasCustomFur || a.CustomFurRgb == b.CustomFurRgb) &&
-               a.HasCustomEye == b.HasCustomEye && (!a.HasCustomEye || a.CustomEyeRgb == b.CustomEyeRgb);
+        return a.SameAs(b);
     }
 
     Bitmap GetThumb(int charId, bool large)
@@ -247,6 +248,36 @@ sealed class TrayCatMenu : Form
             heroBmpCoat = charId;
             heroBmpLook = state.Look;
             return heroBmp;
+        }
+        if (charId == state.Coat && !state.Look.IsDefault)
+        {
+            if (selectedMiniBmp != null && selectedMiniCoat == charId && SameLook(selectedMiniLook, state.Look))
+                return selectedMiniBmp;
+            if (selectedMiniBmp != null) { selectedMiniBmp.Dispose(); selectedMiniBmp = null; }
+            int spx = 52;
+            var sbmp = new Bitmap(spx, spx, PixelFormat.Format32bppPArgb);
+            if (miniCat == null) miniCat = new Cat(1);
+            using (var g = Graphics.FromImage(sbmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.Clear(Color.Transparent);
+                Posture p = Moves.Idle(0.12);
+                p.yaw = -0.24;
+                p.smile = 0.72;
+                p.blush = 0.45;
+                p.spark = 0.4;
+                float scMul, yFrac;
+                StudioWindow.GetPortraitFraming(charId, out scMul, out yFrac);
+                g.TranslateTransform(spx * 0.5f, spx * 0.80f);
+                float sc = 0.40f * scMul;
+                g.ScaleTransform(sc, sc);
+                miniCat.Draw(g, charId, p, 0.25, false, state.Lang, state.Theme, state.Look);
+            }
+            selectedMiniBmp = sbmp;
+            selectedMiniCoat = charId;
+            selectedMiniLook = state.Look;
+            return selectedMiniBmp;
         }
         if (miniCache[charId] != null) return miniCache[charId];
         int mpx = 52;
@@ -518,7 +549,7 @@ sealed class TrayCatMenu : Form
             EnsureFonts(loc.FontFamily ?? "Segoe UI");
             CharacterSpec spec = Characters.Get(state.Coat);
 
-            int furRgb = state.Look.HasCustomFur ? state.Look.CustomFurRgb : (spec.Costume != CostumeKind.None ? spec.Mark : spec.Fur);
+            int furRgb = Characters.EffectiveBadgeTintRgb(state.Coat, state.Look);
             Color headerBg = Color.FromArgb(255, (furRgb >> 16) & 255, (furRgb >> 8) & 255, furRgb & 255);
             double luma = (0.299 * headerBg.R + 0.587 * headerBg.G + 0.114 * headerBg.B) / 255.0;
             // For pure-white characters (Chiikawa, Snowball, Gidget, White Cat), tint header warmly so ears & header pop!
@@ -812,6 +843,7 @@ sealed class TrayCatMenu : Form
             if (miniCat != null) { miniCat.Dispose(); miniCat = null; }
             if (heroCat != null) { heroCat.Dispose(); heroCat = null; }
             if (heroBmp != null) { heroBmp.Dispose(); heroBmp = null; }
+            if (selectedMiniBmp != null) { selectedMiniBmp.Dispose(); selectedMiniBmp = null; }
             for (int i = 0; i < miniCache.Length; i++)
             {
                 if (miniCache[i] != null) { miniCache[i].Dispose(); miniCache[i] = null; }

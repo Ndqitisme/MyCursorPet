@@ -36,7 +36,12 @@ sealed class SpaceGuard
     Rectangle mark;           // the text cursor at the previous look
     float lower;              // where to stand once typed text reached the place below the pointer; 0 until then
 
+    bool leftPending, holdTracking, prevLeftHeld, holdYarnActive;
+    Point leftDownPt, holdYarnAnchor;
+    double leftDownAt, holdElapsed, holdYarnUntil;
+
     public bool Selecting { get { return selecting; } }
+    public bool HoldYarnActive { get { return holdYarnActive; } }
 
     const double LookEvery = .5, LookAgain = .2;
     // A pointer at rest this long has arrived. The pet is still running then, so it can head straight for a clear place.
@@ -54,12 +59,182 @@ sealed class SpaceGuard
         return PointerKind.Arrow;
     }
 
-    public void Reset()
+    public void ResetAside()
     {
         offset = PointF.Empty;
         textFor = arrowFor = typingUntil = 0;
         yielding = selecting = Choosing = false;
         Forget();
+    }
+
+    public void Reset()
+    {
+        ResetAside();
+        leftPending = holdTracking = prevLeftHeld = holdYarnActive = false;
+        leftDownAt = holdElapsed = holdYarnUntil = 0;
+    }
+
+    static bool InWorkingArea(Point cursor)
+    {
+        return Screen.FromPoint(cursor).WorkingArea.Contains(cursor);
+    }
+
+    public int FilterPress(double now, double dt, int rawEdge, bool leftHeld, Point cursor, PointerKind? kind,
+        bool scrolled, bool typed, float dpi, bool smartFilter, out Point tapPixel)
+    {
+        double effDpi = dpi > 0 ? dpi : 1f;
+        tapPixel = cursor;
+
+        if (holdYarnActive)
+        {
+            if (now >= holdYarnUntil - 1e-6 || scrolled || typed ||
+                (rawEdge & 7) != 0 || leftHeld ||
+                kind == PointerKind.Text || kind == PointerKind.Precise ||
+                Distance(cursor, holdYarnAnchor) > 3.0 * effDpi || !InWorkingArea(cursor))
+            {
+                holdYarnActive = false;
+            }
+        }
+
+        if ((rawEdge & 6) != 0)
+        {
+            int outEdge = rawEdge & 6;
+            if ((rawEdge & 1) != 0)
+            {
+                if (!smartFilter || (!scrolled && !typed && !selecting))
+                    outEdge |= 1;
+            }
+            else if (smartFilter && (rawEdge & 2) != 0 && leftPending && !scrolled && !typed && !selecting &&
+                Distance(cursor, leftDownPt) <= 6.0 * effDpi && (now - leftDownAt) < 0.039)
+            {
+                outEdge |= 1;
+            }
+            leftPending = false;
+            holdTracking = false;
+            holdYarnActive = false;
+            prevLeftHeld = leftHeld;
+            tapPixel = cursor;
+            return smartFilter ? outEdge : rawEdge;
+        }
+
+        int result = 0;
+        bool leftDownEdge = (rawEdge & 1) != 0;
+
+        if (leftDownEdge)
+        {
+            int priorResult = 0;
+            Point priorTap = cursor;
+            if (smartFilter && leftPending && !scrolled && !typed && !selecting)
+            {
+                double prevDist = Distance(cursor, leftDownPt);
+                double prevDur = now > leftDownAt ? (now - leftDownAt) : holdElapsed;
+                if (prevDist <= 6.0 * effDpi && prevDur < 0.5 - 1e-6)
+                {
+                    priorResult = 1;
+                    priorTap = leftDownPt;
+                }
+            }
+
+            holdYarnActive = false;
+            leftDownPt = cursor;
+            leftDownAt = now;
+            holdElapsed = 0;
+
+            if (!leftHeld)
+            {
+                leftPending = false;
+                holdTracking = false;
+                if (!smartFilter || (!scrolled && !typed && !selecting))
+                {
+                    tapPixel = cursor;
+                    result = 1;
+                }
+                else if (priorResult != 0)
+                {
+                    tapPixel = priorTap;
+                    result = priorResult;
+                }
+                prevLeftHeld = false;
+                return result;
+            }
+
+            holdTracking = kind == PointerKind.Arrow && !scrolled && !typed && !selecting && InWorkingArea(cursor);
+            if (smartFilter)
+            {
+                leftPending = !scrolled && !typed && !selecting;
+                if (priorResult != 0)
+                {
+                    tapPixel = priorTap;
+                    result = priorResult;
+                }
+            }
+            else
+            {
+                leftPending = false;
+                tapPixel = cursor;
+                result = 1;
+            }
+            prevLeftHeld = true;
+            return result;
+        }
+
+        if (leftHeld)
+        {
+            if (!prevLeftHeld)
+            {
+                holdYarnActive = false;
+                leftDownPt = cursor;
+                leftDownAt = now;
+                holdElapsed = 0;
+                holdTracking = kind == PointerKind.Arrow && !scrolled && !typed && !selecting && InWorkingArea(cursor);
+                leftPending = smartFilter && !scrolled && !typed && !selecting;
+            }
+            else
+            {
+                double dist = Distance(cursor, leftDownPt);
+                holdElapsed += Math.Max(0, dt);
+                if (holdTracking)
+                {
+                    if (dist > 3.0 * effDpi || kind != PointerKind.Arrow || scrolled || typed || selecting || !InWorkingArea(cursor))
+                        holdTracking = false;
+                }
+                if (leftPending)
+                {
+                    if (dist > 6.0 * effDpi || scrolled || typed || selecting)
+                        leftPending = false;
+                }
+            }
+            prevLeftHeld = true;
+            return 0;
+        }
+
+        if (prevLeftHeld || leftPending || holdTracking)
+        {
+            double dist = Distance(cursor, leftDownPt);
+            double heldDur = now > leftDownAt ? (now - leftDownAt) : holdElapsed;
+            bool holdReady = holdTracking && dist <= 3.0 * effDpi &&
+                kind == PointerKind.Arrow && !scrolled && !typed && !selecting &&
+                InWorkingArea(cursor) && heldDur >= 0.5 - 1e-6;
+
+            if (holdReady)
+            {
+                holdYarnActive = true;
+                holdYarnUntil = now + 1.2;
+                holdYarnAnchor = cursor;
+                result = 0;
+            }
+            else if (smartFilter && leftPending && dist <= 6.0 * effDpi &&
+                !scrolled && !typed && !selecting && heldDur < 0.5 - 1e-6)
+            {
+                tapPixel = leftDownPt;
+                result = 1;
+            }
+            leftPending = false;
+            holdTracking = false;
+        }
+
+        prevLeftHeld = false;
+        return result;
     }
 
     void Forget()
@@ -94,7 +269,18 @@ sealed class SpaceGuard
         if (textFor > .12) yielding = true;
         else if (arrowFor > .30) yielding = false;
 
-        if (pressed && avoidText && kind == PointerKind.Text)
+        if (holdYarnActive)
+        {
+            double effDpi = dpi > 0 ? dpi : 1f;
+            if (now >= holdYarnUntil - 1e-6 || scrolled || typed ||
+                kind == PointerKind.Text || kind == PointerKind.Precise ||
+                Distance(cursor, holdYarnAnchor) > 3.0 * effDpi || !InWorkingArea(cursor))
+            {
+                holdYarnActive = false;
+            }
+        }
+
+        if (pressed && avoidText && (kind == PointerKind.Text || kind == PointerKind.Precise))
         {
             selecting = true;
             parked = new PointF(cursor.X + offset.X, cursor.Y + offset.Y);
@@ -102,6 +288,9 @@ sealed class SpaceGuard
         if (selecting && (!held || !avoidText)) selecting = false;
         if (selecting)
         {
+            leftPending = false;
+            holdTracking = false;
+            holdYarnActive = false;
             offset = new PointF(parked.X - cursor.X, parked.Y - cursor.Y);
             last = cursor; stillSince = now;
             return offset;
@@ -710,6 +899,226 @@ sealed class SpaceGuard
         t += Kitten.KeyboardHold;
         for (int i = 0; i < 90; i++) o = guard.Step(t += .016, .016, i < 40 ? new Point(p.X += 4, p.Y) : p, PointerKind.Arrow, false, false, false, false, p, 1f, 1f, true, false);
         if (guard.Selecting || !o.IsEmpty) throw new InvalidOperationException("SpaceGuard did not release the pet: " + o);
+
+        // Precise cursor classification (SizeNS/WE/NWSE/NESW, Cross).
+        if (Classify(Cursors.SizeNS.Handle) != PointerKind.Precise ||
+            Classify(Cursors.SizeWE.Handle) != PointerKind.Precise ||
+            Classify(Cursors.SizeNWSE.Handle) != PointerKind.Precise ||
+            Classify(Cursors.SizeNESW.Handle) != PointerKind.Precise ||
+            Classify(Cursors.Cross.Handle) != PointerKind.Precise)
+            throw new InvalidOperationException("SpaceGuard.Classify failed for Precise cursors");
+
+        double[] dts = new double[] { 1.0 / 30.0, 1.0 / 60.0, 1.0 / 120.0 };
+        for (int ri = 0; ri < dts.Length; ri++)
+        {
+            double dt = dts[ri];
+            int hz = (int)Math.Round(1.0 / dt);
+
+            // Precise window-border drag locks Selecting=true and suppresses click/yarn drag.
+            guard = new SpaceGuard();
+            var pt = new Point(work.X + work.Width / 2, work.Y + work.Height / 2);
+            double now = 10.0;
+            Point tapOut;
+            o = guard.Step(now += dt, dt, pt, PointerKind.Precise, true, true, false, false, pt, 1f, 1f, true, false);
+            int pDown = guard.FilterPress(now, dt, 1, true, pt, PointerKind.Precise, false, false, 1f, true, out tapOut);
+            if (!guard.Selecting || pDown != 0)
+                throw new InvalidOperationException("Precise press failed Selecting/FilterPress at " + hz + "Hz");
+            float parkedX = pt.X + o.X;
+            for (int i = 0; i < (int)(0.4 / dt); i++)
+            {
+                pt.X += 2;
+                o = guard.Step(now += dt, dt, pt, PointerKind.Precise, false, true, false, false, pt, 1f, 1f, true, false);
+                if (guard.FilterPress(now, dt, 0, true, pt, PointerKind.Precise, false, false, 1f, true, out tapOut) != 0)
+                    throw new InvalidOperationException("Precise drag emitted click at " + hz + "Hz");
+            }
+            if (!guard.Selecting || Math.Abs(pt.X + o.X - parkedX) > 0.5f)
+                throw new InvalidOperationException("SpaceGuard followed a Precise border drag at " + hz + "Hz");
+            guard.Step(now += dt, dt, pt, PointerKind.Precise, false, false, false, false, pt, 1f, 1f, true, false);
+            int pUp = guard.FilterPress(now, dt, 0, false, pt, PointerKind.Precise, false, false, 1f, true, out tapOut);
+            if (guard.Selecting || pUp != 0 || guard.HoldYarnActive)
+                throw new InvalidOperationException("Precise release leaked click or HoldYarn at " + hz + "Hz");
+
+            // Click-on-release: short click (<0.5s, <=6*dpi) emits bit 1 at downPt; drag (>6*dpi) emits 0; right/middle passes immediately.
+            guard = new SpaceGuard();
+            var downPt = new Point(work.X + work.Width / 2, work.Y + work.Height / 2);
+            now = 20.0;
+            if (guard.FilterPress(now, dt, 1, true, downPt, PointerKind.Arrow, false, false, 1f, true, out tapOut) != 0)
+                throw new InvalidOperationException("SmartFilter fired bit 1 prematurely on press down at " + hz + "Hz");
+            var jitterPt = new Point(downPt.X + 2, downPt.Y + 1);
+            now += dt;
+            if (guard.FilterPress(now, dt, 0, true, jitterPt, PointerKind.Arrow, false, false, 1f, true, out tapOut) != 0)
+                throw new InvalidOperationException("SmartFilter fired bit 1 while held at " + hz + "Hz");
+            now += dt;
+            int rel = guard.FilterPress(now, dt, 0, false, jitterPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            if (rel != 1 || tapOut != downPt || guard.HoldYarnActive)
+                throw new InvalidOperationException("Short click release failed at " + hz + "Hz: rel=" + rel + " tap=" + tapOut);
+
+            // Drag > 6*dpi cancels pending click.
+            now += dt;
+            guard.FilterPress(now, dt, 1, true, downPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            var draggedPt = new Point(downPt.X + 10, downPt.Y);
+            now += dt;
+            guard.FilterPress(now, dt, 0, true, draggedPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            now += dt;
+            if (guard.FilterPress(now, dt, 0, false, draggedPt, PointerKind.Arrow, false, false, 1f, true, out tapOut) != 0)
+                throw new InvalidOperationException("Drag > 6*dpi failed to cancel pending click at " + hz + "Hz");
+
+            // Right/middle button passes immediately and cancels pending non-chord left hold (>= 50ms).
+            now += dt;
+            guard.FilterPress(now, dt, 1, true, downPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            now += 0.06;
+            int rClick = guard.FilterPress(now, 0.06, 2, true, downPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            now += dt;
+            int afterR = guard.FilterPress(now, dt, 0, false, downPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            if (rClick != 2 || afterR != 0)
+                throw new InvalidOperationException("Right click pass-through/cancel failed at " + hz + "Hz: r=" + rClick + " after=" + afterR);
+
+            // Simultaneous L+R (rawEdge=3) AND staggered L->R (<39ms) must both preserve pawBoth (3)!
+            now += dt;
+            int simBoth = guard.FilterPress(now, dt, 3, true, downPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            now += dt;
+            int simRel = guard.FilterPress(now, dt, 0, false, downPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            if (simBoth != 3 || simRel != 0)
+                throw new InvalidOperationException("Simultaneous L+R pawBoth failed at " + hz + "Hz: sim=" + simBoth + " rel=" + simRel);
+
+            now += dt;
+            int stagL = guard.FilterPress(now, dt, 1, true, downPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            double stagDt = Math.Min(dt, 0.025);
+            now += stagDt;
+            int stagR = guard.FilterPress(now, stagDt, 2, true, downPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            now += dt;
+            int stagRel = guard.FilterPress(now, dt, 0, false, downPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            if (stagL != 0 || stagR != 3 || stagRel != 0)
+                throw new InvalidOperationException("Staggered L->R (<39ms) pawBoth failed at " + hz + "Hz: L=" + stagL + " R=" + stagR + " rel=" + stagRel);
+
+            // Rapid double-click at coarse frame rate (click 1 release + click 2 press in same tick) must emit BOTH clicks!
+            var dcPt1 = new Point(downPt.X, downPt.Y);
+            var dcPt2 = new Point(downPt.X + 2, downPt.Y);
+            now += dt;
+            int dc0 = guard.FilterPress(now, dt, 1, true, dcPt1, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            now += dt;
+            int dc1 = guard.FilterPress(now, dt, 1, true, dcPt2, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            Point dcTap1 = tapOut;
+            now += dt;
+            int dc2 = guard.FilterPress(now, dt, 0, false, dcPt2, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            Point dcTap2 = tapOut;
+            if (dc0 != 0 || dc1 != 1 || dcTap1 != dcPt1 || dc2 != 1 || dcTap2 != dcPt2)
+                throw new InvalidOperationException("Rapid double-click dropped a click at " + hz + "Hz: " + dc0 + "," + dc1 + "," + dc2);
+
+            // ResetAside() (e.g. while Studio is open) must preserve pending FilterPress click AND active HoldYarnActive!
+            now += dt;
+            guard.FilterPress(now, dt, 1, true, downPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            guard.ResetAside();
+            now += dt;
+            int afterAside = guard.FilterPress(now, dt, 0, false, downPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            if (afterAside != 1 || tapOut != downPt)
+                throw new InvalidOperationException("ResetAside() wiped pending desktop click at " + hz + "Hz: res=" + afterAside);
+
+            // HoldYarnActive: hold stationary (<= 3*dpi) >= 0.5s on Arrow -> active for 1.2s on release (returns 0).
+            guard = new SpaceGuard();
+            now = 30.0;
+            var holdPt = new Point(work.X + work.Width / 2, work.Y + work.Height / 2);
+            guard.FilterPress(now, dt, 1, true, holdPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            double holdStart = now;
+            while (now - holdStart < 0.52)
+            {
+                now += dt;
+                guard.FilterPress(now, dt, 0, true, new Point(holdPt.X + 2, holdPt.Y), PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            }
+            now += dt;
+            int holdRel = guard.FilterPress(now, dt, 0, false, new Point(holdPt.X + 2, holdPt.Y), PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            if (holdRel != 0 || !guard.HoldYarnActive)
+                throw new InvalidOperationException("HoldYarnActive failed to trigger after 0.5s stationary Arrow hold at " + hz + "Hz");
+            double yarnStart = now;
+            while (now - yarnStart < 1.05)
+            {
+                now += dt;
+                guard.FilterPress(now, dt, 0, false, new Point(holdPt.X + 2, holdPt.Y), PointerKind.Arrow, false, false, 1f, true, out tapOut);
+                if (!guard.HoldYarnActive)
+                    throw new InvalidOperationException("HoldYarnActive expired early at " + hz + "Hz: dt=" + (now - yarnStart));
+            }
+            now = yarnStart + 1.25;
+            guard.FilterPress(now, dt, 0, false, new Point(holdPt.X + 2, holdPt.Y), PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            if (guard.HoldYarnActive)
+                throw new InvalidOperationException("HoldYarnActive did not expire after 1.2s at " + hz + "Hz");
+
+            // HoldYarnActive canceled if dragged > 3*dpi DURING the 0.5s hold.
+            guard = new SpaceGuard();
+            now = 40.0;
+            guard.FilterPress(now, dt, 1, true, holdPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            holdStart = now;
+            while (now - holdStart < 0.55)
+            {
+                now += dt;
+                Point cur = (now - holdStart > 0.25) ? new Point(holdPt.X + 4, holdPt.Y) : holdPt;
+                guard.FilterPress(now, dt, 0, true, cur, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            }
+            now += dt;
+            int movedRel = guard.FilterPress(now, dt, 0, false, new Point(holdPt.X + 4, holdPt.Y), PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            if (guard.HoldYarnActive || movedRel != 0)
+                throw new InvalidOperationException("HoldYarnActive was not canceled when dragged > 3*dpi at " + hz + "Hz");
+
+            // HoldYarnActive canceled immediately AFTER activation by >3*dpi move, scroll, type, right-click, or Text/Precise.
+            for (int mode = 0; mode < 5; mode++)
+            {
+                guard = new SpaceGuard();
+                now = 50.0 + mode * 5.0;
+                guard.FilterPress(now, dt, 1, true, holdPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+                for (int i = 0; i < (int)Math.Ceiling(0.54 / dt); i++)
+                {
+                    now += dt;
+                    guard.FilterPress(now, dt, 0, true, holdPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+                }
+                now += dt;
+                guard.FilterPress(now, dt, 0, false, holdPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+                if (!guard.HoldYarnActive)
+                    throw new InvalidOperationException("HoldYarnActive setup failed for cancel mode " + mode + " at " + hz + "Hz");
+                now += dt;
+                Point cPt = mode == 0 ? new Point(holdPt.X + 5, holdPt.Y) : holdPt;
+                bool cScroll = mode == 1;
+                bool cType = mode == 2;
+                int cEdge = mode == 3 ? 2 : 0;
+                PointerKind cKind = mode == 4 ? PointerKind.Precise : PointerKind.Arrow;
+                guard.FilterPress(now, dt, cEdge, false, cPt, cKind, cScroll, cType, 1f, true, out tapOut);
+                if (guard.HoldYarnActive)
+                    throw new InvalidOperationException("HoldYarnActive did not cancel on mode " + mode + " at " + hz + "Hz");
+            }
+        }
+
+        // DPI-scaled thresholds (dpi=1.5: 3*dpi=4.5, 6*dpi=9.0) + out-of-WorkingArea guard.
+        {
+            guard = new SpaceGuard();
+            double now = 100.0;
+            Point tapOut;
+            var centerPt = new Point(work.X + work.Width / 2, work.Y + work.Height / 2);
+            guard.FilterPress(now, 0.02, 1, true, centerPt, PointerKind.Arrow, false, false, 1.5f, true, out tapOut);
+            for (int i = 0; i < 28; i++)
+            {
+                now += 0.02;
+                guard.FilterPress(now, 0.02, 0, true, new Point(centerPt.X + 4, centerPt.Y), PointerKind.Arrow, false, false, 1.5f, true, out tapOut);
+            }
+            now += 0.02;
+            int dpiRel = guard.FilterPress(now, 0.02, 0, false, new Point(centerPt.X + 4, centerPt.Y), PointerKind.Arrow, false, false, 1.5f, true, out tapOut);
+            if (dpiRel != 0 || !guard.HoldYarnActive)
+                throw new InvalidOperationException("HoldYarnActive did not honor 3*dpi (4px <= 4.5px at dpi=1.5)");
+
+            // Point strictly outside WorkingArea must NOT activate HoldYarnActive.
+            guard = new SpaceGuard();
+            now = 110.0;
+            var outPt = new Point(work.X + work.Width / 2, work.Bottom + 500);
+            guard.FilterPress(now, 0.02, 1, true, outPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            for (int i = 0; i < 30; i++)
+            {
+                now += 0.02;
+                guard.FilterPress(now, 0.02, 0, true, outPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            }
+            now += 0.02;
+            guard.FilterPress(now, 0.02, 0, false, outPt, PointerKind.Arrow, false, false, 1f, true, out tapOut);
+            if (guard.HoldYarnActive)
+                throw new InvalidOperationException("HoldYarnActive activated outside WorkingArea");
+        }
+
+        Kitten.RunMotionSelfTest();
     }
 
     [StructLayout(LayoutKind.Sequential)]

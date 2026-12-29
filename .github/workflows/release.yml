@@ -49,6 +49,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with: { global-json-file: global.json }
       - run: |
+          if [ "$(uname -m)" = "arm64" ] && ! arch -x86_64 /usr/bin/true >/dev/null 2>&1; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
           bash mac/build.sh "$([ "$GITHUB_REF_TYPE" = tag ] && echo "${NAME#v}" || echo 0.0.0)"
           mv dist/mac/MyCursorPet.zip "MyCursorPet-$NAME-macos-universal.zip"
       - uses: actions/upload-artifact@v4

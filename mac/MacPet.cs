@@ -12,11 +12,12 @@ internal static class MacPet
 
     [UnmanagedCallersOnly(EntryPoint = "pet_frame")]
     static nint Frame(double time, double dt, double x, double y, double width, double height,
-        double unit, double dpi, int press, int scroll, int grab, int coat)
+        double unit, double dpi, double asideX, double asideY, int press, int scroll, int grab, int coat)
     {
         nint result = PetFrame.Render(new FrameInput
         {
             time = time, dt = dt, x = x, y = y, width = width, height = height, unit = unit, dpi = dpi,
+            asideX = asideX, asideY = asideY,
             press = press, scroll = scroll, grab = grab != 0, coat = coat, idleToyMode = IdleToys.Any,
             allowSleep = true, reset = !started
         });
@@ -83,6 +84,7 @@ internal static class MacPet
             7 => t.Quit,
             8 => t.LanguageSection,
             9 => Characters.Get(index).Key,
+            10 => t.AvoidTextLabel,
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         });
     }

@@ -2,15 +2,26 @@ using System;
 
 internal static class ReactionFlags
 {
-    public const int ClickSwat   = 1 << 0; // 1
-    public const int ScrollRoll  = 1 << 1; // 2
-    public const int ShakeDizzy  = 1 << 2; // 4
-    public const int DragYarn    = 1 << 3; // 8
-    public const int VolumeCall  = 1 << 4; // 16
-    public const int BusySpin    = 1 << 5; // 32
-    public const int PounceDrift = 1 << 6; // 64
-    public const int IdleQuirks  = 1 << 7; // 128
-    public const int All         = 0xFF;
+    public const int ClickSwat     = 1 << 0; // 1
+    public const int ScrollRoll    = 1 << 1; // 2
+    public const int ShakeDizzy    = 1 << 2; // 4
+    public const int DragYarn      = 1 << 3; // 8
+    public const int VolumeCall    = 1 << 4; // 16
+    public const int BusySpin      = 1 << 5; // 32
+    public const int PounceDrift   = 1 << 6; // 64
+    public const int IdleQuirks    = 1 << 7; // 128
+    public const int FootstepAudio = 1 << 8; // 256
+    public const int All           = 0x1FF;
+
+    public static int MigrateLegacyMask(int rawMask, bool isLegacy8Bit)
+    {
+        if (isLegacy8Bit)
+        {
+            int low = rawMask & 0xFF;
+            return low == 0 ? 0 : (low | FootstepAudio);
+        }
+        return rawMask & All;
+    }
 }
 
 // Desktop-independent input. x and y are pixels relative to the virtual
@@ -21,6 +32,9 @@ internal struct FrameInput
     public double asideX,asideY; // where to stand relative to x,y; zero keeps the usual place beside the pointer
     public int press,scroll,volume,toy,idleToyMode,coat,disabledReactions;
     public bool grab,busy,reset,fastRest,toyReaction,allowSleep,typed,bongoOnType,wearGlasses,sweatDrop,safeClickClearance;
+    public bool hasTapPoint,leftHeld,pointerText,pointerPrecise;
+    public double tapX,tapY; // virtual desktop pixel coordinates where the real click landed
+    public double socialTurn,socialTilt,socialSmile,socialEar; // micro glance/smile/ear response from squad while idle/sit
     public string demo,customBubble;
     public int key; // scan code of the key typed this frame, 0 when it must not be shown
     public string keyText;
@@ -59,8 +73,13 @@ internal sealed partial class Kitten
     internal const double PointerSlack=6; // pixels at 96 dpi the mouse may tremble while the keyboard is out
     readonly Keyboard desk=new Keyboard();
     V pointerAnchor,place;
-    int paw,pending,wheelSign,blinkKind,earTwitchSide,activeToy,activeIdleToy,activeCoat=Characters.Solalion;
+    int paw,pending,afterNext,rapidStreak,wheelSign,blinkKind,earTwitchSide,activeToy,activeIdleToy,activeCoat=Characters.Solalion;
     int driftSign=1,bongoSide=1;
+    V activeTapGoal,pendingTapGoal,afterNextTapGoal,chainPawL,chainPawR,lastSwatFL,lastSwatFR;
+    V tapFrom,tapTo,tapReturn,backFrom,backTo,tapCursorAnchor;
+    double tapStartYaw,tapFace,tapTravelDur,backClock,backDur;
+    bool hasActiveTapGoal,hasPendingTapGoal,hasAfterNextTapGoal,swatChained;
+    bool tapStepping,tapAtTarget,steppingBack;
     string action,manual;
     double duration;
     bool initialized,standing,fastWake,clockwise,pouncePreview,jumpLaunched,quickRest,petWasSitting,driftPreview;
@@ -91,7 +110,16 @@ internal sealed partial class Kitten
         earTwitchTimer=0;earTwitchNext=3.8;earTwitchSide=1;demoLock=0;
         windSmooth=0;calmTime=0;playFrom=11.5;playFor=16.0;idleToyClock=0;idleToyFade=0;activeIdleToy=IdleToys.Yarn;
         snowPsychoClock=0;snowPsychoNext=5.2;snowPsychoDur=2.1;snowNoseClock=0;snowNoseNext=1.6;
-        paw=pending=0;
+        paw=pending=afterNext=rapidStreak=0;
+        activeTapGoal=pendingTapGoal=afterNextTapGoal=point;
+        tapFrom=tapTo=tapReturn=backFrom=backTo=point;
+        tapCursorAnchor=new V(double.NaN,0,0);
+        chainPawL=lastSwatFL=new V(10,0,17);
+        chainPawR=lastSwatFR=new V(-10,0,17);
+        tapStartYaw=tapFace=path.yaw;
+        tapTravelDur=backClock=backDur=0;
+        hasActiveTapGoal=hasPendingTapGoal=hasAfterNextTapGoal=swatChained=false;
+        tapStepping=tapAtTarget=steppingBack=false;
         blend=1;
         standing=fastWake=pouncePreview=jumpLaunched=petWasSitting=approachActive=approachWillPounce=idleQuirkTried=idleQuirkPlaying=ball=voice=false;
         previous=pose=body=Moves.Idle(0);
@@ -285,11 +313,13 @@ internal sealed partial class Kitten
     Posture Gait(double dt,bool run)
     {
         bool demo=manual=="walk"||manual=="run";
-        double g=demo?(run?1:0):gaitMix;
+        double g=steppingBack?0:(demo?(run?1:0):gaitMix);
         double length=Ease.Mix(40,100,g);
         double target=length*Ease.Mix(2.4,2.9,g);
         double stretch=demo?1:Ease.Bound(path.speed/target,1,Ease.Mix(1.22,1.32,g)+.42*Math.Pow(Math.Sin(path.yaw),4));
         double v=path.travel.Dot(Pursuit.Forward(path.yaw));
+        if(steppingBack)
+            v=-Math.Max(Math.Abs(v),path.travel.Length*.72);
         double rate=demo?target/length:v/(length*stretch);
         double minRate=Ease.Mix(-3.5,1.6,Ease.Ramp(g,.35,.85));
         double maxRate=Ease.Mix(3.6,4.6,g);
@@ -300,69 +330,318 @@ internal sealed partial class Kitten
         return Moves.Locomotion(g,stride,length*stretch);
     }
 
-    void Tap(int button,double dt)
+    static bool InTapBounds(V pos,double width,double height,double unit)
     {
-        hit=0;
-        tapDelay+=dt;
-        if(button!=0)
+        if(width<=0||height<=0)return true;
+        double w=width/unit,h=height/unit;
+        if(w<=72.0||h<=96.0)return false;
+        double sy=pos.z*Axes.Below;
+        return pos.x>=36.0&&pos.x<=w-36.0&&sy>=82.0&&sy<=h-14.0;
+    }
+
+    static double ClampTapFace(V delta,double fallbackYaw)
+    {
+        if(delta.Squared<=1e-4)return Ease.Bound(fallbackYaw,-1.32,1.32);
+        if(Math.Abs(delta.x)<1e-3&&delta.z<0)
+            return fallbackYaw<0?-1.32:1.32;
+        return Ease.Bound(Math.Atan2(delta.x,delta.z),-1.32,1.32);
+    }
+
+    bool TryPlanTapStep(V goal,double width,double height,double unit,out double face,out V to)
+    {
+        V from=path.center;
+        V delta=goal-from;
+        face=ClampTapFace(delta,path.yaw);
+        to=goal-Pursuit.Forward(face)*Pursuit.Radius;
+        if(Pursuit.Visible(to-from)<=420.0&&InTapBounds(to,width,height,unit))
+            return true;
+        double altFace=-face;
+        V altTo=goal-Pursuit.Forward(altFace)*Pursuit.Radius;
+        if(Pursuit.Visible(altTo-from)<=420.0&&InTapBounds(altTo,width,height,unit))
         {
-            if(paw==0||swatTime>.68)
-            {
-                paw=button;pending=0;swatTime=0;
-            }
-            else if(swatTime<.14 && (button|paw)==3)
-                paw=3;
-            else pending=button;
-            tapDelay=0;
+            face=altFace;
+            to=altTo;
+            return true;
         }
-        if(paw==0)return;
-        double old=swatTime;
-        swatTime+=dt/(paw==3?.52:.42)*(swatTime>=.4?1.25:1)*(pending!=0?1.7:1);
-        if(old<.4 && swatTime>=.4)hit=paw;
-        if(swatTime>=1||pending!=0&&swatTime>.72)
+        return false;
+    }
+
+    void BeginTapStepIfNeeded(V goal,V pixels,bool preserveReturn,double width,double height,double unit)
+    {
+        double dist=(goal-path.center).Length;
+        if(dist<=Pursuit.Radius+6.0)
         {
-            paw=pending;pending=0;swatTime=0;
+            if(!preserveReturn)
+            {
+                tapStepping=false;
+                tapAtTarget=false;
+            }
+            return;
+        }
+        double face;
+        V to;
+        if(!TryPlanTapStep(goal,width,height,unit,out face,out to))
+        {
+            if(!preserveReturn)
+            {
+                tapStepping=false;
+                tapAtTarget=false;
+            }
+            return;
+        }
+        if(!preserveReturn)
+        {
+            tapReturn=steppingBack?backTo:path.center;
+            tapCursorAnchor=pixels;
+        }
+        steppingBack=false;
+        tapFrom=path.center;
+        tapTo=to;
+        tapStartYaw=path.yaw;
+        tapFace=face;
+        double visDist=Pursuit.Visible(tapTo-tapFrom);
+        double baseWind=0.4*(paw==3?0.52:0.42);
+        tapTravelDur=Math.Max(baseWind,Ease.Bound(0.10+visDist/940.0,0.14,0.38));
+        tapStepping=true;
+        tapAtTarget=false;
+        path.pivoting=false;
+        if(action!="walk"&&action!="run")
+            Change("walk",.10);
+    }
+
+    void StartStepBack(V point,double width,double height,double unit)
+    {
+        V goal=tapReturn;
+        if((point-goal).Length>path.RestRadius+AsideSlack+4.0)
+        {
+            double backFace=ClampTapFace(point-path.center,path.yaw);
+            goal=point-Pursuit.Forward(backFace)*path.RestRadius;
+        }
+        if(width>0&&height>0)
+        {
+            double maxX=width/unit,maxY=height/unit;
+            if(maxX>72.0&&maxY>96.0)
+            {
+                goal.x=Ease.Bound(goal.x,36.0,maxX-36.0);
+                goal.z=Ease.Bound(goal.z,82.0/Axes.Below,(maxY-14.0)/Axes.Below);
+            }
+        }
+        double vis=Pursuit.Visible(goal-path.center);
+        if(vis<6.0)return;
+        backFrom=path.center;
+        backTo=goal;
+        backClock=0;
+        backDur=Ease.Bound(vis/340.0,0.24,0.72);
+        steppingBack=true;
+        gaitMix=0;
+        Change("walk",.12);
+    }
+
+    void UpdateManualTravel(V prevC,double dt,bool allowRun)
+    {
+        path.travel=(path.center-prevC)/Math.Max(.001,dt);
+        V tangent=Pursuit.Right(path.yaw),normal=Pursuit.Forward(path.yaw);
+        double v=path.travel.Dot(normal),sideway=.45*path.travel.Dot(tangent);
+        double inst=Math.Sqrt(v*v+sideway*sideway);
+        if(!allowRun)inst=Math.Max(inst,path.travel.Length*.72);
+        path.speed=Ease.Mix(path.speed,inst,Ease.Follow(1/.045,dt));
+        path.curb=path.speed*Math.Sqrt(normal.x*normal.x+.72*.72*normal.z*normal.z);
+        if(allowRun)
+        {
+            double targetMix=Ease.Ramp(path.curb,270,460);
+            gaitMix=Ease.Mix(gaitMix,targetMix,Ease.Follow(6.0,dt));
+            if(gaitMix>.42)Change("run",0);
+            else if(action!="walk")Change("walk",.10);
+        }
+        else
+        {
+            gaitMix=0;
+            if(action!="walk")Change("walk",.12);
         }
     }
 
-    void Strike(ref Posture p,V point,double weight)
+    void ClearTapState()
     {
+        paw=pending=afterNext=hit=0;
+        hasActiveTapGoal=hasPendingTapGoal=hasAfterNextTapGoal=false;
+        swatChained=false;
+        tapStepping=tapAtTarget=steppingBack=false;
+    }
+
+    void Tap(int button,V tapTarget,V pixels,V point,double dt,double width,double height,double unit,bool allowLunge,bool canStepBack,bool cursorMovedSinceTap)
+    {
+        hit=0;
+        tapDelay+=dt;
+        if(paw==0&&tapDelay>0.55)rapidStreak=0;
+        if(button!=0)
+        {
+            if(paw==0)
+            {
+                paw=button;
+                activeTapGoal=tapTarget;
+                hasActiveTapGoal=true;
+                pending=afterNext=0;
+                hasPendingTapGoal=hasAfterNextTapGoal=false;
+                swatTime=0;
+                swatChained=false;
+                rapidStreak=tapDelay<0.55?Math.Min(6,rapidStreak+1):1;
+                tapDelay=0;
+                if(allowLunge)BeginTapStepIfNeeded(tapTarget,pixels,false,width,height,unit);
+            }
+            else if(paw!=3&&(button|paw)==3&&swatTime<0.20&&tapDelay<0.039)
+            {
+                paw=3;
+                activeTapGoal=V.Mix(activeTapGoal,tapTarget,0.5);
+                hasActiveTapGoal=true;
+                tapDelay=0;
+            }
+            else
+            {
+                if(pending==0)
+                {
+                    pending=button;
+                    pendingTapGoal=tapTarget;
+                    hasPendingTapGoal=true;
+                    rapidStreak=Math.Min(6,rapidStreak+1);
+                }
+                else if(pending!=3&&(pending|button)==3&&tapDelay<0.039)
+                {
+                    pending=3;
+                    pendingTapGoal=V.Mix(pendingTapGoal,tapTarget,0.5);
+                    hasPendingTapGoal=true;
+                }
+                else
+                {
+                    afterNext=button;
+                    afterNextTapGoal=tapTarget;
+                    hasAfterNextTapGoal=true;
+                    rapidStreak=Math.Min(6,rapidStreak+1);
+                }
+                tapDelay=0;
+            }
+        }
+        if(paw==0)return;
+        bool burst=afterNext!=0||(pending!=0&&rapidStreak>=3);
+        double baseDur=paw==3?0.52:0.42;
+        double tempo=1.0;
+        if(burst)
+            tempo=afterNext!=0
+                ?Ease.Bound(2.20+Math.Max(0,rapidStreak-2)*0.25,2.20,3.00)
+                :Ease.Bound(1.75+Math.Max(0,rapidStreak-3)*0.25,1.75,2.40);
+        else if(pending!=0)
+            tempo=1.65;
+
+        double stepRate;
+        if(swatTime<0.4&&tapStepping&&tapTravelDur>0.4*baseDur)
+            stepRate=(0.4/tapTravelDur)*(burst?Math.Min(tempo,1.85):1.0);
+        else
+            stepRate=(1.0/baseDur)*(swatTime>=0.4?1.25:1.0)*tempo;
+
+        double old=swatTime;
+        swatTime+=dt*stepRate;
+        if(old<0.4&&swatTime>=0.4)
+        {
+            hit=paw;
+            // Keep the impact frame squarely inside the full-extension contact window even on coarse 30 Hz steps.
+            if(swatTime>0.52)swatTime=0.52;
+        }
+        double chainAt=burst?0.54:0.72;
+        if(pending!=0&&swatTime>=chainAt&&hit==0)
+        {
+            chainPawL=lastSwatFL;
+            chainPawR=lastSwatFR;
+            swatChained=true;
+            paw=pending;
+            activeTapGoal=hasPendingTapGoal?pendingTapGoal:tapTarget;
+            hasActiveTapGoal=true;
+            pending=afterNext;
+            pendingTapGoal=afterNextTapGoal;
+            hasPendingTapGoal=hasAfterNextTapGoal;
+            afterNext=0;
+            hasAfterNextTapGoal=false;
+            swatTime=0;
+            bool wasLunge=tapStepping||tapAtTarget;
+            if(allowLunge)BeginTapStepIfNeeded(activeTapGoal,pixels,wasLunge,width,height,unit);
+        }
+        else if(swatTime>=1.0&&pending==0&&hit==0)
+        {
+            bool wasLunge=tapStepping||tapAtTarget;
+            paw=0;
+            swatTime=0;
+            swatChained=false;
+            hasActiveTapGoal=false;
+            tapStepping=false;
+            tapAtTarget=false;
+            if(wasLunge&&canStepBack&&!cursorMovedSinceTap)
+                StartStepBack(point,width,height,unit);
+        }
+    }
+
+    void Strike(ref Posture p,V tapTarget,double weight)
+    {
+        bool customSwat=activeCoat==Characters.Snowball||activeCoat==Characters.Chloe||activeCoat==Characters.Rakko;
         if(activeCoat==Characters.Snowball)
         {
             Moves.SnowballKarateSwat(ref p,paw,swatTime,path.yaw,weight);
-            return;
         }
-        if(activeCoat==Characters.Chloe)
+        else if(activeCoat==Characters.Chloe)
         {
             Moves.ChloeLazySwat(ref p,paw,swatTime,path.yaw,weight);
-            return;
         }
-        if(activeCoat==Characters.Rakko)
+        else if(activeCoat==Characters.Rakko)
         {
             Moves.RakkoWarriorSwat(ref p,paw,swatTime,path.yaw,weight);
-            return;
         }
-        Moves.Swat(ref p,paw,swatTime,path.yaw,weight);
-        if(activeCoat==Characters.Gidget)
+        else
         {
-            // Fierce protective Pomeranian karate-queen glare when swatting!
-            double gFierce=Ease.Window(swatTime,.04,.22,.72,.94);
-            p.slopExpr=Math.Max(p.slopExpr,gFierce);
-            p.earL+=.22*gFierce; p.earR+=.22*gFierce;
+            Moves.Swat(ref p,paw,swatTime,path.yaw,weight);
+            if(activeCoat==Characters.Gidget)
+            {
+                // Fierce protective Pomeranian karate-queen glare when swatting!
+                double gFierce=Ease.Window(swatTime,.04,.22,.72,.94);
+                p.slopExpr=Math.Max(p.slopExpr,gFierce);
+                p.earL+=.22*gFierce; p.earR+=.22*gFierce;
+            }
         }
-        V forward=Pursuit.Forward(path.yaw+p.yaw);
-        V side=Pursuit.Right(path.yaw+p.yaw);
-        V offset=point-path.center-forward*40-side*(paw==3?0:paw==1?5:-5);
-        offset*=Math.Min(1,26/Math.Max(.1,offset.Length))*Ease.Window(swatTime,.16,.40,.55,.83);
-        V correction=new V(offset.Dot(side),0,offset.Dot(forward));
-        if(paw!=2)p.fl+=correction;
-        if(paw!=1)p.fr+=correction;
+        {
+            double win=Ease.Window(swatTime,.16,.40,.55,.83);
+            if(win>0)
+            {
+                if(activeCoat==Characters.Snowball&&paw==3&&hasActiveTapGoal)
+                    p.offset.y*=1.0-0.65*win;
+                double squish=Ease.Bound(p.scale,.68,1.32);
+                double wide=1.0/Math.Sqrt(squish);
+                V forward=Pursuit.Forward(path.yaw+p.yaw);
+                V side=Pursuit.Right(path.yaw+p.yaw);
+                V curLocal=paw==2?p.fr:paw==1?p.fl:(p.fl+p.fr)*.5;
+                double nextLocalY=Ease.Mix(curLocal.y,0.0,win);
+                double wantWorldX=tapTarget.x-path.center.x-p.offset.x;
+                double wantWorldZ=tapTarget.z-path.center.z-p.offset.z+(nextLocalY*squish+p.offset.y)*(Axes.Across/Axes.Below);
+                V curWorld=side*(curLocal.x*wide)+forward*(curLocal.z*wide);
+                V deltaWorld=new V(wantWorldX-curWorld.x,0,wantWorldZ-curWorld.z);
+                double maxReach=customSwat?(hasActiveTapGoal?64.0:36.0):(hasActiveTapGoal?34.0:26.0);
+                double dLen=deltaWorld.Length;
+                if(dLen>maxReach)deltaWorld*=maxReach/dLen;
+                V corr=new V((deltaWorld.Dot(side)/wide)*win,(0.0-curLocal.y)*win,(deltaWorld.Dot(forward)/wide)*win);
+                if(paw!=2)p.fl+=corr;
+                if(paw!=1)p.fr+=corr;
+            }
+        }
+        if(swatChained&&swatTime<0.24)
+        {
+            double seam=1.0-Ease.Smooth(swatTime/0.24);
+            p.fl=V.Mix(p.fl,chainPawL,seam);
+            p.fr=V.Mix(p.fr,chainPawR,seam);
+        }
+        lastSwatFL=p.fl;
+        lastSwatFR=p.fr;
     }
 
 
     void Aim(ref Posture p,double dt,double weight)
     {
-        V aim=path.cursor+watch+path.velocity*.12-path.center;
+        V aimTarget=(paw!=0&&hasActiveTapGoal)?activeTapGoal:(path.cursor+watch);
+        V aim=aimTarget+path.velocity*.12-path.center;
         double yaw=Ease.Delta(Math.Atan2(aim.x,aim.z)-path.yaw);
         double gaze=Ease.Bound(yaw,-.85,.85);
         double attention=Ease.Follow(18,dt);
@@ -394,7 +673,7 @@ internal sealed partial class Kitten
         return new V(raw.x/unit,0,raw.z/(unit*Axes.Below));
     }
 
-    void Direct(ref FrameInput f,V pixels,V point,double dt)
+    void Direct(ref FrameInput f,V pixels,V point,V tapTargetPlane,double dt)
     {
         int disabled=f.fastRest?0:(f.disabledReactions&ReactionFlags.All);
         bool allowClick=(disabled&ReactionFlags.ClickSwat)==0;
@@ -843,12 +1122,22 @@ internal sealed partial class Kitten
                 }
             }
         }
+        double effDpi=f.dpi>0?f.dpi:1.0;
+        bool cursorMovedSinceTap=!double.IsNaN(tapCursorAnchor.x)&&(pixels-tapCursorAnchor).Length>6.0*effDpi;
+        bool canStepBack=stepAside||clearance;
+        bool interruptBack=f.press!=0||f.grab||f.leftHeld||f.scroll!=0||f.typed||f.volume!=0||
+            !string.IsNullOrEmpty(f.demo)||cursorMovedSinceTap||!canStepBack;
+        if(steppingBack&&(interruptBack||playing||pouncing||petting||startling||adv||action=="roll"))
+        {
+            steppingBack=false;
+            path.LandAt(path.center,path.yaw,path.travel*.35);
+        }
         if(playing||pouncing||petting||startling||adv||willHold||action=="roll")
         {
-            paw=pending=hit=0;
+            ClearTapState();
             if(playing)calling=-1;
         }
-        else Tap(f.press,dt);
+        else Tap(f.press,tapTargetPlane,pixels,point,dt,f.width,f.height,unit,true,canStepBack,cursorMovedSinceTap);
         heldTime=willHold?heldTime+dt:0;
         hold=Ease.Bound(hold+(willHold?dt/.24:-dt/.2),0,1);
         ball=willHold;
@@ -864,7 +1153,7 @@ internal sealed partial class Kitten
                 rest=0;standing=false;
             }
         }
-        else if(!idleQuirkPlaying&&paw==0&&!(inDeadzone&&path.screenSpeed>15))rest+=dt;
+        else if(!idleQuirkPlaying&&paw==0&&!tapStepping&&!tapAtTarget&&!steppingBack&&!(inDeadzone&&path.screenSpeed>15))rest+=dt;
         // Subtle natural energy rhythm: sprinting/pouncing tires slightly; resting/petting recovers
         if(action=="run")energy=Math.Max(.25,energy-dt*.055);
         else if(pouncing)energy=Math.Max(.25,energy-dt*.22);
@@ -885,7 +1174,8 @@ internal sealed partial class Kitten
         // Tier 3 (Run-up + optional Pounce): When the cursor is very far away, first sprint
         // to close into striking range, then probabilistically (energy-influenced ~35-65%)
         // pause-crouch and pounce right onto the cursor.
-        if(!f.fastRest&&!playing&&!pouncing&&!petting&&!startling&&!adv&&!willHold&&action!="roll"&&action!="sleep"&&action!="wake"&&
+        if(!f.fastRest&&!playing&&!pouncing&&!petting&&!startling&&!adv&&!willHold&&!tapStepping&&!tapAtTarget&&!steppingBack&&paw==0&&
+            !f.leftHeld&&!f.pointerText&&!f.pointerPrecise&&action!="roll"&&action!="sleep"&&action!="wake"&&
             manual==""&&shakes.Count<2)
         {
             bool preyToy=activeToy==CursorToys.Laser||activeToy==CursorToys.Mouse||activeToy==CursorToys.Sword;
@@ -945,7 +1235,7 @@ internal sealed partial class Kitten
         if(action=="purr360")pursuer=centerOfPlay;
         else if(brake)pursuer=Plane(shakes.Middle,unit);
         releaseTime=Math.Max(0,releaseTime-dt);
-        bool holdStill=action=="spinFall"||action=="purr360"&&!f.fastRest||pouncing||petting||startling||adv||sitWatch||inDeadzone||demoLock>0||(!f.fastRest&&petCharge>.08)||action=="playToy";
+        bool holdStill=action=="spinFall"||action=="purr360"&&!f.fastRest||pouncing||petting||startling||adv||sitWatch||inDeadzone||demoLock>0||(!f.fastRest&&petCharge>.08)||action=="playToy"||tapStepping||tapAtTarget||steppingBack;
         if(playing&&!f.fastRest)
         {
             // Skids to a halt, then spins on the spot however far the pointer goes.
@@ -953,6 +1243,59 @@ internal sealed partial class Kitten
             spinSlideVel*=Math.Exp(-12*dt);
         }
         path.Follow(pursuer,brake?new V():path.velocity,dt,holdStill,brake,releaseTime>0);
+        if(tapStepping)
+        {
+            V prevC=path.center;
+            double u=Ease.Limit(swatTime/0.37);
+            path.center=V.Mix(tapFrom,tapTo,Ease.Smooth(u));
+            double yawU=Ease.Smooth(Ease.Limit(u/0.72));
+            path.yaw=Ease.Delta(tapStartYaw+Ease.Delta(tapFace-tapStartYaw)*yawU);
+            if(u>=1.0)
+            {
+                tapStepping=false;
+                tapAtTarget=true;
+                path.LandAt(tapTo,tapFace,new V());
+                gaitMix=0;
+                if(action=="walk"||action=="run")Change("idle",.08);
+            }
+            else
+            {
+                UpdateManualTravel(prevC,dt,true);
+            }
+            return;
+        }
+        if(tapAtTarget)
+        {
+            path.center=tapTo;
+            path.yaw=tapFace;
+            path.travel=new V();
+            path.speed=Ease.Mix(path.speed,0,Ease.Follow(22,dt));
+            path.curb=path.speed;
+            return;
+        }
+        if(steppingBack)
+        {
+            V prevC=path.center;
+            backClock+=dt;
+            double u=Ease.Limit(backClock/Math.Max(0.05,backDur));
+            path.center=V.Mix(backFrom,backTo,Ease.Smooth(u));
+            V lookCursor=Plane(pixels,unit)-path.center;
+            double wantYaw=ClampTapFace(lookCursor,path.yaw);
+            path.yaw=Ease.Delta(path.yaw+Ease.Delta(wantYaw-path.yaw)*Ease.Follow(12,dt));
+            if(u>=1.0)
+            {
+                steppingBack=false;
+                path.LandAt(backTo,path.yaw,new V());
+                restAnchor=point;
+                gaitMix=0;
+                Change("idle",.16);
+            }
+            else
+            {
+                UpdateManualTravel(prevC,dt,false);
+            }
+            return;
+        }
         if(playing||pouncing||petting||startling||adv||action=="roll"||manual!=""&&manual!="stretch")return;
         if(action=="wake"&&age<(fastWake?.29:2.8)&&manual==""&&!eventNow)return;
         quickRest=f.fastRest;
@@ -1035,7 +1378,7 @@ internal sealed partial class Kitten
                     else
                     {
                         // Playful curiosity poke at the idle cursor (left or right paw)
-                        Tap(rng.Next(2)==0?1:2,dt);
+                        Tap(rng.Next(2)==0?1:2,tapTargetPlane,pixels,point,dt,f.width,f.height,unit,false,false,false);
                     }
                 }
             }
@@ -1630,6 +1973,7 @@ internal sealed partial class Kitten
         if(action=="bongoPaws"&&!f.reset&&(pixels-pointerAnchor).Length<=PointerSlack*(f.dpi>0?f.dpi:1))pixels=pointerAnchor;
         V aside=Plane(new V(f.asideX,0,f.asideY),unit);
         V point=Plane(pixels,unit)+aside;
+        V tapTargetPlane=Plane(f.hasTapPoint?new V(f.tapX,0,f.tapY):pixels,unit);
         watch=new V()-aside;
         if(!initialized||f.reset)
         {
@@ -1653,6 +1997,14 @@ internal sealed partial class Kitten
             jumpTo*=kScale;
             jumpSlideVel*=kScale;
             driftSlideVel*=kScale;
+            activeTapGoal*=kScale;
+            pendingTapGoal*=kScale;
+            afterNextTapGoal*=kScale;
+            tapFrom*=kScale;
+            tapTo*=kScale;
+            tapReturn*=kScale;
+            backFrom*=kScale;
+            backTo*=kScale;
             prevUnit=unit;
         }
         step+=dt;
@@ -1665,7 +2017,7 @@ internal sealed partial class Kitten
             calmTime=0;
         }
         else calmTime+=dt;
-        Direct(ref f,pixels,point,dt);
+        Direct(ref f,pixels,point,tapTargetPlane,dt);
         age+=dt;
         if(action=="playToy") idleToyClock+=dt;
         idleToyFade+=((action=="playToy"?1.0:0.0)-idleToyFade)*Ease.Follow(8.5,dt);
@@ -1704,13 +2056,50 @@ internal sealed partial class Kitten
         Aim(ref p,dt,aimWeight);
 
         if(paw!=0)
-            Strike(ref p,point,Ease.Ramp(path.speed,25,160));
+            Strike(ref p,hasActiveTapGoal?activeTapGoal:tapTargetPlane,Ease.Ramp(path.speed,25,160));
         if(calling>=0)
             Moves.Call(ref p,calling,volume);
         if(hold>0)
             Moves.Carry(ref p,heldTime,Ease.Smooth(hold));
 
+        double preOffY=p.offset.y,preScale=p.scale;
         Enliven(ref p,dt);
+        if(paw!=0)
+        {
+            double strikeLock=Ease.Window(swatTime,.14,.38,.56,.84);
+            if(strikeLock>0)
+            {
+                p.offset.y=Ease.Mix(p.offset.y,preOffY,strikeLock);
+                p.scale=Ease.Mix(p.scale,preScale,strikeLock);
+            }
+        }
+
+        bool canSocial=(action=="idle"||action=="sit")&&!f.busy&&paw==0&&calling<0&&hold<=.01&&manual==""&&!tapStepping&&!tapAtTarget&&!steppingBack;
+        if(canSocial&&(f.socialTurn!=0||f.socialTilt!=0||f.socialSmile!=0||f.socialEar!=0))
+        {
+            double sTurn=Ease.Bound(f.socialTurn,-.65,.65);
+            double sTilt=Ease.Bound(f.socialTilt,-.35,.35);
+            double sSmile=Ease.Bound(f.socialSmile,0,1);
+            double sEar=Ease.Bound(f.socialEar,-.35,.45);
+            p.look.x+=sTurn;
+            p.look.z+=sTilt;
+            p.gazeX=Ease.Bound(p.gazeX+sTurn*.65,-1,1);
+            if(sSmile>0)
+            {
+                p.smile=Ease.Limit(p.smile+sSmile*.55);
+                p.happy=Math.Max(p.happy,sSmile*.65);
+                if(activeCoat!=Characters.Snowball)
+                    p.blush=Ease.Limit(p.blush+sSmile*.28);
+            }
+            if(sEar!=0)
+            {
+                p.earL+=sEar;
+                p.earR+=sEar*.65;
+                double sSpread=Math.Max(0,sEar);
+                p.spreadL+=sSpread*.55;
+                p.spreadR+=sSpread*.35;
+            }
+        }
 
         bool stationary=action=="idle"||action=="sit"||action=="loading"||action=="pet";
         bool lifted=action=="roll"||action=="purr360"||action=="spinFall"||action=="pounce"||
@@ -1751,6 +2140,323 @@ internal sealed partial class Kitten
 
         x=path.center.x*unit;
         y=path.center.z*unit*Axes.Below;
+    }
+
+    static double PawHitErrorPx(Kitten k,double tapX,double tapY,double unit)
+    {
+        V local=k.hit==2?k.pose.fr:k.hit==1?k.pose.fl:(k.pose.fl+k.pose.fr)*.5;
+        double squish=Ease.Bound(k.pose.scale,.68,1.32);
+        double wide=1.0/Math.Sqrt(squish);
+        V world=Pursuit.Right(k.pose.yaw)*(local.x*wide)+Pursuit.Forward(k.pose.yaw)*(local.z*wide);
+        double px=(k.path.center.x+k.pose.offset.x+world.x)*unit;
+        double py=((k.path.center.z+k.pose.offset.z+world.z)*Axes.Below-(local.y*squish+k.pose.offset.y)*Axes.Across)*unit;
+        double dx=px-tapX,dy=py-tapY;
+        return Math.Sqrt(dx*dx+dy*dy);
+    }
+
+    public static void RunMotionSelfTest()
+    {
+        double[] dts=new double[]{1.0/30.0,1.0/60.0,1.0/120.0};
+        for(int ri=0;ri<dts.Length;ri++)
+        {
+            double dt=dts[ri];
+            int hz=(int)Math.Round(1.0/dt);
+
+            // 1a. Step forward from SpaceGuard aside to hit exact click point (<4px) & step back with reversed gait.
+            {
+                var k=new Kitten();
+                var f=new FrameInput
+                {
+                    time=1.0,dt=dt,x=642,y=361,asideX=0,asideY=116,
+                    width=1280,height=720,unit=1.0,dpi=1.0,coat=Characters.PawBlack,
+                    hasTapPoint=true,tapX=640,tapY=360,reset=true
+                };
+                k.Step(f); f.reset=false;
+                for(int i=0;i<(int)(0.4/dt);i++){f.time+=dt;k.Step(f);}
+                double homeX=k.x,homeY=k.y;
+                if(homeY<450)throw new InvalidOperationException("Aside settle failed at "+hz+"Hz: homeY="+homeY);
+
+                f.time+=dt;f.press=1;k.Step(f);f.press=0;
+                bool sawHit=false,sawBack=false,sawReverseStride=false;
+                double hitErr=999,hitYaw=0,prevStride=k.stride;
+                int maxFrames=(int)(2.8/dt);
+                for(int i=0;i<maxFrames;i++)
+                {
+                    f.time+=dt;k.Step(f);
+                    if(k.hit!=0)
+                    {
+                        if(k.hit!=1)throw new InvalidOperationException("Unexpected hit paw at "+hz+"Hz: "+k.hit);
+                        sawHit=true;
+                        hitErr=PawHitErrorPx(k,f.tapX,f.tapY,f.unit);
+                        hitYaw=k.path.yaw;
+                    }
+                    if(k.steppingBack)
+                    {
+                        if(sawBack)
+                        {
+                            double ds=k.stride-prevStride;
+                            if(ds>0.5)ds-=1.0;
+                            if(ds<-0.5)ds+=1.0;
+                            if(ds<-1e-4)sawReverseStride=true;
+                        }
+                        sawBack=true;
+                        if(Math.Abs(k.path.yaw)>1.38)
+                            throw new InvalidOperationException("Pet turned away while stepping back at "+hz+"Hz: yaw="+k.path.yaw);
+                    }
+                    prevStride=k.stride;
+                    if(sawBack&&!k.steppingBack)break;
+                }
+                if(!sawHit)throw new InvalidOperationException("Tap lunge never emitted hit at "+hz+"Hz");
+                if(hitErr>=4.0)throw new InvalidOperationException("Tap paw error >= 4px at "+hz+"Hz: "+hitErr);
+                if(Math.Abs(hitYaw)>1.34)throw new InvalidOperationException("Tap facing exceeded [-1.32,1.32] at "+hz+"Hz: "+hitYaw);
+                if(!sawBack||!sawReverseStride)throw new InvalidOperationException("Step-back or reverse gait missing at "+hz+"Hz (back="+sawBack+", rev="+sawReverseStride+")");
+                double returnErr=Math.Sqrt((k.x-homeX)*(k.x-homeX)+(k.y-homeY)*(k.y-homeY));
+                if(returnErr>6.0)throw new InvalidOperationException("Step-back failed to return to aside spot at "+hz+"Hz: err="+returnErr);
+            }
+
+            // 1b. SafeClickClearance lunge (<4px) + step-back restores clearance + immediate cancel on new input.
+            {
+                var k=new Kitten();
+                var f=new FrameInput
+                {
+                    time=1.0,dt=dt,x=640,y=360,width=1280,height=720,unit=1.0,dpi=1.0,
+                    coat=Characters.Solalion,safeClickClearance=true,reset=true
+                };
+                k.Step(f);f.reset=false;
+                f.time+=dt;f.press=2;k.Step(f);f.press=0;
+                bool sawHit=false,enteredBack=false;
+                double hitErr=999;
+                for(int i=0;i<(int)(2.0/dt);i++)
+                {
+                    f.time+=dt;k.Step(f);
+                    if(k.hit==2){sawHit=true;hitErr=PawHitErrorPx(k,f.x,f.y,f.unit);}
+                    if(k.steppingBack)
+                    {
+                        enteredBack=true;
+                        // Interrupt immediately with new mouse move.
+                        f.x+=40;f.time+=dt;k.Step(f);
+                        if(k.steppingBack)
+                            throw new InvalidOperationException("steppingBack did not cancel immediately on mouse move at "+hz+"Hz");
+                        break;
+                    }
+                }
+                if(!sawHit||hitErr>=4.0)throw new InvalidOperationException("SafeClickClearance hit failed at "+hz+"Hz: err="+hitErr);
+                if(!enteredBack)throw new InvalidOperationException("SafeClickClearance never entered steppingBack at "+hz+"Hz");
+            }
+
+            // 1c. HiDPI (unit=1.5) aside lunge hits <4px and leftHeld/pointerText/pointerPrecise interrupt steppingBack & suppress pounce.
+            {
+                var k=new Kitten();
+                var f=new FrameInput
+                {
+                    time=1.0,dt=dt,x=900,y=540,asideX=0,asideY=150,
+                    width=1920,height=1080,unit=1.5,dpi=1.5,coat=Characters.PawSilver,
+                    hasTapPoint=true,tapX=898,tapY=538,reset=true
+                };
+                k.Step(f);f.reset=false;
+                for(int i=0;i<(int)(0.3/dt);i++){f.time+=dt;k.Step(f);}
+                f.time+=dt;f.press=1;k.Step(f);f.press=0;
+                bool sawHit=false,enteredBack=false;
+                double hitErr=999;
+                for(int i=0;i<(int)(2.2/dt);i++)
+                {
+                    f.time+=dt;k.Step(f);
+                    if(k.hit==1){sawHit=true;hitErr=PawHitErrorPx(k,f.tapX,f.tapY,f.unit);}
+                    if(k.steppingBack)
+                    {
+                        enteredBack=true;
+                        f.leftHeld=true;f.pointerText=true;f.pointerPrecise=false;
+                        f.time+=dt;k.Step(f);
+                        if(k.steppingBack)
+                            throw new InvalidOperationException("leftHeld did not interrupt steppingBack at "+hz+"Hz");
+                        f.pointerText=false;f.pointerPrecise=true;
+                        f.time+=dt;k.Step(f);
+                        break;
+                    }
+                }
+                if(!sawHit||hitErr>=4.0)throw new InvalidOperationException("HiDPI tap lunge hit failed at "+hz+"Hz: err="+hitErr);
+                if(!enteredBack)throw new InvalidOperationException("HiDPI tap lunge never entered steppingBack at "+hz+"Hz");
+            }
+
+            // 2. Top-edge screen margin clamp: clicking near y=40 must NOT pull pet above y=82!
+            {
+                var k=new Kitten();
+                var f=new FrameInput
+                {
+                    time=1.0,dt=dt,x=640,y=40,asideX=0,asideY=130,
+                    width=1280,height=720,unit=1.0,dpi=1.0,coat=Characters.PawSiamese,reset=true
+                };
+                k.Step(f);f.reset=false;
+                f.time+=dt;f.press=1;k.Step(f);f.press=0;
+                bool sawHit=false;
+                double minY=k.y;
+                for(int i=0;i<(int)(1.0/dt);i++)
+                {
+                    f.time+=dt;k.Step(f);
+                    if(k.hit==1)sawHit=true;
+                    if(k.y<minY)minY=k.y;
+                }
+                if(!sawHit)throw new InvalidOperationException("Top-edge click failed to emit hit at "+hz+"Hz");
+                if(minY<82.0)throw new InvalidOperationException("Top-edge clamp violated at "+hz+"Hz: minY="+minY);
+            }
+
+            // 3a. Double-click: 2 hits spaced 0.20..0.38s with smooth paw chaining (no snap cut at 0.68).
+            {
+                var k=new Kitten();
+                var f=new FrameInput
+                {
+                    time=1.0,dt=dt,x=640,y=360,width=1280,height=720,unit=1.0,dpi=1.0,
+                    coat=Characters.PawOrange,reset=true
+                };
+                k.Step(f);f.reset=false;
+                double t0=f.time;
+                double hit1=-1,hit2=-1;
+                bool sentSecond=false;
+                double maxChainJump=0;
+                V prevFl=k.pose.fl;
+                bool prevChained=false;
+                f.time+=dt;f.press=1;k.Step(f);f.press=0;
+                prevFl=k.pose.fl;
+                for(int i=0;i<(int)(1.2/dt);i++)
+                {
+                    f.time+=dt;
+                    if(!sentSecond&&f.time-t0>=0.14){f.press=1;sentSecond=true;}
+                    k.Step(f);
+                    f.press=0;
+                    if(!prevChained&&k.swatChained)
+                    {
+                        double jumpL=(k.pose.fl-prevFl).Length;
+                        if(jumpL>maxChainJump)maxChainJump=jumpL;
+                    }
+                    prevChained=k.swatChained;
+                    prevFl=k.pose.fl;
+                    if(k.hit==1)
+                    {
+                        if(hit1<0)hit1=f.time;
+                        else if(hit2<0)hit2=f.time;
+                    }
+                }
+                if(hit1<0||hit2<0)throw new InvalidOperationException("Double-click did not emit 2 hits at "+hz+"Hz");
+                double gap=hit2-hit1;
+                if(gap<0.20||gap>0.38)throw new InvalidOperationException("Double-click hit interval out of [0.20,0.38] at "+hz+"Hz: "+gap);
+                if(maxChainJump>12.0)throw new InvalidOperationException("Double-click chain paw snap at "+hz+"Hz: "+maxChainJump);
+            }
+
+            // 3b. Rapid-fire burst (>2 clicks): drains quickly without multi-second lag.
+            {
+                var k=new Kitten();
+                var f=new FrameInput
+                {
+                    time=1.0,dt=dt,x=640,y=360,width=1280,height=720,unit=1.0,dpi=1.0,
+                    coat=Characters.PawBlack,reset=true
+                };
+                k.Step(f);f.reset=false;
+                double start=f.time;
+                int sent=0,hits=0;
+                double lastHit=start;
+                for(int i=0;i<(int)(1.6/dt);i++)
+                {
+                    f.time+=dt;
+                    if(sent<5&&f.time-start>=sent*0.09){f.press=1;sent++;}
+                    k.Step(f);
+                    f.press=0;
+                    if(k.hit!=0){hits++;lastHit=f.time;}
+                }
+                if(hits<4)throw new InvalidOperationException("Rapid-fire burst dropped hits at "+hz+"Hz: hits="+hits);
+                if(lastHit-start>1.25)throw new InvalidOperationException("Rapid-fire burst lagged too long at "+hz+"Hz: "+(lastHit-start));
+            }
+
+            // 3c. Near-simultaneous left + right (<0.039s, swatTime < 0.20) merges into pawBoth (3).
+            {
+                var k=new Kitten();
+                var f=new FrameInput
+                {
+                    time=1.0,dt=dt,x=640,y=360,width=1280,height=720,unit=1.0,dpi=1.0,
+                    coat=Characters.PawWhite,reset=true
+                };
+                k.Step(f);f.reset=false;
+                double t0=f.time;
+                f.time+=dt;f.press=1;k.Step(f);f.press=0;
+                bool sentRight=false;
+                int hits=0,lastPaw=0;
+                for(int i=0;i<(int)(0.8/dt);i++)
+                {
+                    f.time+=dt;
+                    if(!sentRight&&f.time-t0>=Math.Max(dt,0.024)){f.press=2;sentRight=true;}
+                    k.Step(f);
+                    f.press=0;
+                    if(k.hit!=0){hits++;lastPaw=k.hit;}
+                }
+                if(hits!=1||lastPaw!=3)throw new InvalidOperationException("L+R chord failed to merge to pawBoth at "+hz+"Hz: hits="+hits+", paw="+lastPaw);
+            }
+        }
+
+        // 4. Micro social reactions while sitting/idle: moves gaze/head/smile/ears without moving locked feet or resetting rest; blocked when busy.
+        {
+            var k=new Kitten();
+            var f=new FrameInput
+            {
+                time=1.0,dt=0.02,x=640,y=360,width=1280,height=720,unit=1.0,dpi=1.0,
+                coat=Characters.PawCalico,allowSleep=false,reset=true
+            };
+            k.Step(f);f.reset=false;
+            for(int i=0;i<160;i++){f.time+=0.02;k.Step(f);} // settle into sit (rest > 2.5)
+            if(k.action!="sit")throw new InvalidOperationException("Social test failed to reach sit: "+k.action);
+            double rest0=k.rest,x0=k.x,y0=k.y,lookX0=k.pose.look.x,lookZ0=k.pose.look.z,earL0=k.pose.earL;
+            V fl0=k.pose.fl,fr0=k.pose.fr,bl0=k.pose.bl,br0=k.pose.br;
+            f.socialTurn=0.38;f.socialTilt=0.14;f.socialSmile=0.72;f.socialEar=0.22;
+            f.time+=0.02;k.Step(f);
+            if(Math.Abs(k.x-x0)>1e-6||Math.Abs(k.y-y0)>1e-6)
+                throw new InvalidOperationException("Social glance shifted pet center");
+            if((k.pose.fl-fl0).Length>1e-3||(k.pose.fr-fr0).Length>1e-3||(k.pose.bl-bl0).Length>1e-3||(k.pose.br-br0).Length>1e-3)
+                throw new InvalidOperationException("Social glance moved locked feet");
+            if(k.rest<=rest0)
+                throw new InvalidOperationException("Social glance reset rest timer");
+            if(k.pose.look.x-lookX0<0.25||k.pose.look.z-lookZ0<0.08||k.pose.earL-earL0<0.15||k.pose.happy<0.40)
+                throw new InvalidOperationException("Social glance did not apply to pose");
+            // Busy must block social micro-reactions.
+            f.busy=true;f.time+=0.02;k.Step(f);
+            if(Math.Abs(k.pose.look.x-lookX0)>0.15)
+                throw new InvalidOperationException("Social glance was not gated when busy=true");
+        }
+
+        // 5. All 42/42 characters (including Snowball, Chloe, Rakko, Momonga) hit tap point < 4.0px on left/right/both at 100% AND 200% HiDPI!
+        double[] testDpis=new double[]{1.0,2.0};
+        for(int di=0;di<testDpis.Length;di++)
+        {
+            double tdpi=testDpis[di];
+            double tunit=tdpi==2.0?2.12:1.0;
+            for(int cid=0;cid<Characters.Count;cid++)
+            {
+                for(int btn=1;btn<=3;btn++)
+                {
+                    var k=new Kitten();
+                    var f=new FrameInput
+                    {
+                        time=1.0,dt=1.0/60.0,x=642*tdpi,y=361*tdpi,asideX=0,asideY=116*tdpi,
+                        width=1280*tdpi,height=720*tdpi,unit=tunit,dpi=tdpi,coat=cid,
+                        hasTapPoint=true,tapX=640*tdpi,tapY=360*tdpi,reset=true
+                    };
+                    k.Step(f);f.reset=false;
+                    for(int i=0;i<24;i++){f.time+=f.dt;k.Step(f);}
+                    f.time+=f.dt;f.press=btn;k.Step(f);f.press=0;
+                    bool sawHit=false;
+                    double hitErr=999;
+                    for(int i=0;i<150;i++)
+                    {
+                        f.time+=f.dt;k.Step(f);
+                        if(k.hit!=0)
+                        {
+                            sawHit=true;
+                            hitErr=PawHitErrorPx(k,f.tapX,f.tapY,f.unit);
+                            break;
+                        }
+                    }
+                    if(!sawHit||hitErr>=4.0)
+                        throw new InvalidOperationException("Tap accuracy failed for coat "+cid+" ("+Characters.Get(cid).Key+") dpi="+tdpi+" btn="+btn+": sawHit="+sawHit+", err="+hitErr.ToString("F2"));
+                }
+            }
+        }
     }
 }
 

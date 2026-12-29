@@ -71,7 +71,17 @@ sealed class PetStageRenderer : IDisposable
             sweatDrop = input.sweatDrop,
             customBubble = input.customBubble,
             disabledReactions = input.disabledReactions,
-            safeClickClearance = input.safeClickClearance
+            safeClickClearance = input.safeClickClearance,
+            hasTapPoint = input.hasTapPoint,
+            tapX = input.tapPoint.X - area.X,
+            tapY = input.tapPoint.Y - area.Y,
+            leftHeld = input.leftHeld,
+            pointerText = input.pointerText,
+            pointerPrecise = input.pointerPrecise,
+            socialTurn = input.socialTurn,
+            socialTilt = input.socialTilt,
+            socialSmile = input.socialSmile,
+            socialEar = input.socialEar
         };
 
         kitten.Step(frame);

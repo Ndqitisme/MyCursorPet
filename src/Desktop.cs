@@ -97,14 +97,15 @@ partial class DesktopCat : Form
 
     public class Input
     {
-        public Point pointer;
+        public Point pointer, tapPoint;
         public PointF aside;
         public int press, scroll, volume, toy, disabledReactions;
         public bool grab, busy, reset, toyReaction, typed, bongoOnType, wearGlasses, sweatDrop, safeClickClearance;
+        public bool hasTapPoint, leftHeld, pointerText, pointerPrecise;
         public string demo, customBubble, keyText;
         public int key;
         public bool keyHeld;
-        public double time, dt, musicPeak;
+        public double time, dt, musicPeak, socialTurn, socialTilt, socialSmile, socialEar;
         public PetLookOptions look;
     }
 
@@ -213,7 +214,7 @@ partial class DesktopCat : Form
     volatile bool allowSleep = true, reactSystem = true, avoidText = true, findSpace = true;
     volatile int coat = Characters.Solalion, selected = 2, opacityIdx = 4, lang, cursorToy = CursorToys.Signature;
     volatile int idleToyMode = IdleToys.Any, powerOverride = 0, studioTheme = 0;
-    volatile int shadingMode = 0, outlineStyle = 0, customFurRgb = -1, customEyeRgb = -1;
+    volatile int shadingMode = 0, outlineStyle = 0, customFurRgb = -1, customEyeRgb = -1, coatVariant = 0, customMarkRgb = -1;
     volatile int reactionMask = ReactionFlags.All;
     volatile int markerRgb = -1, markerSizeStep = 1;
     volatile bool safeClickClearance = false;
@@ -315,14 +316,12 @@ partial class DesktopCat : Form
 
     PetLookOptions CurrentLook()
     {
-        return PetLookOptions.Create(shadingMode, outlineStyle, customFurRgb, customEyeRgb);
+        return PetLookOptions.Create(shadingMode, outlineStyle, customFurRgb, customEyeRgb, coatVariant, customMarkRgb);
     }
 
     static bool SameLook(PetLookOptions a, PetLookOptions b)
     {
-        return a.ShadingMode == b.ShadingMode && a.OutlineStyle == b.OutlineStyle &&
-               a.HasCustomFur == b.HasCustomFur && (!a.HasCustomFur || a.CustomFurRgb == b.CustomFurRgb) &&
-               a.HasCustomEye == b.HasCustomEye && (!a.HasCustomEye || a.CustomEyeRgb == b.CustomEyeRgb);
+        return a.SameAs(b);
     }
 
     bool RegisterHotkey(int id)
@@ -382,6 +381,8 @@ partial class DesktopCat : Form
             OutlineStyle = outlineStyle,
             CustomFurRgb = customFurRgb,
             CustomEyeRgb = customEyeRgb,
+            CoatVariant = coatVariant,
+            CustomMarkRgb = customMarkRgb,
             ReactionMask = reactionMask,
             MarkerRgb = markerRgb,
             MarkerSizeStep = markerSizeStep,
@@ -854,7 +855,7 @@ partial class DesktopCat : Form
                 eyeRest20 ? 1 : 0, hydrationRem ? 1 : 0, wearGlassesManual ? 1 : 0, fullCursorPack ? 1 : 0, bongoOnType ? 1 : 0,
                 shadingMode, outlineStyle, customFurRgb, customEyeRgb, reactionMask,
                 Hotkeys.Mods(Hotkeys.Pause), Hotkeys.Key(Hotkeys.Pause), markerRgb, markerSizeStep, safeClickClearance ? 1 : 0,
-                avoidText ? 1 : 0, findSpace ? 1 : 0
+                avoidText ? 1 : 0, findSpace ? 1 : 0, coatVariant, customMarkRgb
             };
             string[] parts = new string[nums.Length];
             for (int i = 0; i < nums.Length; i++)
@@ -893,6 +894,32 @@ partial class DesktopCat : Form
             }
         }
         catch (Exception) { }
+    }
+
+    internal static int MigrateReactionMask(int rawMask, bool isLegacy8Bit)
+    {
+        return ReactionFlags.MigrateLegacyMask(rawMask, isLegacy8Bit);
+    }
+
+    internal static void StepStudioDragOutGuard(bool inputBlocked, bool leftHeldNow, int rawEdge,
+        ref bool leftDownIgnored, out int effEdge, out bool effLeftHeld)
+    {
+        if (inputBlocked)
+        {
+            leftDownIgnored = leftHeldNow;
+            effEdge = 0;
+            effLeftHeld = false;
+            return;
+        }
+        if (leftDownIgnored)
+        {
+            effEdge = rawEdge & ~1;
+            effLeftHeld = false;
+            if (!leftHeldNow) leftDownIgnored = false;
+            return;
+        }
+        effEdge = rawEdge;
+        effLeftHeld = leftHeldNow;
     }
 
     static bool TryReadInt(string[] parts, int idx, out int val)
@@ -949,9 +976,11 @@ partial class DesktopCat : Form
                     if (TryReadInt(parts, 30, out v) && v >= 0 && v <= 3) outlineStyle = v;
                     if (TryReadInt(parts, 31, out v) && (v == -1 || (v >= 0 && v <= 0xFFFFFF))) customFurRgb = v;
                     if (TryReadInt(parts, 32, out v) && (v == -1 || (v >= 0 && v <= 0xFFFFFF))) customEyeRgb = v;
-                    if (TryReadInt(parts, 33, out v) && v >= 0 && v <= ReactionFlags.All)
+                    bool legacy8BitMask = parts.Length <= 41;
+                    int maxMaskVal = legacy8BitMask ? 0xFF : ReactionFlags.All;
+                    if (TryReadInt(parts, 33, out v) && v >= 0 && v <= maxMaskVal)
                     {
-                        reactionMask = v;
+                        reactionMask = MigrateReactionMask(v, legacy8BitMask);
                         yarn = (reactionMask & ReactionFlags.DragYarn) != 0;
                         reactSystem = (reactionMask & (ReactionFlags.VolumeCall | ReactionFlags.BusySpin)) != 0;
                     }
@@ -972,6 +1001,8 @@ partial class DesktopCat : Form
                     if (TryReadInt(parts, 38, out v)) safeClickClearance = v != 0;
                     if (TryReadInt(parts, 39, out v)) avoidText = v != 0;
                     if (TryReadInt(parts, 40, out v)) findSpace = v != 0;
+                    if (TryReadInt(parts, 41, out v) && v >= 0 && v < Characters.CoatVariantCount) coatVariant = v;
+                    if (TryReadInt(parts, 42, out v) && (v == -1 || (v >= 0 && v <= 0xFFFFFF))) customMarkRgb = v;
 
                     for (int li = 3; li < lines.Length; li++)
                     {
@@ -1140,7 +1171,9 @@ partial class DesktopCat : Form
         studio.ThemePicked += id => { studioTheme = id; ApplyCursorAndSync(); };
         studio.ShadingChanged += m => { shadingMode = Math.Max(0, Math.Min(2, m)); SaveOptions(); SyncStudio(); ScheduleTrayIconRefresh(); };
         studio.OutlineChanged += o => { outlineStyle = Math.Max(0, Math.Min(3, o)); SaveOptions(); SyncStudio(); ScheduleTrayIconRefresh(); };
+        studio.CoatVariantChanged += v => { coatVariant = Math.Max(0, Math.Min(Characters.CoatVariantCount - 1, v)); SaveOptions(); SyncStudio(); ScheduleTrayIconRefresh(); };
         studio.CustomFurChanged += rgb => { customFurRgb = rgb < 0 ? -1 : (rgb & 0xFFFFFF); SaveOptions(); SyncStudio(); ScheduleTrayIconRefresh(); };
+        studio.CustomMarkChanged += rgb => { customMarkRgb = rgb < 0 ? -1 : (rgb & 0xFFFFFF); SaveOptions(); SyncStudio(); ScheduleTrayIconRefresh(); };
         studio.CustomEyeChanged += rgb => { customEyeRgb = rgb < 0 ? -1 : (rgb & 0xFFFFFF); SaveOptions(); SyncStudio(); ScheduleTrayIconRefresh(); };
         studio.ReactionToggled += bit =>
         {
@@ -1862,18 +1895,43 @@ partial class DesktopCat : Form
         if (Interlocked.CompareExchange(ref scrollCaptureBusy, 1, 0) != 0) return;
 
         int petHideApplied = 0;
+        int petExposeApplied = 0;
         Action<bool> setPetHidden = delegate(bool hide)
         {
+            bool canWaitRender = renderThread != null && renderThread.IsAlive && !paused && !hidePet;
             if (hide)
             {
-                if (captureWithPet) return;
+                if (captureWithPet)
+                {
+                    if (hideFromCapture && Interlocked.CompareExchange(ref petExposeApplied, 1, 0) == 0)
+                    {
+                        captureSyncAck.Reset();
+                        tempExposeForCapture = true;
+                        if (canWaitRender)
+                        {
+                            captureSyncAck.Wait(140);
+                            try { DesktopSense.DwmFlush(); } catch (Exception) { }
+                        }
+                    }
+                    return;
+                }
                 if (Interlocked.CompareExchange(ref petHideApplied, 1, 0) == 0)
+                {
+                    captureSyncAck.Reset();
                     Interlocked.Increment(ref captureHideRefCount);
+                    if (canWaitRender)
+                    {
+                        captureSyncAck.Wait(140);
+                        try { DesktopSense.DwmFlush(); } catch (Exception) { }
+                    }
+                }
             }
             else
             {
                 if (Interlocked.CompareExchange(ref petHideApplied, 0, 1) == 1)
                     Interlocked.Decrement(ref captureHideRefCount);
+                if (Interlocked.CompareExchange(ref petExposeApplied, 0, 1) == 1)
+                    tempExposeForCapture = false;
             }
         };
         Action releaseSession = delegate
@@ -2027,6 +2085,7 @@ partial class DesktopCat : Form
                         WearGlasses = wearGlassesManual, FullCursorPack = fullCursorPack,
                         ShadingMode = shadingMode, OutlineStyle = outlineStyle,
                         CustomFurRgb = customFurRgb, CustomEyeRgb = customEyeRgb,
+                        CoatVariant = coatVariant, CustomMarkRgb = customMarkRgb,
                         ReactionMask = reactionMask, MarkerRgb = markerRgb,
                         MarkerSizeStep = markerSizeStep, SafeClickClearance = safeClickClearance,
                         CursorSuite = customSuite.Clone()
@@ -2084,6 +2143,8 @@ partial class DesktopCat : Form
         outlineStyle = m.OutlineStyle;
         customFurRgb = m.CustomFurRgb;
         customEyeRgb = m.CustomEyeRgb;
+        coatVariant = m.CoatVariant;
+        customMarkRgb = m.CustomMarkRgb;
         reactionMask = m.ReactionMask & ReactionFlags.All;
         yarn = (reactionMask & ReactionFlags.DragYarn) != 0;
         reactSystem = (reactionMask & (ReactionFlags.VolumeCall | ReactionFlags.BusySpin)) != 0;
@@ -2265,7 +2326,7 @@ partial class DesktopCat : Form
                 int priorButtons = 0, priorVol = 0, frameCount = 0, highCpuStreak = 0;
                 var guard = new SpaceGuard();
                 Point dragAnchor = Point.Empty, prevStatsPt = Point.Empty;
-                bool dragging = false, ideActive = false, lowBattOrHot = false;
+                bool dragging = false, leftDownIgnored = false, guardActivePrev = false, ideActive = false, lowBattOrHot = false;
                 float lastRawPeak = 0f, musicPeakSmooth = 0f;
                 float? lastMasterVol = test ? (float?)null : DesktopSense.ReadMasterVolume();
                 uint lastInputTick = test ? 0u : DesktopSense.GetLastInputTime();
@@ -2577,6 +2638,23 @@ partial class DesktopCat : Form
                         liveInput.grab = false;
                         liveInput.busy = false;
                         liveInput.reset = false;
+                        liveInput.hasTapPoint = false;
+                        liveInput.tapPoint = Point.Empty;
+                        liveInput.leftHeld = false;
+                        liveInput.pointerText = false;
+                        liveInput.pointerPrecise = false;
+                        int sqCur = squadCount;
+                        if (sqCur >= 2)
+                        {
+                            liveInput.socialTurn = squad1.LeadGlanceTurn + (sqCur >= 3 ? squad2.LeadGlanceTurn : 0.0);
+                            liveInput.socialTilt = squad1.LeadGlanceTilt + (sqCur >= 3 ? squad2.LeadGlanceTilt : 0.0);
+                            liveInput.socialSmile = squad1.LeadGlanceSmile + (sqCur >= 3 ? squad2.LeadGlanceSmile : 0.0);
+                            liveInput.socialEar = squad1.LeadGlanceEar + (sqCur >= 3 ? squad2.LeadGlanceEar : 0.0);
+                        }
+                        else
+                        {
+                            liveInput.socialTurn = liveInput.socialTilt = liveInput.socialSmile = liveInput.socialEar = 0.0;
+                        }
                         liveInput.musicPeak = musicDance ? musicPeakSmooth : 0.0;
                         liveInput.wearGlasses = wearGlassesManual || (contextAware && ideActive);
                         liveInput.sweatDrop = contextAware && lowBattOrHot;
@@ -2614,28 +2692,127 @@ partial class DesktopCat : Form
                         if (edge != 0) DailyStats.RecordClick();
                         rawLeftClicks = rawRightClicks = rawMidClicks = 0;
                         priorButtons = buttons;
-                        if ((edge & 4) != 0 && Down(0x12))
+                        wheelAcc = hWheelAcc = 0;
+
+                        PointerKind? ptrKind = curVis ? SpaceGuard.Classify(cursor.cursor) : (PointerKind?)null;
+                        bool leftHeldNow = (buttons & 1) != 0;
+                        input.pointerText = ptrKind == PointerKind.Text;
+                        input.pointerPrecise = ptrKind == PointerKind.Precise;
+
+                        // Refresh monitor & DPI BEFORE SpaceGuard / FilterPress / drag threshold / YarnBall so monitor switches scale accurately!
+                        IntPtr earlyMon = MonitorFromPoint(input.pointer, 2);
+                        if (!ready || earlyMon != monitor || frameCount % 100 == 0)
                         {
-                            wheelAcc = hWheelAcc = 0;
+                            monitor = earlyMon;
+                            area = SystemInformation.VirtualScreen;
+                            uint dxM, dyM;
+                            dpi = !test && GetDpiForMonitor(earlyMon, 0, out dxM, out dyM) == 0 ? dxM / 96f : 1f;
+                        }
+
+                        bool altMidToggle = (edge & 4) != 0 && Down(0x12);
+                        if (altMidToggle)
+                        {
                             frameVWheel = frameHWheel = 0;
                             SafeBeginInvoke(new Action(ToggleStudio));
                         }
-                        else
-                        {
-                            frameMidScroll = (buttons & 4) != 0 && !Down(0x12);
-                            if ((edge & 1) != 0) dragAnchor = cursor.pos;
-                            if ((buttons & 1) == 0) dragging = false;
-                            else if (Math.Abs(cursor.pos.X - dragAnchor.X) + Math.Abs(cursor.pos.Y - dragAnchor.Y) > 9 * dpi) dragging = true;
 
-                            bool overStudio = studioVisibleFlag && StudioContains(cursor.pos);
-                            if (!overStudio && !trayMenuVisibleFlag && !yarnBall.Held)
+                        if (yarnBall.Present)
+                        {
+                            yarnBall.Step(dt, cursor.pos, leftHeldNow, dpi, studioTheme);
+                            if (yarnBall.Present)
                             {
-                                input.press = edge >= 3 ? 3 : edge;
-                                input.grab = dragging && ((reactionMask & ReactionFlags.DragYarn) != 0) && !yarnBall.Present;
-                                input.scroll = wheelAcc;
+                                input.pointer = yarnBall.Position;
+                                input.toy = CursorToys.Yarn;
+                                if (yarnBall.NudgeFromPet(stage.PetScreenX, stage.PetScreenY, stage.PetSpeed))
+                                    input.press = (frameCount % 2 == 0) ? 1 : 2;
+                            }
+                            else
+                            {
+                                yarnBallOutFlag = false;
+                                SafeBeginInvoke(new Action(SyncStudio));
                             }
                         }
-                        wheelAcc = hWheelAcc = 0;
+
+                        bool overStudio = studioVisibleFlag && StudioContains(cursor.pos);
+                        bool inputBlocked = altMidToggle || overStudio || trayMenuVisibleFlag || yarnBall.Held;
+                        int effEdge;
+                        bool effLeftHeld;
+                        StepStudioDragOutGuard(inputBlocked || yarnBall.Present, leftHeldNow, edge, ref leftDownIgnored, out effEdge, out effLeftHeld);
+                        input.leftHeld = effLeftHeld;
+
+                        if (!altMidToggle)
+                        {
+                            frameMidScroll = (buttons & 4) != 0 && !Down(0x12);
+                            if (inputBlocked || leftDownIgnored)
+                                dragging = false;
+                            else
+                            {
+                                if ((effEdge & 1) != 0) dragAnchor = cursor.pos;
+                                if (!effLeftHeld) dragging = false;
+                                else if (Math.Abs(cursor.pos.X - dragAnchor.X) + Math.Abs(cursor.pos.Y - dragAnchor.Y) > 9 * dpi) dragging = true;
+                            }
+                        }
+
+                        // Step SpaceGuard BEFORE FilterPress so Selecting on Text/Precise suppresses accidental clicks & yarn drags!
+                        // Use ResetAside() (NOT full Reset()) when Studio/menu is open or perched so desktop FilterPress & HoldYarnActive keep working!
+                        bool scrolledThisFrame = frameVWheel != 0 || frameHWheel != 0;
+                        if (!ready)
+                        {
+                            guard.Reset();
+                            guardActivePrev = false;
+                            input.aside = PointF.Empty;
+                        }
+                        else if (input.pointer == cursor.pos && !studioVisibleFlag && !trayMenuVisibleFlag)
+                        {
+                            if (avoidText || findSpace)
+                            {
+                                guardActivePrev = true;
+                                input.aside = guard.Step(now, dt, cursor.pos, ptrKind,
+                                    (effEdge & 1) != 0, effLeftHeld, scrolledThisFrame, typedThisFrame,
+                                    new PointF((float)stage.PetScreenX, (float)stage.PetScreenY),
+                                    sizeScales[Math.Max(0, Math.Min(sizeScales.Length - 1, selected))] * dpi, dpi, avoidText, findSpace);
+                                if (guard.Choosing) input.typed = false;
+                            }
+                            else
+                            {
+                                if (guardActivePrev) { guard.ResetAside(); guardActivePrev = false; }
+                                input.aside = PointF.Empty;
+                            }
+                        }
+                        else
+                        {
+                            if (guardActivePrev) { guard.ResetAside(); guardActivePrev = false; }
+                            input.aside = PointF.Empty;
+                        }
+
+                        bool allowDragYarn = (reactionMask & ReactionFlags.DragYarn) != 0;
+                        if (!inputBlocked)
+                        {
+                            if (!yarnBall.Present)
+                            {
+                                Point tapPx;
+                                int filteredPress = guard.FilterPress(now, dt, effEdge, effLeftHeld, cursor.pos, ptrKind, scrolledThisFrame, typedThisFrame, dpi, true, out tapPx);
+                                if (filteredPress != 0)
+                                {
+                                    input.press = filteredPress >= 3 ? 3 : filteredPress;
+                                    input.hasTapPoint = true;
+                                    input.tapPoint = tapPx;
+                                }
+                                input.grab = allowDragYarn && ((dragging && !guard.Selecting) || guard.HoldYarnActive);
+                            }
+                            else
+                            {
+                                Point ignoredTap;
+                                guard.FilterPress(now, dt, 0, false, cursor.pos, ptrKind, true, false, dpi, true, out ignoredTap);
+                            }
+                            input.scroll = frameVWheel;
+                        }
+                        else
+                        {
+                            Point ignoredTap;
+                            guard.FilterPress(now, dt, 0, false, cursor.pos, ptrKind, true, false, dpi, true, out ignoredTap);
+                        }
+
                         bool allowBusyFlag = (reactionMask & ReactionFlags.BusySpin) != 0;
                         bool allowVolFlag = (reactionMask & ReactionFlags.VolumeCall) != 0;
                         input.busy = allowBusyFlag && gotInfo && (cursor.cursor == Cursors.WaitCursor.Handle || cursor.cursor == Cursors.AppStarting.Handle);
@@ -2663,39 +2840,6 @@ partial class DesktopCat : Form
                                 queuedPreviewPaw = queuedPreviewPaw == 3 ? 0 : queuedPreviewPaw + 1;
                                 queuedPreviewAt = now + .78;
                             }
-                        }
-
-                        if (yarnBall.Present)
-                        {
-                            yarnBall.Step(dt, cursor.pos, (buttons & 1) != 0, dpi, studioTheme);
-                            if (yarnBall.Present)
-                            {
-                                input.pointer = yarnBall.Position;
-                                input.toy = CursorToys.Yarn;
-                                if (yarnBall.NudgeFromPet(stage.PetScreenX, stage.PetScreenY, stage.PetSpeed))
-                                    input.press = (frameCount % 2 == 0) ? 1 : 2;
-                            }
-                            else
-                            {
-                                yarnBallOutFlag = false;
-                                SafeBeginInvoke(new Action(SyncStudio));
-                            }
-                        }
-
-                        // A pinned screenshot or the yarn ball already gives the pet a place of its own.
-                        if (input.pointer == cursor.pos && ready && !studioVisibleFlag && !trayMenuVisibleFlag && (avoidText || findSpace))
-                        {
-                            input.aside = guard.Step(now, dt, cursor.pos, curVis ? SpaceGuard.Classify(cursor.cursor) : (PointerKind?)null,
-                                (edge & 1) != 0, (buttons & 1) != 0, frameVWheel != 0 || frameHWheel != 0, typedThisFrame,
-                                new PointF((float)stage.PetScreenX, (float)stage.PetScreenY),
-                                sizeScales[Math.Max(0, Math.Min(sizeScales.Length - 1, selected))] * dpi, dpi, avoidText, findSpace);
-                            if (guard.Selecting) input.grab = false;
-                            if (guard.Choosing) input.typed = false;
-                        }
-                        else
-                        {
-                            guard.Reset();
-                            input.aside = PointF.Empty;
                         }
                     }
 
@@ -2749,7 +2893,10 @@ partial class DesktopCat : Form
                     DesktopSense.FlushGdi();
 
                     if (!fullscreenNow)
+                    {
                         effects.Step(pose.state, input.time, Characters.Get(coat).VoiceCue, pose.hit, pose.voice);
+                        effects.StepSurface(coat, pose.state, stage.PetSpeed, input.dt, input.time, (reactionMask & ReactionFlags.FootstepAudio) != 0);
+                    }
 
                     // Direct3D 11 GPU Superhero Power Overlay (+ Sticky Note Checklist Celebration Fireworks!)
                     if (fireworksRequested) { fireworksRequested = false; fireworkUntil = now + 2.2; }
@@ -2767,12 +2914,12 @@ partial class DesktopCat : Form
 
                         // Multi-Pet Squad (up to 3 simultaneous 3D pets! Releases DIB & Cat buffers when reduced back to 1!)
                         int sqCnt = squadCount;
-                        PetLookOptions squadLook = PetLookOptions.Create(shadingMode, outlineStyle, -1, -1);
+                        PetLookOptions squadLook = PetLookOptions.Create(shadingMode, outlineStyle, -1, -1, coatVariant, customMarkRgb);
                         if (sqCnt >= 2)
-                            squad1.StepAndRender(now, dt, MultiPetSquad.PickCompanionCoat(coat, 1), side, area, scale, dpi, (float)menuShrink, fadeAlpha, showBones, allowSleep, idleToyMode, lang, studioTheme, effCaptureHide, stage.PetScreenX, stage.PetScreenY, pose.state, cursor.pos, win.Handle, false, squadLook);
+                            squad1.StepAndRender(now, dt, MultiPetSquad.PickCompanionCoat(coat, 1), side, area, scale, dpi, (float)menuShrink, fadeAlpha, showBones, allowSleep, idleToyMode, lang, studioTheme, effCaptureHide, stage.PetScreenX, stage.PetScreenY, pose.state, cursor.pos, win.Handle, false, squadLook, sqCnt);
                         else squad1.Deactivate();
                         if (sqCnt >= 3)
-                            squad2.StepAndRender(now, dt, MultiPetSquad.PickCompanionCoat(coat, 2), side, area, scale, dpi, (float)menuShrink, fadeAlpha, showBones, allowSleep, idleToyMode, lang, studioTheme, effCaptureHide, stage.PetScreenX, stage.PetScreenY, pose.state, cursor.pos, win.Handle, false, squadLook);
+                            squad2.StepAndRender(now, dt, MultiPetSquad.PickCompanionCoat(coat, 2), side, area, scale, dpi, (float)menuShrink, fadeAlpha, showBones, allowSleep, idleToyMode, lang, studioTheme, effCaptureHide, stage.PetScreenX, stage.PetScreenY, pose.state, cursor.pos, win.Handle, false, squadLook, sqCnt);
                         else squad2.Deactivate();
 
                         string echo1 = (sqCnt >= 2) ? squad1.ConsumeLeadEcho() : null;
@@ -3508,10 +3655,97 @@ partial class DesktopCat : Form
             }
         }
 
-        // 10d. Continuous Volume == 60 & hotkey rules
+        // 10d. Continuous Volume == 60, surface footsteps PCM16, 9-bit reactionMask migration, squad default == 1, yaw-synced variant preview, hotkeys & SpaceGuard/Kitten motion tests
         effects.SetVolume(60);
         if (effects.Volume != 60)
             throw new InvalidDataException("Continuous Volume 60 failed: got " + effects.Volume);
+        effects.RunSurfaceSelfTest();
+        if (ReactionFlags.FootstepAudio != (1 << 8) || ReactionFlags.All != 0x1FF)
+            throw new InvalidDataException("ReactionFlags 9-bit invariant failed");
+        if (MigrateReactionMask(0xAB, true) != (0xAB | ReactionFlags.FootstepAudio) ||
+            MigrateReactionMask(0xFF, true) != ReactionFlags.All ||
+            MigrateReactionMask(0xAB, false) != 0xAB ||
+            MigrateReactionMask(0x00, true) != 0)
+            throw new InvalidDataException("Legacy 8-bit reactionMask migration failed");
+        if (squadCount != 1 || new StudioWindow.State().SquadCount != 1)
+            throw new InvalidDataException("Default squadCount invariant failed (expected 1)");
+
+        // Verify Studio drag-out guard prevents phantom yarn grab and phantom click when dragging out of Studio onto desktop!
+        {
+            var gDrag = new SpaceGuard();
+            bool lIgn = false;
+            int e1, e2, e3;
+            bool h1, h2, h3;
+            Point tp;
+            var ptIn = new Point(200, 200);
+            var ptOut = new Point(900, 500);
+            StepStudioDragOutGuard(true, true, 1, ref lIgn, out e1, out h1);
+            int p1 = gDrag.FilterPress(1.0, 0.016, e1, h1, ptIn, PointerKind.Arrow, true, false, 1f, true, out tp);
+            StepStudioDragOutGuard(false, true, 0, ref lIgn, out e2, out h2);
+            int p2 = gDrag.FilterPress(1.6, 0.6, e2, h2, ptOut, PointerKind.Arrow, false, false, 1f, true, out tp);
+            StepStudioDragOutGuard(false, false, 0, ref lIgn, out e3, out h3);
+            int p3 = gDrag.FilterPress(1.62, 0.02, e3, h3, ptOut, PointerKind.Arrow, false, false, 1f, true, out tp);
+            if (p1 != 0 || p2 != 0 || p3 != 0 || h2 || gDrag.HoldYarnActive || lIgn)
+                throw new InvalidDataException("Studio drag-out guard leaked click/drag: p=" + p1 + "," + p2 + "," + p3 + " h2=" + h2 + " yarn=" + gDrag.HoldYarnActive + " lIgn=" + lIgn);
+
+            // A press and release inside Studio must not swallow the next press on the desktop.
+            StepStudioDragOutGuard(true, true, 1, ref lIgn, out e1, out h1);
+            StepStudioDragOutGuard(true, false, 0, ref lIgn, out e2, out h2);
+            StepStudioDragOutGuard(false, true, 1, ref lIgn, out e3, out h3);
+            if (e3 != 1 || !h3)
+                throw new InvalidDataException("Studio drag-out guard swallowed the first desktop press");
+
+            // Also verify yarnBall.Present mid-hold drains SpaceGuard cleanly (0 phantom click <0.5s, 0 phantom HoldYarnActive >=0.5s)
+            for (int longHold = 0; longHold <= 1; longHold++)
+            {
+                var gYarn = new SpaceGuard();
+                bool yIgn = false;
+                int ye; bool yh;
+                StepStudioDragOutGuard(false, true, 1, ref yIgn, out ye, out yh);
+                gYarn.FilterPress(2.0, 0.016, ye, yh, ptOut, PointerKind.Arrow, false, false, 1f, true, out tp);
+                // Yarn ball tossed while left button held -> drains FilterPress
+                StepStudioDragOutGuard(true, true, 0, ref yIgn, out ye, out yh);
+                gYarn.FilterPress(2.02, 0.02, 0, false, ptOut, PointerKind.Arrow, true, false, 1f, true, out tp);
+                double relT = longHold == 1 ? 2.65 : 2.10;
+                StepStudioDragOutGuard(false, false, 0, ref yIgn, out ye, out yh);
+                int yRel = gYarn.FilterPress(relT, relT - 2.02, ye, yh, ptOut, PointerKind.Arrow, false, false, 1f, true, out tp);
+                if (yRel != 0 || gYarn.HoldYarnActive || yIgn)
+                    throw new InvalidDataException("YarnBall mid-hold drain leaked phantom click/yarn (long=" + longHold + "): rel=" + yRel + " yarn=" + gYarn.HoldYarnActive);
+            }
+        }
+
+        // Verify Studio hit zones (>= 24x24px on Look Studio/Squad/Size/Theme, 0 overlaps, 0 out-of-bounds) + Badge tint sync
+        studio.VerifyHitZonesSelfTest();
+        if (Characters.EffectiveBadgeTintRgb(Characters.PawSiamese, PetLookOptions.Default) != Characters.Get(Characters.PawSiamese).Fur ||
+            Characters.EffectiveBadgeTintRgb(Characters.PawSiamese, PetLookOptions.Create(0, 0, -1, -1, 1, -1)) == Characters.Get(Characters.PawSiamese).Fur ||
+            Characters.EffectiveBadgeTintRgb(Characters.PawSiamese, PetLookOptions.Create(0, 0, -1, -1, 0, 0xCC4488)) == Characters.Get(Characters.PawSiamese).Fur)
+            throw new InvalidDataException("EffectiveBadgeTintRgb failed to reflect CoatVariant/CustomMarkRgb");
+
+        // Verify Look Studio 3-variant preview thumbnails rotate synchronously with stage yaw!
+        var rotState = new StudioWindow.State
+        {
+            Coat = Characters.PawSiamese, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0,
+            CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, SquadCount = 1,
+            CoatVariant = 1, CustomFurRgb = -1, CustomEyeRgb = -1, CustomMarkRgb = -1,
+            ReactionMask = ReactionFlags.All, Dpi = 1.0f
+        };
+        int bucket0, bucket90;
+        using (var snapFront = studio.Snapshot(rotState, 0, false, 0, "", 0.0))
+        {
+            bucket0 = studio.DebugCurrentYawBucket();
+            using (var snapTurned = studio.Snapshot(rotState, 0, false, 0, "", 1.57))
+            {
+                bucket90 = studio.DebugCurrentYawBucket();
+                int varDiff = 0;
+                // Variant strip occupies right pane Look Studio Row 2 (x: 388..788, y: 516..560 at dpi=1.0)
+                for (int px = 388; px < 788; px += 2)
+                    for (int py = 516; py < 560; py += 2)
+                        if (snapFront.GetPixel(px, py).ToArgb() != snapTurned.GetPixel(px, py).ToArgb())
+                            varDiff++;
+                if (varDiff < 80 || bucket0 == bucket90)
+                    throw new InvalidDataException("Look Studio 3-variant preview cards did not rotate with stageYawOffset (diff=" + varDiff + ", b0=" + bucket0 + ", b90=" + bucket90 + ")");
+            }
+        }
         Hotkeys.RunSelfTest();
         SpaceGuard.RunSelfTest();
 
@@ -4007,16 +4241,24 @@ partial class DesktopCat : Form
                 s0hd.Save(Path.Combine(outDir, "studio_tab0_heroes_dark.png"), ImageFormat.Png);
             using (var s0hj = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Galewolf, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 4, CursorToy = CursorToys.Signature, PowerOverride = 10, IdleToyMode = IdleToys.Any, Theme = 2, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, false))
                 s0hj.Save(Path.Combine(outDir, "studio_tab0_heroes_ja.png"), ImageFormat.Png);
-            using (var s0w = stWin.Snapshot(new StudioWindow.State { Coat = Characters.RedPanda, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, ShadingMode = 2, OutlineStyle = 1, CustomFurRgb = 0xF49AC2, CustomEyeRgb = 0x2AB8FF, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, true))
+            using (var s0w = stWin.Snapshot(new StudioWindow.State { Coat = Characters.RedPanda, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, ShadingMode = 2, OutlineStyle = 1, CoatVariant = 1, CustomFurRgb = 0xF49AC2, CustomMarkRgb = 0x8F7AA8, CustomEyeRgb = 0x2AB8FF, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, true))
                 s0w.Save(Path.Combine(outDir, "studio_tab0_wild_look_dark.png"), ImageFormat.Png);
+            using (var s0varL = stWin.Snapshot(new StudioWindow.State { Coat = Characters.PawSiamese, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, CoatVariant = 1, CustomFurRgb = -1, CustomMarkRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, false, 0, "", 0.0))
+                s0varL.Save(Path.Combine(outDir, "studio_tab0_look_variants_light.png"), ImageFormat.Png);
+            using (var s0varRot = stWin.Snapshot(new StudioWindow.State { Coat = Characters.PawWhite, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, CoatVariant = 2, CustomFurRgb = -1, CustomMarkRgb = 0xE67E35, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, true, 0, "", 1.35))
+                s0varRot.Save(Path.Combine(outDir, "studio_tab0_look_variants_rotated_dark.png"), ImageFormat.Png);
             using (var s1 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Rakko, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.PawPrint, IdleToyMode = IdleToys.Any, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = 0xE84B3C, MarkerSizeStep = 1, SafeClickClearance = true, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HidePet = true, FullCursorPack = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 1, true))
                 s1.Save(Path.Combine(outDir, "studio_tab1_cursor_dark.png"), ImageFormat.Png);
             using (var s2 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Chiikawa, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Fish, Theme = 2, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, ShowBones = true, Dpi = 1.25f }, 2, false, 0))
                 s2.Save(Path.Combine(outDir, "studio_tab2_actions_gold.png"), ImageFormat.Png);
+            using (var s2tL = stWin.Snapshot(new StudioWindow.State { Coat = Characters.PawSiamese, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Fish, Theme = 0, CoatVariant = 1, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, BongoOnType = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 2, false, 2))
+                s2tL.Save(Path.Combine(outDir, "studio_tab2_triggers_light.png"), ImageFormat.Png);
             using (var s2t = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Capybara, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Fish, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All & ~ReactionFlags.ShakeDizzy, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, BongoOnType = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 2, true, 2))
                 s2t.Save(Path.Combine(outDir, "studio_tab2_triggers_dark.png"), ImageFormat.Png);
-            using (var s3 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Emberfox, Size = 2, Volume = 60, OpacityIndex = 3, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 3, false))
+            using (var s3 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Emberfox, Size = 2, Volume = 60, OpacityIndex = 3, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, SquadCount = 1, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 3, false))
                 s3.Save(Path.Combine(outDir, "studio_tab3_settings_light.png"), ImageFormat.Png);
+            using (var s3d = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Solalion, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 1, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, SquadCount = 1, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 3, true))
+                s3d.Save(Path.Combine(outDir, "studio_tab3_settings_dark_en.png"), ImageFormat.Png);
             using (var s4 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Snowball, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, SquadCount = 3, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, MusicDance = true, ContextAware = true, EyeRest20 = true, SpotlightOn = true, PomodoroBadge = "Tập trung 24:15", StatsSummary = "Hôm nay: 18.4 m · 420 click · 6 ảnh · 2 OCR · 2 phiên tập trung", Dpi = 1.25f }, 4, false))
                 s4.Save(Path.Combine(outDir, "studio_tab4_tools_light.png"), ImageFormat.Png);
             using (var s4d = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Voltpaw, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 1, SquadCount = 2, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, MusicDance = true, ContextAware = true, MagnifierOn = true, PresHudOn = true, StatsSummary = "Hôm nay: 18.4 m · 420 click · 6 ảnh · 2 OCR · 2 phiên tập trung", Dpi = 1.25f }, 4, true))
@@ -4166,6 +4408,64 @@ partial class DesktopCat : Form
                         g.DrawString(lmLabels[i], lblF, tb, new RectangleF(x0 + 4, y0 + lH - 32, lW - 8, 30), fmtC);
                 }
                 sheet.Save(Path.Combine(outDir, "gallery_look_modes.png"), ImageFormat.Png);
+            }
+
+            // 8d. Gallery: 3 Coat Pattern Variants Comparison Sheet (6 iconic pets x 3 variants on split Light/Dark backdrop)
+            int[] cvCoats =
+            {
+                Characters.PawSiamese,
+                Characters.PawWhite,
+                Characters.PawBlack,
+                Characters.RedFox,
+                Characters.RedPanda,
+                Characters.Solalion
+            };
+            int cvCols = 3, cvRows = cvCoats.Length, cvW = 248, cvH = 212, cvLeft = 148, cvHdr = 48;
+            using (var sheet = new Bitmap(cvLeft + cvCols * cvW, cvHdr + cvRows * cvH, PixelFormat.Format32bppPArgb))
+            using (var g = Graphics.FromImage(sheet))
+            using (var titleF = new Font("Segoe UI", 15.5f, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var lblF = new Font("Segoe UI", 12.5f, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.Clear(Color.FromArgb(245, 243, 238));
+                using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, cvHdr);
+                using (var wb = new SolidBrush(Color.White))
+                    g.DrawString("MyCursorPet 3D — 3 Coat Variants (Xiêm Lynx/Star · Trắng Tuyền/Van · Tất Trắng/Sao Trán · Tuyết/Hoàng Hôn)", titleF, wb, new RectangleF(8, 0, sheet.Width - 16, cvHdr), fmtC);
+
+                for (int r = 0; r < cvRows; r++)
+                {
+                    int cid = cvCoats[r];
+                    int y0 = cvHdr + r * cvH;
+                    using (var rowBg = new SolidBrush(r % 2 == 0 ? Color.FromArgb(250, 248, 244) : Color.FromArgb(240, 237, 232)))
+                        g.FillRectangle(rowBg, 0, y0, cvLeft, cvH);
+                    using (var tb = new SolidBrush(Color.FromArgb(34, 30, 28)))
+                        g.DrawString(loc.Coats[cid], lblF, tb, new RectangleF(6, y0, cvLeft - 12, cvH), fmtC);
+
+                    for (int v = 0; v < cvCols; v++)
+                    {
+                        int x0 = cvLeft + v * cvW;
+                        int bodyH = cvH - 28;
+                        using (var lb = new SolidBrush(Color.FromArgb(250, 248, 244))) g.FillRectangle(lb, x0, y0, cvW / 2, bodyH);
+                        using (var db = new SolidBrush(Color.FromArgb(32, 34, 42))) g.FillRectangle(db, x0 + cvW / 2, y0, cvW / 2, bodyH);
+                        using (var pen = new Pen(Color.FromArgb(206, 202, 196), 1f)) g.DrawRectangle(pen, x0, y0, cvW, cvH);
+
+                        Posture pose = Moves.Idle(0.16);
+                        pose.yaw = -0.38; pose.smile = 0.72; pose.blush = 0.45; pose.spark = 0.5;
+                        var st = g.Save();
+                        g.SetClip(new Rectangle(x0, y0, cvW, bodyH));
+                        g.TranslateTransform(x0 + cvW * 0.5f, y0 + bodyH * 0.77f);
+                        g.ScaleTransform(1.16f, 1.16f);
+                        wCat.Draw(g, cid, pose, 0.5, false, 0, 0, PetLookOptions.Create(0, 0, -1, -1, v, -1));
+                        g.Restore(st);
+
+                        using (var bar = new SolidBrush(Color.FromArgb(255, 253, 250))) g.FillRectangle(bar, x0 + 1, y0 + bodyH, cvW - 2, 27);
+                        using (var tb = new SolidBrush(Color.FromArgb(34, 30, 28)))
+                            g.DrawString(string.Format("V{0}: {1}", v, loc.GetCoatVariantLabel(cid, v)), lblF, tb, new RectangleF(x0 + 4, y0 + bodyH, cvW - 8, 26), fmtC);
+                    }
+                }
+                sheet.Save(Path.Combine(outDir, "gallery_coat_variants.png"), ImageFormat.Png);
             }
         }
 

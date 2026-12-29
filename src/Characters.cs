@@ -113,15 +113,41 @@ internal struct PetLookOptions
     public int CustomFurRgb; // 0x00RRGGBB
     public bool HasCustomEye;
     public int CustomEyeRgb; // 0x00RRGGBB
+    public int CoatVariant;  // 0 = Nguyên bản, 1 = Biến thể A, 2 = Biến thể B
+    public bool HasCustomMark;
+    public int CustomMarkRgb; // 0x00RRGGBB
 
     public static readonly PetLookOptions Default = new PetLookOptions();
 
     public bool IsDefault
     {
-        get { return ShadingMode == 0 && OutlineStyle == 0 && !HasCustomFur && !HasCustomEye; }
+        get
+        {
+            return ShadingMode == 0 && OutlineStyle == 0 &&
+                   !HasCustomFur && !HasCustomEye &&
+                   CoatVariant == 0 && !HasCustomMark;
+        }
+    }
+
+    public bool SameAs(PetLookOptions other)
+    {
+        return ShadingMode == other.ShadingMode &&
+               OutlineStyle == other.OutlineStyle &&
+               HasCustomFur == other.HasCustomFur &&
+               (!HasCustomFur || CustomFurRgb == other.CustomFurRgb) &&
+               HasCustomEye == other.HasCustomEye &&
+               (!HasCustomEye || CustomEyeRgb == other.CustomEyeRgb) &&
+               CoatVariant == other.CoatVariant &&
+               HasCustomMark == other.HasCustomMark &&
+               (!HasCustomMark || CustomMarkRgb == other.CustomMarkRgb);
     }
 
     public static PetLookOptions Create(int shading, int outline, int furRgb, int eyeRgb)
+    {
+        return Create(shading, outline, furRgb, eyeRgb, 0, -1);
+    }
+
+    public static PetLookOptions Create(int shading, int outline, int furRgb, int eyeRgb, int coatVariant, int markRgb)
     {
         PetLookOptions opt = new PetLookOptions();
         opt.ShadingMode = shading >= 0 && shading <= 2 ? shading : 0;
@@ -135,6 +161,12 @@ internal struct PetLookOptions
         {
             opt.HasCustomEye = true;
             opt.CustomEyeRgb = eyeRgb & 0x00FFFFFF;
+        }
+        opt.CoatVariant = coatVariant < 0 ? 0 : (coatVariant >= Characters.CoatVariantCount ? Characters.CoatVariantCount - 1 : coatVariant);
+        if (markRgb >= 0)
+        {
+            opt.HasCustomMark = true;
+            opt.CustomMarkRgb = markRgb & 0x00FFFFFF;
         }
         return opt;
     }
@@ -232,6 +264,8 @@ internal static class Characters
     public const int Prismbara  = 41;
 
     public const int Count = 42;
+    public const int PropCount = (int)PropKind.PrismGem + 1;
+    public const int CoatVariantCount = 3;
     public const int PowerCount = 12;
     public const int PowerOverrideCount = 14;
     public const int GroupTotal = 5;
@@ -379,5 +413,68 @@ internal static class Characters
         if (powerOverride == 1) return PowerKind.None;
         if (powerOverride >= 2 && powerOverride <= 13) return (PowerKind)(powerOverride - 1);
         return Get(coatId).DefaultPower;
+    }
+
+    static int MixRgb(int a, int b, double t)
+    {
+        if (t <= 0.0) return a & 0x00FFFFFF;
+        if (t >= 1.0) return b & 0x00FFFFFF;
+        int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+        int br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+        int r = (int)Math.Round(ar + (br - ar) * t);
+        int g = (int)Math.Round(ag + (bg - ag) * t);
+        int bl = (int)Math.Round(ab + (bb - ab) * t);
+        return ((r & 255) << 16) | ((g & 255) << 8) | (bl & 255);
+    }
+
+    public static int EffectiveBadgeTintRgb(int charId, PetLookOptions look)
+    {
+        CharacterSpec spec = Get(charId);
+        int baseRgb;
+        if (look.HasCustomFur)
+        {
+            baseRgb = look.CustomFurRgb;
+        }
+        else if (spec.Costume != CostumeKind.None)
+        {
+            baseRgb = look.HasCustomMark ? look.CustomMarkRgb : spec.Mark;
+            if (!look.HasCustomMark && look.CoatVariant == 1)
+                baseRgb = MixRgb(baseRgb, 0xD8E4FF, 0.34);
+            else if (!look.HasCustomMark && look.CoatVariant == 2)
+                baseRgb = MixRgb(baseRgb, 0x241B26, 0.32);
+        }
+        else
+        {
+            baseRgb = spec.Fur;
+            if (look.CoatVariant == 1)
+            {
+                switch (spec.Id)
+                {
+                    case PawSiamese: baseRgb = 0xD8DCE4; break;
+                    case PawWhite:   baseRgb = 0xF5E6CC; break;
+                    case PawBlack:
+                    case SantaPaws:  baseRgb = 0x2A2738; break;
+                    case RedFox:     baseRgb = 0xE6EFF7; break;
+                    case RedPanda:   baseRgb = 0xF2D4BA; break;
+                    default:         baseRgb = MixRgb(baseRgb, 0xEAE4FA, 0.32); break;
+                }
+            }
+            else if (look.CoatVariant == 2)
+            {
+                switch (spec.Id)
+                {
+                    case PawSiamese: baseRgb = 0xE2D4EC; break;
+                    case PawWhite:   baseRgb = 0xF4CCA8; break;
+                    case PawBlack:
+                    case SantaPaws:  baseRgb = 0x3A2E44; break;
+                    case RedFox:     baseRgb = 0x7A4636; break;
+                    case RedPanda:   baseRgb = 0xB84624; break;
+                    default:         baseRgb = MixRgb(baseRgb, 0xE8B454, 0.30); break;
+                }
+            }
+        }
+        if (look.HasCustomMark && spec.Costume == CostumeKind.None)
+            baseRgb = MixRgb(baseRgb, look.CustomMarkRgb, 0.28);
+        return baseRgb & 0x00FFFFFF;
     }
 }

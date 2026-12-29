@@ -26,6 +26,28 @@ sed -e "s/VERSION/$version/" -e "s/MINIMUM/$min/" Info.plist > "$app/Info.plist"
 # Ad-hoc signature: Apple Silicon refuses unsigned code. It is not a Developer ID, so Gatekeeper still asks once.
 codesign --force --sign - "$app/Frameworks/PetCore.dylib"
 codesign --force --sign - "$out/MyCursorPet.app"
+lipo "$app/Frameworks/PetCore.dylib" -verify_arch arm64 x86_64
+lipo "$app/MacOS/MyCursorPet" -verify_arch arm64 x86_64
 codesign --verify --deep --strict "$out/MyCursorPet.app"
+
 "$app/MacOS/MyCursorPet" --test "$out/characters.png"
+if [ "$(uname -m)" = "arm64" ]; then
+  if arch -x86_64 /usr/bin/true >/dev/null 2>&1; then
+    arch -x86_64 "$app/MacOS/MyCursorPet" --test "$out/characters-x64.png"
+  elif [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+    echo "ERROR: Rosetta (arch -x86_64) is required on GitHub Actions to verify the Intel x86_64 slice." >&2
+    exit 1
+  else
+    echo "NOTE: Rosetta not installed; skipped x86_64 runtime self-test (slice verified via lipo -verify_arch)." >&2
+  fi
+fi
+
 ditto -c -k --keepParent "$out/MyCursorPet.app" "$out/MyCursorPet.zip"
+verify_dir="$(mktemp -d "${TMPDIR:-/tmp}/mycursorpet-zip-verify.XXXXXX")"
+trap 'rm -rf "$verify_dir"' EXIT
+ditto -x -k "$out/MyCursorPet.zip" "$verify_dir"
+lipo "$verify_dir/MyCursorPet.app/Contents/Frameworks/PetCore.dylib" -verify_arch arm64 x86_64
+lipo "$verify_dir/MyCursorPet.app/Contents/MacOS/MyCursorPet" -verify_arch arm64 x86_64
+codesign --verify --deep --strict "$verify_dir/MyCursorPet.app"
+rm -rf "$verify_dir"
+trap - EXIT

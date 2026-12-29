@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import ObjectiveC
 
 // One transparent click-through window per display; the pet is a layer that moves inside them.
 final class Overlay {
@@ -28,6 +29,415 @@ final class Overlay {
 
 func text(_ kind: Int, _ index: Int = 0, _ language: Int = 0) -> String {
     String(cString: pet_text(Int32(kind), Int32(index), Int32(language)))
+}
+
+enum PointerKind: Int {
+    case arrow = 0, text = 1, precise = 2
+}
+
+// Classifies NSCursor.currentSystem without Accessibility or Screen Recording permissions.
+// WindowServer returns fresh NSCursor instances with display-scaled bitmaps, so comparison uses
+// normalized 16x16 alpha+luma silhouettes and normalized hotspot coordinates.
+final class CursorClassifier {
+    static let side = 16
+    static let pixelCount = side * side
+
+    struct Sample {
+        let kind: PointerKind
+        let hx: Double, hy: Double
+        let alpha: [UInt8], luma: [UInt8]
+    }
+
+    private let raw: UnsafeMutablePointer<UInt8>
+    private let ctx: CGContext
+    private let gCtx: NSGraphicsContext
+    private var probeAlpha = [UInt8](repeating: 0, count: pixelCount)
+    private var probeLuma = [UInt8](repeating: 0, count: pixelCount)
+    private var samples: [Sample] = []
+
+    var isEmpty: Bool { samples.isEmpty }
+
+    init() {
+        raw = UnsafeMutablePointer<UInt8>.allocate(capacity: Self.pixelCount * 4)
+        raw.initialize(repeating: 0, count: Self.pixelCount * 4)
+        ctx = CGContext(
+            data: raw,
+            width: Self.side,
+            height: Self.side,
+            bitsPerComponent: 8,
+            bytesPerRow: Self.side * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        gCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+    }
+
+    deinit {
+        raw.deallocate()
+    }
+
+    func reload() {
+        samples.removeAll(keepingCapacity: true)
+        func add(_ cursor: NSCursor?, _ kind: PointerKind) {
+            guard let cursor = cursor, let s = rasterize(cursor, kind: kind) else { return }
+            samples.append(s)
+        }
+        typealias ZeroArgCursorFn = @convention(c) (AnyObject, Selector) -> Unmanaged<NSCursor>?
+        func addSelector(_ name: String, _ kind: PointerKind) {
+            let sel = NSSelectorFromString(name)
+            guard let m = class_getClassMethod(NSCursor.self, sel) else { return }
+            let fn = unsafeBitCast(method_getImplementation(m), to: ZeroArgCursorFn.self)
+            if let cur = fn(NSCursor.self, sel)?.takeUnretainedValue() {
+                add(cur, kind)
+            }
+        }
+
+        // Standard arrow and hand/action pointers.
+        for cur in [
+            NSCursor.arrow, NSCursor.pointingHand, NSCursor.openHand, NSCursor.closedHand,
+            NSCursor.dragCopy, NSCursor.dragLink, NSCursor.contextualMenu,
+            NSCursor.operationNotAllowed, NSCursor.disappearingItem
+        ] {
+            add(cur, .arrow)
+        }
+
+        // Text selection / editing pointers.
+        add(NSCursor.iBeam, .text)
+        add(NSCursor.iBeamCursorForVerticalLayout, .text)
+        addSelector("_verticalIBeamCursor", .text)
+
+        // Crosshair and edge/corner resize pointers across macOS 14 and macOS 15+.
+        for cur in [
+            NSCursor.crosshair, NSCursor.resizeLeft, NSCursor.resizeRight, NSCursor.resizeLeftRight,
+            NSCursor.resizeUp, NSCursor.resizeDown, NSCursor.resizeUpDown
+        ] {
+            add(cur, .precise)
+        }
+        for name in [
+            "columnResizeCursor", "rowResizeCursor", "_crosshairCursor",
+            "_windowResizeNorthCursor", "_windowResizeSouthCursor", "_windowResizeNorthSouthCursor",
+            "_windowResizeEastCursor", "_windowResizeWestCursor", "_windowResizeEastWestCursor",
+            "_windowResizeNorthEastCursor", "_windowResizeSouthWestCursor", "_windowResizeNorthEastSouthWestCursor",
+            "_windowResizeNorthWestCursor", "_windowResizeSouthEastCursor", "_windowResizeNorthWestSouthEastCursor"
+        ] {
+            addSelector(name, .precise)
+        }
+        let frameSel = NSSelectorFromString("frameResizeCursorFromPosition:inDirections:")
+        if let m = class_getClassMethod(NSCursor.self, frameSel) {
+            typealias FrameResizeFn = @convention(c) (AnyObject, Selector, UInt, UInt) -> Unmanaged<NSCursor>?
+            let fn = unsafeBitCast(method_getImplementation(m), to: FrameResizeFn.self)
+            for pos: UInt in [1, 2, 4, 8, 3, 9, 6, 12] {
+                for dirs: UInt in [1, 2, 3] {
+                    if let cur = fn(NSCursor.self, frameSel, pos, dirs)?.takeUnretainedValue() {
+                        add(cur, .precise)
+                    }
+                }
+            }
+        }
+    }
+
+    private func drawIntoBuffer(_ cursor: NSCursor) -> (hx: Double, hy: Double)? {
+        let img = cursor.image
+        let size = img.size
+        guard size.width > 0.5, size.height > 0.5 else { return nil }
+        let rect = CGRect(x: 0, y: 0, width: Self.side, height: Self.side)
+        ctx.clear(rect)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = gCtx
+        img.draw(in: rect, from: .zero, operation: .copy, fraction: 1.0)
+        NSGraphicsContext.restoreGraphicsState()
+
+        var maxAlpha: UInt8 = 0
+        for p in 0..<Self.pixelCount {
+            let a = raw[p * 4 + 3]
+            if a > maxAlpha { maxAlpha = a }
+        }
+        if maxAlpha < 8, let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            ctx.clear(rect)
+            ctx.draw(cg, in: rect)
+            for p in 0..<Self.pixelCount {
+                let a = raw[p * 4 + 3]
+                if a > maxAlpha { maxAlpha = a }
+            }
+        }
+        guard maxAlpha >= 8 else { return nil }
+
+        for p in 0..<Self.pixelCount {
+            let base = p * 4
+            let r = Int(raw[base]), g = Int(raw[base + 1]), b = Int(raw[base + 2])
+            probeAlpha[p] = raw[base + 3]
+            probeLuma[p] = UInt8((r * 77 + g * 150 + b * 29) >> 8)
+        }
+        let hx = min(max(Double(cursor.hotSpot.x / size.width), 0.0), 1.0)
+        let hy = min(max(Double(cursor.hotSpot.y / size.height), 0.0), 1.0)
+        return (hx, hy)
+    }
+
+    private func rasterize(_ cursor: NSCursor, kind: PointerKind) -> Sample? {
+        guard let spot = drawIntoBuffer(cursor) else { return nil }
+        return Sample(kind: kind, hx: spot.hx, hy: spot.hy, alpha: probeAlpha, luma: probeLuma)
+    }
+
+    func classify(_ cursor: NSCursor?) -> PointerKind? {
+        guard let cur = cursor else { return nil }
+        if cur === NSCursor.iBeam || cur === NSCursor.iBeamCursorForVerticalLayout { return .text }
+        if cur === NSCursor.arrow || cur === NSCursor.pointingHand { return .arrow }
+        if cur === NSCursor.crosshair || cur === NSCursor.resizeLeftRight || cur === NSCursor.resizeUpDown ||
+            cur === NSCursor.resizeLeft || cur === NSCursor.resizeRight || cur === NSCursor.resizeUp || cur === NSCursor.resizeDown {
+            return .precise
+        }
+        guard let spot = drawIntoBuffer(cur) else { return nil }
+        guard !samples.isEmpty else { return .arrow }
+        var bestKind: PointerKind = .arrow
+        var bestScore = 0.20
+        let denom = Double(Self.pixelCount * 255)
+        for s in samples {
+            var aDiff = 0, lDiff = 0
+            for i in 0..<Self.pixelCount {
+                aDiff += abs(Int(probeAlpha[i]) - Int(s.alpha[i]))
+                lDiff += abs(Int(probeLuma[i]) - Int(s.luma[i]))
+            }
+            let score = Double(aDiff) / denom + 0.35 * (Double(lDiff) / denom) + 0.45 * hypot(spot.hx - s.hx, spot.hy - s.hy)
+            if score < bestScore {
+                bestScore = score
+                bestKind = s.kind
+            }
+        }
+        return bestKind
+    }
+}
+
+struct FrameDrive {
+    let x: Double, y: Double
+    let asideX: Double, asideY: Double
+    let press: Int
+    let grab: Bool
+    let selecting: Bool
+    let holdYarnActive: Bool
+    let wake: Bool
+}
+
+// Permission-free polite pointer tracker:
+// - Parks pet during text selection / edge resize drags (no press=1 misfire, no yarn across text).
+// - Commits short left clicks (<= 6 pt, < 0.5s) on release at the initial press point; right-click stays immediate.
+// - Holding left button still (<= 3 pt, no scroll) >= 0.5s on normal arrow then releasing plays yarn for 1.2s.
+// - Gently steps aside below (or near bottom Dock, above) a resting I-beam text cursor.
+struct PoliteInput {
+    var buttons = 0
+    var lastMouse = CGPoint.zero
+    var hasMouse = false
+    var stillFor = 0.0, textFor = 0.0, arrowFor = 0.0
+    var yielding = false, selecting = false
+    var yieldAnchor = CGPoint.zero
+    var asideOffset = CGPoint.zero
+    var parkedPx = CGPoint.zero
+    var leftPending = false, leftHoldEligible = false
+    var leftDownPt = CGPoint.zero, leftDownPx = CGPoint.zero
+    var leftDownAt = 0.0, leftMaxMove = 0.0
+    var leftDownKind: PointerKind = .arrow
+    var holdYarnUntil = 0.0
+    var holdYarnOrigin = CGPoint.zero
+
+    mutating func reset(down: Int) {
+        buttons = down
+        hasMouse = false
+        stillFor = 0; textFor = 0; arrowFor = 0
+        yielding = false; selecting = false
+        asideOffset = .zero
+        leftPending = false; leftHoldEligible = false
+        holdYarnUntil = 0
+    }
+
+    static func textAside(cursorPx: CGPoint, unit: Double, dpi: Double, workPx: CGRect) -> CGPoint {
+        let halfWidth = 46.0 * unit, above = 92.0 * unit, below = 12.0 * unit
+        let under = 24.0 * dpi + above
+        let over = -(22.0 * dpi + 18.0 * unit)
+        let rawY = (Double(cursorPx.y) + under + below <= Double(workPx.maxY)) ? under : over
+        var targetY = Double(cursorPx.y) + rawY
+        if Double(workPx.height) > above + below {
+            targetY = min(max(targetY, Double(workPx.minY) + above), Double(workPx.maxY) - below)
+        }
+        var targetX = Double(cursorPx.x)
+        if Double(workPx.width) > halfWidth * 2 {
+            targetX = min(max(targetX, Double(workPx.minX) + halfWidth), Double(workPx.maxX) - halfWidth)
+        }
+        return CGPoint(x: targetX - Double(cursorPx.x), y: targetY - Double(cursorPx.y))
+    }
+
+    mutating func step(
+        now: Double, dt: Double, mouse: CGPoint, down: Int, scroll: Double,
+        kind: PointerKind?, avoidText: Bool, desktop: CGRect, work: CGRect,
+        unit: Double, dpi: Double
+    ) -> FrameDrive {
+        let k = dpi
+        let cursorPx = CGPoint(x: (mouse.x - desktop.minX) * k, y: (desktop.maxY - mouse.y) * k)
+        let workPx = CGRect(
+            x: (work.minX - desktop.minX) * k,
+            y: (desktop.maxY - work.maxY) * k,
+            width: work.width * k,
+            height: work.height * k
+        )
+        let rawPress = down & ~buttons
+        let rawRelease = buttons & ~down
+        buttons = down
+        let resolvedKind = kind ?? .arrow
+
+        let stepMove = hasMouse ? Double(hypot(mouse.x - lastMouse.x, mouse.y - lastMouse.y)) : 0.0
+        hasMouse = true
+        lastMouse = mouse
+        if stepMove > 1.5 {
+            stillFor = 0
+        } else {
+            stillFor += dt
+        }
+
+        if !avoidText {
+            textFor = 0; arrowFor = 0; yielding = false; selecting = false
+        } else if (down & 1) == 0 {
+            if kind == .text {
+                textFor += dt
+                arrowFor = 0
+                if yielding && hypot(mouse.x - yieldAnchor.x, mouse.y - yieldAnchor.y) > 48 && stepMove > 3.0 {
+                    yielding = false
+                }
+                if !yielding && textFor >= 0.10 && stillFor >= 0.08 {
+                    yielding = true
+                    yieldAnchor = mouse
+                }
+            } else if kind != nil {
+                arrowFor += dt
+                textFor = 0
+                if arrowFor >= 0.28 {
+                    yielding = false
+                }
+            }
+        }
+
+        if now < holdYarnUntil {
+            let movedFromHold = hypot(mouse.x - holdYarnOrigin.x, mouse.y - holdYarnOrigin.y) > 3.0
+            if rawPress != 0 || down != 0 || scroll != 0 || movedFromHold || resolvedKind != .arrow {
+                holdYarnUntil = 0
+            }
+        }
+
+        var firedPress = 0
+        var useTapPx = false
+
+        if (rawPress & 2) != 0 {
+            firedPress |= 2
+            holdYarnUntil = 0
+            leftHoldEligible = false
+        }
+
+        if (rawPress & 1) != 0 {
+            holdYarnUntil = 0
+            leftDownPt = mouse
+            leftDownPx = cursorPx
+            leftDownAt = now
+            leftMaxMove = 0
+            leftDownKind = resolvedKind
+            leftPending = true
+            leftHoldEligible = (resolvedKind == .arrow) && scroll == 0 && (down & 2) == 0
+            if avoidText && (resolvedKind == .text || resolvedKind == .precise) {
+                selecting = true
+                leftPending = false
+                leftHoldEligible = false
+                parkedPx = CGPoint(x: cursorPx.x + asideOffset.x, y: cursorPx.y + asideOffset.y)
+            }
+        }
+
+        if (down & 1) != 0 {
+            let dist = Double(hypot(mouse.x - leftDownPt.x, mouse.y - leftDownPt.y))
+            if dist > leftMaxMove { leftMaxMove = dist }
+            if avoidText && !selecting && leftMaxMove <= 6.0 && (resolvedKind == .text || resolvedKind == .precise) {
+                selecting = true
+                leftPending = false
+                leftHoldEligible = false
+                parkedPx = CGPoint(x: cursorPx.x + asideOffset.x, y: cursorPx.y + asideOffset.y)
+            }
+            if leftMaxMove > 3.0 || scroll != 0 || (down & 2) != 0 || resolvedKind != .arrow || selecting {
+                leftHoldEligible = false
+            }
+            if leftMaxMove > 6.0 || scroll != 0 || (down & 2) != 0 || selecting {
+                leftPending = false
+            }
+        }
+
+        if (rawRelease & 1) != 0 {
+            let dist = Double(hypot(mouse.x - leftDownPt.x, mouse.y - leftDownPt.y))
+            if dist > leftMaxMove { leftMaxMove = dist }
+            let heldDuration = now - leftDownAt
+            if leftHoldEligible && !selecting && leftMaxMove <= 3.0 && scroll == 0 && heldDuration >= 0.5 {
+                holdYarnUntil = now + 1.2
+                holdYarnOrigin = mouse
+            } else if leftPending && !selecting && leftMaxMove <= 6.0 && scroll == 0 && heldDuration < 0.5 {
+                firedPress |= 1
+                useTapPx = true
+            }
+            leftPending = false
+            leftHoldEligible = false
+            if selecting {
+                selecting = false
+                if avoidText && kind == .text {
+                    yielding = true
+                    yieldAnchor = mouse
+                    stillFor = max(stillFor, 0.08)
+                    textFor = max(textFor, 0.10)
+                }
+            }
+        }
+
+        if (down & 1) == 0 && selecting {
+            selecting = false
+        }
+
+        let prevAside = asideOffset
+        if selecting {
+            asideOffset = CGPoint(x: parkedPx.x - cursorPx.x, y: parkedPx.y - cursorPx.y)
+        } else {
+            let goal: CGPoint
+            if avoidText && yielding && (down & 1) == 0 {
+                goal = Self.textAside(cursorPx: cursorPx, unit: unit, dpi: k, workPx: workPx)
+            } else {
+                goal = .zero
+            }
+            let gx = Double(goal.x - asideOffset.x), gy = Double(goal.y - asideOffset.y)
+            let gap = hypot(gx, gy)
+            let maxStep = min(2400 * k, max(260 * k, gap * 6)) * dt
+            if gap <= maxStep {
+                asideOffset = goal
+            } else {
+                asideOffset = CGPoint(
+                    x: asideOffset.x + CGFloat(gx * maxStep / gap),
+                    y: asideOffset.y + CGFloat(gy * maxStep / gap)
+                )
+            }
+        }
+
+        let holdYarnActive = now < holdYarnUntil
+        let liveDragYarn = (down & 1) != 0 && !selecting && leftDownKind != .precise && resolvedKind != .precise && leftMaxMove > 9.0
+        let grab = holdYarnActive || liveDragYarn
+
+        let outX: Double, outY: Double, outAsideX: Double, outAsideY: Double
+        if useTapPx {
+            let targetPx = CGPoint(x: cursorPx.x + asideOffset.x, y: cursorPx.y + asideOffset.y)
+            outX = Double(leftDownPx.x)
+            outY = Double(leftDownPx.y)
+            outAsideX = Double(targetPx.x - leftDownPx.x)
+            outAsideY = Double(targetPx.y - leftDownPx.y)
+        } else {
+            outX = Double(cursorPx.x)
+            outY = Double(cursorPx.y)
+            outAsideX = Double(asideOffset.x)
+            outAsideY = Double(asideOffset.y)
+        }
+        let asideMoving = hypot(asideOffset.x - prevAside.x, asideOffset.y - prevAside.y) > 0.25
+        return FrameDrive(
+            x: outX, y: outY, asideX: outAsideX, asideY: outAsideY,
+            press: firedPress, grab: grab, selecting: selecting, holdYarnActive: holdYarnActive,
+            wake: firedPress != 0 || grab || asideMoving
+        )
+    }
 }
 
 // Opcodes must match `Op` in web/Drawing.cs.
@@ -98,17 +508,23 @@ let sizeScales = [0.46, 0.70, 1.06, 1.42, 1.78]
 
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let store = UserDefaults.standard
+    let cursors = CursorClassifier()
+    var input = PoliteInput()
     var status: NSStatusItem!
     var overlays: [Overlay] = [], desktop = CGRect.zero, density = 2.0
     var sounds: [String: NSSound] = [:]
     var activity: NSObjectProtocol?
-    var last = 0.0, rest = 0, buttons = 0, anchor: CGPoint?, scroll = 0.0
+    var last = 0.0, lastTick = 0.0, lastCursorCheck = 0.0
+    var cachedKind: PointerKind? = .arrow
+    var rest = 0, pendingPress = 0, scroll = 0.0, frameScroll = 0.0
+    var pendingTap: (x: Double, y: Double, asideX: Double, asideY: Double)?
     var paused = false
 
     var coat: Int { get { store.integer(forKey: "character") } set { store.set(newValue, forKey: "character") } }
     var size: Int { get { store.integer(forKey: "size") } set { store.set(newValue, forKey: "size") } }
     var language: Int { get { store.integer(forKey: "language") } set { store.set(newValue, forKey: "language") } }
     var sound: Bool { get { store.bool(forKey: "sound") } set { store.set(newValue, forKey: "sound") } }
+    var avoidText: Bool { get { store.bool(forKey: "avoidText") } set { store.set(newValue, forKey: "avoidText") } }
 
     func applicationDidFinishLaunching(_ note: Notification) {
         let system = Locale.preferredLanguages.first ?? "en"
@@ -118,7 +534,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("id", 11), ("th", 12), ("it", 13), ("tr", 14), ("pl", 15), ("nl", 16), ("uk", 17), ("ms", 18), ("hi", 19)
         ].first { system.hasPrefix($0.0) }
         let solalion = (0..<Int(pet_count())).first { text(9, $0) == "solalion" }!
-        store.register(defaults: ["character": solalion, "size": 2, "language": match?.1 ?? 1, "sound": true])
+        store.register(defaults: ["character": solalion, "size": 2, "language": match?.1 ?? 1, "sound": true, "avoidText": true])
 
         for url in Bundle.main.urls(forResourcesWithExtension: "wav", subdirectory: "sounds") ?? [] {
             let clip = NSSound(contentsOf: url, byReference: false)
@@ -150,26 +566,52 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         overlays = NSScreen.screens.map(Overlay.init)
         desktop = NSScreen.screens.reduce(CGRect.null) { $0.union($1.frame) }
         density = Double(NSScreen.screens.map(\.backingScaleFactor).max() ?? 2)
+        cursors.reload()
     }
 
     func tick() {
         let now = ProcessInfo.processInfo.systemUptime
+        let tickDt = lastTick == 0 ? 1 / 60.0 : min(max(now - lastTick, 0.001), 0.1)
+        lastTick = now
         let mouse = NSEvent.mouseLocation, down = NSEvent.pressedMouseButtons & 3
-        let press = down & ~buttons
-        buttons = down
-        if press & 1 != 0 { anchor = mouse }
-        if down & 1 == 0 { anchor = nil }
-        guard !paused, !overlays.isEmpty else { scroll = 0; return }
-        // Calm and sleeping pets need fewer frames; any input brings the full rate back.
-        if press != 0 || scroll != 0 { rest = 0 }
+        guard !paused, !overlays.isEmpty else {
+            scroll = 0; frameScroll = 0; pendingPress = 0; pendingTap = nil
+            input.reset(down: down)
+            return
+        }
+        if down != input.buttons || now - lastCursorCheck >= 0.033 {
+            lastCursorCheck = now
+            cachedKind = cursors.classify(NSCursor.currentSystem)
+        }
+        let visibleWork = (NSScreen.screens.first { $0.frame.insetBy(dx: -1, dy: -1).contains(mouse) } ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? overlays[0].panel.frame
+        let tickScroll = scroll
+        scroll = 0
+        frameScroll += tickScroll
+        let k = density
+        let drive = input.step(
+            now: now, dt: tickDt, mouse: mouse, down: down, scroll: tickScroll,
+            kind: cachedKind, avoidText: avoidText, desktop: desktop, work: visibleWork,
+            unit: sizeScales[size] * k, dpi: k
+        )
+        if drive.press != 0 {
+            pendingPress |= drive.press
+            if (drive.press & 1) != 0 {
+                pendingTap = (drive.x, drive.y, drive.asideX, drive.asideY)
+            }
+        }
+        // Calm and sleeping pets need fewer frames; any input or aside transition brings the full rate back.
+        if pendingPress != 0 || frameScroll != 0 || drive.wake { rest = 0 }
         guard now - last >= [0, 0.030, 0.060][rest] else { return }
 
-        let grab = anchor.map { abs(mouse.x - $0.x) + abs(mouse.y - $0.y) > 9 } ?? false
-        let k = density
-        let f = Frame(pet_frame(now, last == 0 ? 1 / 60.0 : now - last, (mouse.x - desktop.minX) * k, (desktop.maxY - mouse.y) * k,
+        let fx = pendingTap?.x ?? drive.x
+        let fy = pendingTap?.y ?? drive.y
+        let fasX = pendingTap?.asideX ?? drive.asideX
+        let fasY = pendingTap?.asideY ?? drive.asideY
+        let f = Frame(pet_frame(now, last == 0 ? 1 / 60.0 : now - last, fx, fy,
                                 desktop.width * k, desktop.height * k, sizeScales[size] * k, k,
-                                Int32(press), Int32(scroll), grab ? 1 : 0, Int32(coat)))
-        last = now; scroll = 0; rest = f.rest
+                                fasX, fasY,
+                                Int32(pendingPress), Int32(frameScroll), drive.grab ? 1 : 0, Int32(coat)))
+        last = now; frameScroll = 0; pendingPress = 0; pendingTap = nil; rest = f.rest
         play(String(cString: pet_sounds(now, Int32(coat))))
 
         let area = CGRect(x: desktop.minX + f.left / k, y: desktop.maxY - (f.top + f.side) / k, width: f.side / k, height: f.side / k)
@@ -218,6 +660,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for s in sizeScales.indices { add(text(2, s, language), sizes, tag: s, on: s == size, #selector(pickSize)) }
         let languages = submenu(text(8, 0, language))
         for l in 0..<Int(pet_lang_count()) { add(text(3, l), languages, tag: l, on: l == language, #selector(pickLanguage)) }
+        add(text(10, 0, language), menu, on: avoidText, #selector(toggleAvoidText))
         add(text(5, 0, language), menu, on: sound, #selector(toggleSound))
         add(text(6, 0, language), menu, on: paused, #selector(togglePause))
         menu.addItem(.separator())
@@ -227,6 +670,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func pickCharacter(_ item: NSMenuItem) { coat = item.tag }
     @objc func pickSize(_ item: NSMenuItem) { size = item.tag }
     @objc func pickLanguage(_ item: NSMenuItem) { language = item.tag }
+    @objc func toggleAvoidText() { avoidText.toggle() }
     @objc func toggleSound() { sound.toggle(); if !sound { sounds.values.forEach { $0.stop() } } }
     @objc func togglePause() {
         paused.toggle()
@@ -237,8 +681,142 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func quit() { NSApp.terminate(nil) }
 }
 
+func verifyPoliteMacInput() {
+    func check(_ ok: Bool, _ msg: String) {
+        if !ok { print("FAIL: \(msg)"); exit(1) }
+    }
+    let langs = Int(pet_lang_count())
+    check(langs == 20, "expected 20 languages, got \(langs)")
+    for l in 0..<langs {
+        check(!text(10, 0, l).isEmpty, "empty AvoidTextLabel for language \(l)")
+    }
+
+    let classifier = CursorClassifier()
+    check(classifier.isEmpty, "CursorClassifier must stay lazy before NSApplication.shared")
+    check(classifier.classify(nil) == nil, "nil cursor must classify as nil")
+    let _ = NSApplication.shared
+    classifier.reload()
+    func detachedCopy(_ src: NSCursor) -> NSCursor? {
+        let sz = src.image.size
+        guard sz.width > 0.5, sz.height > 0.5,
+              let tiff = src.image.tiffRepresentation,
+              let img = NSImage(data: tiff) else { return nil }
+        img.size = sz
+        return NSCursor(image: img, hotSpot: src.hotSpot)
+    }
+    if !classifier.isEmpty,
+       let arrow = detachedCopy(NSCursor.arrow),
+       let beam = detachedCopy(NSCursor.iBeam),
+       let cross = detachedCopy(NSCursor.crosshair),
+       let resizeLR = detachedCopy(NSCursor.resizeLeftRight) {
+        check(classifier.classify(arrow) == .arrow, "arrow cursor misclassified")
+        check(classifier.classify(beam) == .text, "iBeam cursor misclassified")
+        check(classifier.classify(cross) == .precise, "crosshair cursor misclassified")
+        check(classifier.classify(resizeLR) == .precise, "resizeLeftRight cursor misclassified")
+    }
+
+    let desk = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let work = CGRect(x: 0, y: 60, width: 1440, height: 815)
+    var p = PoliteInput()
+    var t = 1.0, d: FrameDrive!
+
+    // 1. Resting on I-beam shifts pet aside below the line (and above near the bottom Dock).
+    for _ in 0..<30 {
+        t += 0.016
+        d = p.step(now: t, dt: 0.016, mouse: CGPoint(x: 500, y: 500), down: 0, scroll: 0, kind: .text, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    }
+    check(d.asideY > 120, "expected positive asideY below mid-screen I-beam, got \(d.asideY)")
+    let parkedX = d.x + d.asideX, parkedY = d.y + d.asideY
+
+    // 2. Drag-selecting text holds pet parked, fires 0 press, and suppresses yarn grab.
+    t += 0.016
+    d = p.step(now: t, dt: 0.016, mouse: CGPoint(x: 500, y: 500), down: 1, scroll: 0, kind: .text, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    check(d.press == 0 && d.selecting && !d.grab, "text selection start misfired press=\(d.press) grab=\(d.grab)")
+    for i in 1...25 {
+        t += 0.016
+        d = p.step(now: t, dt: 0.016, mouse: CGPoint(x: 500 + CGFloat(i * 6), y: 500), down: 1, scroll: 0, kind: .text, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+        check(d.press == 0 && !d.grab && d.selecting, "text drag triggered grab or press")
+        check(hypot((d.x + d.asideX) - parkedX, (d.y + d.asideY) - parkedY) < 0.5, "pet drifted during text selection")
+    }
+    t += 0.016
+    d = p.step(now: t, dt: 0.016, mouse: CGPoint(x: 650, y: 500), down: 0, scroll: 0, kind: .text, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    check(d.press == 0 && !d.selecting, "long text drag must not fire click on release")
+
+    // Near bottom Dock (AppKit y=75 -> top-left y=1650 px), I-beam aside flips above the line.
+    p.reset(down: 0)
+    for _ in 0..<30 {
+        t += 0.016
+        d = p.step(now: t, dt: 0.016, mouse: CGPoint(x: 500, y: 75), down: 0, scroll: 0, kind: .text, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    }
+    check(d.asideY < -40, "expected negative asideY above bottom-edge I-beam, got \(d.asideY)")
+
+    // 3. Short left click (<= 6 pt) fires press=1 on release at initial down coordinate; right click is immediate.
+    p.reset(down: 0)
+    t += 0.016
+    d = p.step(now: t, dt: 0.016, mouse: CGPoint(x: 300, y: 400), down: 1, scroll: 0, kind: .arrow, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    check(d.press == 0, "left press must wait for release")
+    t += 0.05
+    d = p.step(now: t, dt: 0.05, mouse: CGPoint(x: 304, y: 403), down: 1, scroll: 0, kind: .arrow, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    check(d.press == 0, "5 pt jitter while held must not fire early")
+    t += 0.05
+    d = p.step(now: t, dt: 0.05, mouse: CGPoint(x: 304, y: 403), down: 0, scroll: 0, kind: .arrow, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    check(d.press == 1 && abs(d.x - 600) < 0.5 && abs(d.y - 1000) < 0.5, "short click must fire at initial press pixel (600,1000), got (\(d.x),\(d.y))")
+    t += 0.016
+    d = p.step(now: t, dt: 0.016, mouse: CGPoint(x: 304, y: 403), down: 2, scroll: 0, kind: .arrow, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    check(d.press == 2, "right click must fire immediately")
+    t += 0.016
+    _ = p.step(now: t, dt: 0.016, mouse: CGPoint(x: 304, y: 403), down: 0, scroll: 0, kind: .arrow, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+
+    // 4. Holding still >= 0.5s on normal arrow then releasing activates 1.2s yarn play, cancelled immediately if moved > 3 pt.
+    t += 0.016
+    d = p.step(now: t, dt: 0.016, mouse: CGPoint(x: 600, y: 450), down: 1, scroll: 0, kind: .arrow, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    for _ in 0..<35 {
+        t += 0.016
+        d = p.step(now: t, dt: 0.016, mouse: CGPoint(x: 601, y: 451), down: 1, scroll: 0, kind: .arrow, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    }
+    t += 0.016
+    d = p.step(now: t, dt: 0.016, mouse: CGPoint(x: 601, y: 451), down: 0, scroll: 0, kind: .arrow, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    check(d.press == 0 && d.holdYarnActive && d.grab, "0.5s still hold on arrow must start 1.2s yarn play on release")
+    t += 0.50
+    d = p.step(now: t, dt: 0.016, mouse: CGPoint(x: 602, y: 451), down: 0, scroll: 0, kind: .arrow, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    check(d.holdYarnActive && d.grab, "yarn play must remain active within 1.2s while <= 3 pt")
+    t += 0.016
+    d = p.step(now: t, dt: 0.016, mouse: CGPoint(x: 606, y: 451), down: 0, scroll: 0, kind: .arrow, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    check(!d.holdYarnActive && !d.grab, "moving > 3 pt must cancel hold-yarn immediately")
+
+    // 5. Window-edge resize drag (.precise) and drag-out-and-back never misfire click or yarn grab.
+    p.reset(down: 0)
+    t += 0.016
+    d = p.step(now: t, dt: 0.016, mouse: CGPoint(x: 700, y: 500), down: 1, scroll: 0, kind: .precise, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    check(d.press == 0 && d.selecting && !d.grab, "precise edge press must park quietly")
+    t += 0.05
+    d = p.step(now: t, dt: 0.05, mouse: CGPoint(x: 740, y: 500), down: 1, scroll: 0, kind: .precise, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    check(d.press == 0 && !d.grab, "precise edge drag must not trigger yarn grab")
+    t += 0.05
+    d = p.step(now: t, dt: 0.05, mouse: CGPoint(x: 700, y: 500), down: 0, scroll: 0, kind: .precise, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    check(d.press == 0 && !d.grab && !d.holdYarnActive, "dragging out 40 pt and back to start must not misfire click")
+
+    // 6. Short left click on .text and .precise with avoidText=true fires 0 press (matches Windows polite behavior); avoidText=false still fires 1.
+    for politeKind in [PointerKind.text, PointerKind.precise] {
+        p.reset(down: 0)
+        t += 0.016
+        d = p.step(now: t, dt: 0.016, mouse: CGPoint(x: 520, y: 480), down: 1, scroll: 0, kind: politeKind, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+        check(d.press == 0 && d.selecting, "short press on \(politeKind) with avoidText must park")
+        t += 0.05
+        d = p.step(now: t, dt: 0.05, mouse: CGPoint(x: 520, y: 480), down: 0, scroll: 0, kind: politeKind, avoidText: true, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+        check(d.press == 0 && !d.grab && !d.holdYarnActive, "short click on \(politeKind) with avoidText must not fire swat")
+    }
+    p.reset(down: 0)
+    t += 0.016
+    d = p.step(now: t, dt: 0.016, mouse: CGPoint(x: 520, y: 480), down: 1, scroll: 0, kind: .text, avoidText: false, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    t += 0.05
+    d = p.step(now: t, dt: 0.05, mouse: CGPoint(x: 520, y: 480), down: 0, scroll: 0, kind: .text, avoidText: false, desktop: desk, work: work, unit: 2.12, dpi: 2.0)
+    check(d.press == 1, "short click on .text with avoidText=false must still fire press=1")
+}
+
 // `MyCursorPet --test sheet.png` renders every character through the same path the app uses.
 func selfTest(_ file: String) {
+    verifyPoliteMacInput()
     let side = 246, columns = 7, count = Int(pet_count())
     let sheet = CGContext(data: nil, width: side * columns, height: side * ((count + columns - 1) / columns), bitsPerComponent: 8, bytesPerRow: 0,
                           space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -250,7 +828,7 @@ func selfTest(_ file: String) {
         for step in 0..<40 {
             time += 0.02
             let from = ProcessInfo.processInfo.systemUptime
-            f = Frame(pet_frame(time, 0.02, 600 + Double(step * (c % 4)), 400, 1920, 1080, 1.06, 1, step == 34 ? 1 : 0, 0, 0, Int32(c)))
+            f = Frame(pet_frame(time, 0.02, 600 + Double(step * (c % 4)), 400, 1920, 1080, 1.06, 1, 0, 0, step == 34 ? 1 : 0, 0, 0, Int32(c)))
             _ = pet_sounds(time, Int32(c))
             spent += ProcessInfo.processInfo.systemUptime - from
             frames += 1

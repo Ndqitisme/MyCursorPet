@@ -17,7 +17,7 @@
 
 ## 2. Chữ (tối đa 2 phông, 6 cỡ, 3 độ đậm — đủ dấu tiếng Việt)
 - **Phông chữ:**
-  - Giao diện & nội dung: `"Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif` (tự có trên Windows/macOS, đầy đủ dấu tiếng Việt tổ hợp `ệ`, `ộ`, `ữ`, `ẳ`, không phụ thuộc CDN ngoài khi chạy ngoại tuyến; trên Windows `StudioWindow` đổi theo `Locale.FontFamily` của 6 ngôn ngữ).
+  - Giao diện & nội dung: `"Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif` (tự có trên Windows/macOS, đầy đủ dấu tiếng Việt tổ hợp `ệ`, `ộ`, `ữ`, `ẳ`, không phụ thuộc CDN ngoài khi chạy ngoại tuyến; trên Windows `StudioWindow` đổi theo `Locale.FontFamily` của 20 ngôn ngữ).
   - Mã số tài khoản & SWIFT: `ui-monospace, "Cascadia Mono", Consolas, monospace` bật `font-variant-numeric: tabular-nums`.
 - **Thang cỡ chữ & độ đậm (400 / 600 / 700):**
   - Tiêu đề trang (H1): `28px–32px` / `line-height: 1.25` / `700` / `letter-spacing: -0.015em` (chừa khoảng cho dấu tiếng Việt).
@@ -62,7 +62,10 @@
 
 ## 6. Nguyên tắc thành phần chính & Nguyên liệu từ `kho-thanh-phan.md`
 - **Bản web thuần không khung (Vanilla HTML/CSS/JS):** giữ đúng kiến trúc nhẹ tự đủ của `web/wwwroot/` (không kéo thêm bundler/framework cho 1 trang tĩnh), dùng biểu tượng SVG inline trích từ bộ **Lucide** (MIT), tự lưu trữ 100% không phụ thuộc trang ngoài lúc chạy.
-- **Bản Windows (`StudioWindow.cs`):** vẽ trực tiếp bằng `GraphicsPath` GDI+ đồng bộ hệ biến `GetThemeColors` sẵn có, dùng bộ mã hóa `QrCodeEncoder` (ISO/IEC 18004) sẵn có trong `src/PinAndShare.cs` cho mã VietQR ngoại tuyến.
+- **Bản Windows (`StudioWindow.cs`):** vẽ trực tiếp bằng `GraphicsPath` GDI+ đồng bộ hệ biến `GetThemeColors` sẵn có, dùng bộ mã hóa `QrCodeEncoder` (ISO/IEC 18004) sẵn có trong `src/PinAndShare.cs` cho mã VietQR ngoại tuyến. Khung logic chuẩn `820×656` (vùng an toàn đáy `>= 14px`):
+  - **Tab 0 (Look Studio):** 3 chế độ đổ bóng, 4 kiểu viền, hàng **Hoa văn** gồm 3 thẻ chân dung 3D mini (`CoatVariant 0..2`) xoay đồng bộ theo góc sân khấu `stageYaw` (bộ đệm bước góc 10° đảm bảo 60fps), cùng 3 hàng màu **Màu lông**, **Màu vân** và **Mắt**.
+  - **Tab 2 → Phản ứng (9):** lưới 2 cột + hàng 9 toàn chiều rộng cho công tắc **Âm bước chân êm**, phía trên cặp nút **Bật tất cả** & **Trình diễn**.
+  - **Tab 3 → Cài đặt → Chung:** đặt bộ chọn phân đoạn **Đội thú đồng hành (`1 / 2 / 3`, mặc định `1`)** ngay trong trang Chung; Tab 4 (Công cụ) dàn đều 2 nút **Ghi chú** & **Pomodoro** không trùng lặp.
 - **Không dùng ký tự emoji thay biểu tượng** ở bất kỳ nút, nhãn hay thẻ nào.
 
 | Hạng mục | Đã chọn | Nguồn & Phiên bản | Giấy phép & Nghĩa vụ ghi nguồn | Vì sao chọn |

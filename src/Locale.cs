@@ -62,12 +62,12 @@ sealed partial class Locale
     public string ToolsCapSection, ToolsProdSection, ToolsCompSection, ToolsHotkeyHint;
     public string ToolSnip, ToolPin, ToolHistory, ToolGif, ToolCaptureWithPet, ToolDropShelf;
     public string ToolOcr, ToolColor, ToolRuler, ToolClip, ToolLiveDraw, ToolSpotlight, ToolMagnifier, ToolPresHud;
-    public string ToolStickyNote, ToolPomodoro, ToolSquadLabel, ToolMusicDance, ToolEyeRest, ToolHydration, ToolContextAware, ToolExportPack, ToolImportPack;
+    public string ToolStickyNote, ToolPomodoro, SquadSettingLabel, ToolMusicDance, ToolEyeRest, ToolHydration, ToolContextAware, ToolExportPack, ToolImportPack;
     public string TrayQuickSnip, TrayQuickPin, TrayQuickOcr, TrayQuickNote;
     public string CoatSection, RandomCoat, SizeSection, VolumeSection, SoundToggleLabel, OpacitySection, LanguageSection;
     public string PowerSection, IdleToySection, ThemeSection;
     public string ActionTabBasic, ActionTabAdvanced, ActionTabTriggers, BongoOnTypeLabel, BlockedByTyping, BlockedByHiddenPet;
-    public string LookFurLabel, LookEyeLabel, LookResetBtn, ReactionsResetBtn, ShowcaseBtn;
+    public string LookPatternLabel, LookFurLabel, LookMarkLabel, LookEyeLabel, LookResetBtn, ReactionsResetBtn, ShowcaseBtn;
     public string SafeClearanceLabel, MarkerStyleLabel, ToggleHotkeyLabel, HotkeyRecordPrompt, HotkeyConflictMsg, DropPackOverlay;
     public string SettingsPageGeneral, SettingsPageLanguages, SettingsPageHotkeys, HotkeyZoomLabel;
     public string LangSearchPlaceholder, LangSearchNoResult, LangSearchClear, LangPickerHint;
@@ -83,7 +83,7 @@ sealed partial class Locale
     public string MenuStateOn, MenuStateOff, MenuCustomizeBtn;
     public string Pause, Resume, Quit, Mute, Timeout, RunningNote, PausedNote;
     public string[] GroupNames, GroupShortNames, Coats, Cursors, PropNames, Sizes, StudioActions, QuickChips;
-    public string[] PowerNames, IdleToyNames, ThemeNames, ShadingNames, OutlineNames, ReactionNames;
+    public string[] PowerNames, IdleToyNames, ThemeNames, ShadingNames, OutlineNames, CoatVariantNames, CoatVariantTags, ReactionNames;
 
     static readonly Locale[] All =
     {
@@ -114,7 +114,7 @@ sealed partial class Locale
             DonateDirectNote = "Chuyển khoản trực tiếp tới NGUYEN DUC QUI (VietinBank) · Không phí trung gian.",
             ToolsCapSection = "Chụp màn hình, Vẽ Vector, Ghim & Chia sẻ",
             ToolsProdSection = "Năng suất 1 giây & Thuyết trình",
-            ToolsCompSection = "Đồng hành thông minh, Đội thú & .petpack",
+            ToolsCompSection = "Đồng hành thông minh & .petpack",
             ToolsHotkeyHint = "Alt + phím",
             ToolSnip = "Chụp",
             ToolPin = "Ghim",
@@ -132,7 +132,7 @@ sealed partial class Locale
             ToolPresHud = "Phím/Click HUD",
             ToolStickyNote = "Ghi chú",
             ToolPomodoro = "Pomodoro",
-            ToolSquadLabel = "Đội thú",
+            SquadSettingLabel = "Đội thú đồng hành",
             ToolMusicDance = "Nhún theo nhạc",
             ToolEyeRest = "Nghỉ mắt 20p",
             ToolHydration = "Nhắc uống nước",
@@ -151,10 +151,12 @@ sealed partial class Locale
             ThemeSection = "Chủ đề bảng điều khiển",
             ActionTabBasic = "Cơ bản (16)",
             ActionTabAdvanced = "Nâng cao 3D (12)",
-            ActionTabTriggers = "Phản ứng (8)",
+            ActionTabTriggers = "Phản ứng (9)",
             BongoOnTypeLabel = "Gõ bàn phím theo bạn",
             BlockedByTyping = "Tắt vì đang bật gõ bàn phím", BlockedByHiddenPet = "Đang ẩn thú cưng",
+            LookPatternLabel = "Hoa văn",
             LookFurLabel = "Màu lông",
+            LookMarkLabel = "Màu vân",
             LookEyeLabel = "Mắt",
             LookResetBtn = "Gốc",
             ReactionsResetBtn = "Bật tất cả",
@@ -267,7 +269,9 @@ sealed partial class Locale
             ThemeNames = new[] { "Hổ phách", "Len đỏ", "Vàng mèo" },
             ShadingNames = new[] { "3D Mềm", "Phẳng", "Nhung" },
             OutlineNames = new[] { "Tự động", "Viền trắng", "Nét mảnh", "Tắt" },
-            ReactionNames = new[] { "Vỗ khi nhấp", "Cuộn khi lăn", "Chóng mặt lắc", "Kéo cuộn len", "Phím âm lượng", "Xoay khi bận", "Vồ & Drift", "Trò lúc rảnh" },
+            CoatVariantNames = new[] { "Nguyên bản", "Biến thể 1", "Biến thể 2" },
+            CoatVariantTags = new[] { "Vằn Lynx", "Tuyết Star", "Trắng tuyền", "Vá Van", "Tất trắng", "Sao trán", "Sắc Tuyết", "Hoàng hôn", "Ánh trăng", "Hoàng kim" },
+            ReactionNames = new[] { "Vỗ khi nhấp", "Cuộn khi lăn", "Chóng mặt lắc", "Kéo cuộn len", "Phím âm lượng", "Xoay khi bận", "Vồ & Drift", "Trò lúc rảnh", "Âm bước chân êm" },
             Sizes = new[] { "Cực nhỏ", "Nhỏ", "Vừa", "Lớn", "Cực lớn" },
             StudioActions = new[]
             {
@@ -308,7 +312,7 @@ sealed partial class Locale
             DonateDirectNote = "Direct bank transfer to NGUYEN DUC QUI (VietinBank) · No platform cut.",
             ToolsCapSection = "Screen Capture, Vector Draw, Pin & Share",
             ToolsProdSection = "1-Second Productivity & Presentation",
-            ToolsCompSection = "Smart Companion, Multi-Pet Squad & .petpack",
+            ToolsCompSection = "Smart Companion & .petpack",
             ToolsHotkeyHint = "Alt + key",
             ToolSnip = "Snip",
             ToolPin = "Pin",
@@ -326,7 +330,7 @@ sealed partial class Locale
             ToolPresHud = "Key/Click HUD",
             ToolStickyNote = "Note",
             ToolPomodoro = "Pomodoro",
-            ToolSquadLabel = "Squad",
+            SquadSettingLabel = "Companion squad",
             ToolMusicDance = "Music dance",
             ToolEyeRest = "20m eye rest",
             ToolHydration = "Water alert",
@@ -345,10 +349,12 @@ sealed partial class Locale
             ThemeSection = "Studio Design Theme",
             ActionTabBasic = "Classic (16)",
             ActionTabAdvanced = "Advanced 3D (12)",
-            ActionTabTriggers = "Triggers (8)",
+            ActionTabTriggers = "Triggers (9)",
             BongoOnTypeLabel = "Pet types along with you",
             BlockedByTyping = "Off while the pet types along", BlockedByHiddenPet = "Pet is hidden",
+            LookPatternLabel = "Pattern",
             LookFurLabel = "Fur",
+            LookMarkLabel = "Mark",
             LookEyeLabel = "Eyes",
             LookResetBtn = "Reset",
             ReactionsResetBtn = "Enable All",
@@ -461,7 +467,9 @@ sealed partial class Locale
             ThemeNames = new[] { "Warm Amber", "Red Yarn", "Golden Cat" },
             ShadingNames = new[] { "Soft 3D", "Flat", "Velvet" },
             OutlineNames = new[] { "Auto", "Sticker", "Thin", "Off" },
-            ReactionNames = new[] { "Click Swat", "Scroll Roll", "Shake Dizzy", "Drag Yarn", "Volume Keys", "Busy Spin", "Pounce & Drift", "Idle Quirks" },
+            CoatVariantNames = new[] { "Original", "Variant 1", "Variant 2" },
+            CoatVariantTags = new[] { "Lynx Point", "Star Point", "Pure Snow", "Turkish Van", "White Socks", "Star Blaze", "Winter Snow", "Sunset", "Moonlight", "Golden" },
+            ReactionNames = new[] { "Click Swat", "Scroll Roll", "Shake Dizzy", "Drag Yarn", "Volume Keys", "Busy Spin", "Pounce & Drift", "Idle Quirks", "Soft Footsteps" },
             Sizes = new[] { "Tiny", "Small", "Medium", "Large", "XL" },
             StudioActions = new[]
             {
@@ -502,7 +510,7 @@ sealed partial class Locale
             DonateDirectNote = "直接转账至 NGUYEN DUC QUI (VietinBank) · 无平台抽成。",
             ToolsCapSection = "截屏标注、贴图置顶与分享",
             ToolsProdSection = "效率小工具与演示模式",
-            ToolsCompSection = "智能陪伴、多宠小队与 .petpack",
+            ToolsCompSection = "智能陪伴与 .petpack",
             ToolsHotkeyHint = "Alt + 键",
             ToolSnip = "截屏",
             ToolPin = "贴图",
@@ -520,7 +528,7 @@ sealed partial class Locale
             ToolPresHud = "按键/点击显示",
             ToolStickyNote = "便签",
             ToolPomodoro = "番茄钟",
-            ToolSquadLabel = "宠物数",
+            SquadSettingLabel = "陪伴小队",
             ToolMusicDance = "随音乐律动",
             ToolEyeRest = "20分护眼",
             ToolHydration = "喝水提醒",
@@ -539,10 +547,12 @@ sealed partial class Locale
             ThemeSection = "面板主题配色",
             ActionTabBasic = "基础动作 (16)",
             ActionTabAdvanced = "进阶 3D (12)",
-            ActionTabTriggers = "触发开关 (8)",
+            ActionTabTriggers = "触发开关 (9)",
             BongoOnTypeLabel = "宠物随您敲键盘",
             BlockedByTyping = "开启宠物敲键盘时不可用", BlockedByHiddenPet = "宠物已隐藏",
+            LookPatternLabel = "花纹",
             LookFurLabel = "毛色",
+            LookMarkLabel = "纹色",
             LookEyeLabel = "眼色",
             LookResetBtn = "还原",
             ReactionsResetBtn = "全部开启",
@@ -655,7 +665,9 @@ sealed partial class Locale
             ThemeNames = new[] { "暖琥珀", "红毛线", "金猫爪" },
             ShadingNames = new[] { "柔和光影", "扁平", "绒感" },
             OutlineNames = new[] { "自动", "白边", "细线", "无" },
-            ReactionNames = new[] { "点击拍打", "滚轮翻滚", "摇晃晕倒", "拖拽毛线", "音量键呼唤", "忙碌旋转", "飞扑与漂移", "闲置小动作" },
+            CoatVariantNames = new[] { "原版", "样式 1", "样式 2" },
+            CoatVariantTags = new[] { "山猫纹", "星辰点", "纯雪白", "梵猫斑", "白袜", "额星", "冬雪", "日落", "月光", "鎏金" },
+            ReactionNames = new[] { "点击拍打", "滚轮翻滚", "摇晃晕倒", "拖拽毛线", "音量键呼唤", "忙碌旋转", "飞扑与漂移", "闲置小动作", "轻柔脚步声" },
             Sizes = new[] { "极小", "小号", "中号", "大号", "特大" },
             StudioActions = new[]
             {
@@ -696,7 +708,7 @@ sealed partial class Locale
             DonateDirectNote = "直接轉帳至 NGUYEN DUC QUI (VietinBank) · 無平台抽成。",
             ToolsCapSection = "截圖標註、釘選貼圖與分享",
             ToolsProdSection = "效率工具與簡報模式",
-            ToolsCompSection = "智慧陪伴、多寵小隊與 .petpack",
+            ToolsCompSection = "智慧陪伴與 .petpack",
             ToolsHotkeyHint = "Alt + 鍵",
             ToolSnip = "截圖",
             ToolPin = "釘選",
@@ -714,7 +726,7 @@ sealed partial class Locale
             ToolPresHud = "按鍵/點擊顯示",
             ToolStickyNote = "便籤",
             ToolPomodoro = "番茄鐘",
-            ToolSquadLabel = "寵物數",
+            SquadSettingLabel = "陪伴小隊",
             ToolMusicDance = "隨音樂律動",
             ToolEyeRest = "20分護眼",
             ToolHydration = "喝水提醒",
@@ -733,10 +745,12 @@ sealed partial class Locale
             ThemeSection = "面板主題配色",
             ActionTabBasic = "基礎動作 (16)",
             ActionTabAdvanced = "進階 3D (12)",
-            ActionTabTriggers = "觸發開關 (8)",
+            ActionTabTriggers = "觸發開關 (9)",
             BongoOnTypeLabel = "寵物隨您敲鍵盤",
             BlockedByTyping = "開啟寵物敲鍵盤時無法使用", BlockedByHiddenPet = "寵物已隱藏",
+            LookPatternLabel = "花紋",
             LookFurLabel = "毛色",
+            LookMarkLabel = "紋色",
             LookEyeLabel = "眼色",
             LookResetBtn = "還原",
             ReactionsResetBtn = "全部開啟",
@@ -849,7 +863,9 @@ sealed partial class Locale
             ThemeNames = new[] { "暖琥珀", "紅毛線", "金貓爪" },
             ShadingNames = new[] { "柔和光影", "扁平", "絨感" },
             OutlineNames = new[] { "自動", "白邊", "細線", "無" },
-            ReactionNames = new[] { "點擊拍打", "滾輪翻滾", "搖晃暈倒", "拖曳毛線", "音量鍵呼喚", "忙碌旋轉", "飛撲與甩尾", "閒置小動作" },
+            CoatVariantNames = new[] { "原版", "樣式 1", "樣式 2" },
+            CoatVariantTags = new[] { "山貓紋", "星辰點", "純雪白", "梵貓斑", "白襪", "額星", "冬雪", "日落", "月光", "鎏金" },
+            ReactionNames = new[] { "點擊拍打", "滾輪翻滾", "搖晃暈倒", "拖曳毛線", "音量鍵呼喚", "忙碌旋轉", "飛撲與甩尾", "閒置小動作", "輕柔腳步聲" },
             Sizes = new[] { "極小", "小號", "中號", "大號", "特大" },
             StudioActions = new[]
             {
@@ -890,7 +906,7 @@ sealed partial class Locale
             DonateDirectNote = "NGUYEN DUC QUI (VietinBank) への直接送金・仲介手数料なし。",
             ToolsCapSection = "スクショ編集・ピン留め・共有",
             ToolsProdSection = "作業効率化＆プレゼン機能",
-            ToolsCompSection = "スマート相棒・複数ペット・.petpack",
+            ToolsCompSection = "スマート相棒＆.petpack",
             ToolsHotkeyHint = "Alt + キー",
             ToolSnip = "撮影",
             ToolPin = "ピン",
@@ -908,7 +924,7 @@ sealed partial class Locale
             ToolPresHud = "キー/クリック",
             ToolStickyNote = "付箋",
             ToolPomodoro = "ポモドーロ",
-            ToolSquadLabel = "匹数",
+            SquadSettingLabel = "ペット隊（匹数）",
             ToolMusicDance = "音楽リズム",
             ToolEyeRest = "20分目休憩",
             ToolHydration = "水分リマインド",
@@ -927,10 +943,12 @@ sealed partial class Locale
             ThemeSection = "パネルテーマ",
             ActionTabBasic = "基本 (16)",
             ActionTabAdvanced = "上級 3D (12)",
-            ActionTabTriggers = "反応設定 (8)",
+            ActionTabTriggers = "反応設定 (9)",
             BongoOnTypeLabel = "入力に合わせてキーを打つ",
             BlockedByTyping = "キーを打つ設定がオンのため無効", BlockedByHiddenPet = "ペット非表示中",
+            LookPatternLabel = "模様",
             LookFurLabel = "毛色",
+            LookMarkLabel = "柄色",
             LookEyeLabel = "瞳",
             LookResetBtn = "戻す",
             ReactionsResetBtn = "すべてON",
@@ -1043,7 +1061,9 @@ sealed partial class Locale
             ThemeNames = new[] { "アンバー", "赤い毛糸", "ゴールド" },
             ShadingNames = new[] { "立体陰影", "フラット", "ベルベット" },
             OutlineNames = new[] { "自動", "白フチ", "細線", "なし" },
-            ReactionNames = new[] { "クリック反応", "スクロール", "揺らし回転", "ドラッグ毛糸", "音量キー", "待機スピン", "飛びつき", "待機あそび" },
+            CoatVariantNames = new[] { "オリジナル", "柄 1", "柄 2" },
+            CoatVariantTags = new[] { "リンクス", "スター", "純白", "バン柄", "白ソックス", "額スター", "冬雪", "夕暮れ", "月光", "ゴールド" },
+            ReactionNames = new[] { "クリック反応", "スクロール", "揺らし回転", "ドラッグ毛糸", "音量キー", "待機スピン", "飛びつき", "待機あそび", "やさしい足音" },
             Sizes = new[] { "極小", "小", "中", "大", "特大" },
             StudioActions = new[]
             {
@@ -1084,7 +1104,7 @@ sealed partial class Locale
             DonateDirectNote = "NGUYEN DUC QUI (VietinBank) 직접 송금 · 중개 수수료 없음.",
             ToolsCapSection = "화면 캡처 · 벡터 주석 · 핀 · 공유",
             ToolsProdSection = "생산성 도구 & 프레젠테이션",
-            ToolsCompSection = "스마트 동반자 · 멀티펫 · .petpack",
+            ToolsCompSection = "스마트 동반자 & .petpack",
             ToolsHotkeyHint = "Alt + 키",
             ToolSnip = "캡처",
             ToolPin = "핀",
@@ -1102,7 +1122,7 @@ sealed partial class Locale
             ToolPresHud = "키/클릭 HUD",
             ToolStickyNote = "메모",
             ToolPomodoro = "뽀모도로",
-            ToolSquadLabel = "펫 수",
+            SquadSettingLabel = "동행 펫 수",
             ToolMusicDance = "음악 리듬",
             ToolEyeRest = "20분 눈휴식",
             ToolHydration = "물 알림",
@@ -1121,10 +1141,12 @@ sealed partial class Locale
             ThemeSection = "스튜디오 테마",
             ActionTabBasic = "기본 (16)",
             ActionTabAdvanced = "고급 3D (12)",
-            ActionTabTriggers = "반응 설정 (8)",
+            ActionTabTriggers = "반응 설정 (9)",
             BongoOnTypeLabel = "입력에 맞춰 키보드 치기",
             BlockedByTyping = "키보드 치기를 켜면 사용 불가", BlockedByHiddenPet = "펫 숨김 중",
+            LookPatternLabel = "무늬",
             LookFurLabel = "털색",
+            LookMarkLabel = "무늬색",
             LookEyeLabel = "눈색",
             LookResetBtn = "초기화",
             ReactionsResetBtn = "모두 켜기",
@@ -1237,7 +1259,9 @@ sealed partial class Locale
             ThemeNames = new[] { "앰버", "레드 얀", "골든 캣" },
             ShadingNames = new[] { "입체 음영", "플랫", "벨벳" },
             OutlineNames = new[] { "자동", "스티커", "얇은선", "없음" },
-            ReactionNames = new[] { "클릭 펀치", "스크롤 굴림", "흔들기 어지럼", "드래그 실타래", "볼륨 키", "대기 회전", "덮치기/드리프트", "대기 행동" },
+            CoatVariantNames = new[] { "기본", "변형 1", "변형 2" },
+            CoatVariantTags = new[] { "링스", "스타", "순백", "반 패턴", "흰 양말", "이마 별", "겨울 눈", "노을", "달빛", "골드" },
+            ReactionNames = new[] { "클릭 펀치", "스크롤 굴림", "흔들기 어지럼", "드래그 실타래", "볼륨 키", "대기 회전", "덮치기/드리프트", "대기 행동", "부드러운 발소리" },
             Sizes = new[] { "아주 작게", "작게", "보통", "크게", "아주 크게" },
             StudioActions = new[]
             {
@@ -1261,6 +1285,24 @@ sealed partial class Locale
         int ext = id - All.Length;
         if (ext >= 0 && ext < ExtendedLocales.Length) return ExtendedLocales[ext];
         return All[0];
+    }
+
+    public string GetCoatVariantLabel(int coatId, int variant)
+    {
+        if (variant <= 0) return (CoatVariantNames != null && CoatVariantNames.Length > 0) ? CoatVariantNames[0] : "Original";
+        if (CoatVariantTags != null && CoatVariantTags.Length >= 10)
+        {
+            int v = variant == 1 ? 0 : 1;
+            if (coatId == Characters.PawSiamese) return CoatVariantTags[v];
+            if (coatId == Characters.PawWhite) return CoatVariantTags[2 + v];
+            int grp = Characters.GroupOf(coatId);
+            if (grp == 0) return CoatVariantTags[4 + v];
+            if (grp == 4) return CoatVariantTags[6 + v];
+            return CoatVariantTags[8 + v];
+        }
+        if (CoatVariantNames != null && variant < CoatVariantNames.Length)
+            return CoatVariantNames[variant];
+        return variant == 1 ? "Variant 1" : "Variant 2";
     }
 
     public static string FontFamilyOf(int id)
@@ -1587,7 +1629,7 @@ sealed partial class Locale
             throw new InvalidOperationException("Locale metadata count mismatch (expected 20, got " + Count + ")");
         if (SearchLanguages("viet").IndexOf(0) < 0 || SearchLanguages("日本語").IndexOf(4) < 0 || SearchLanguages("de").IndexOf(8) < 0 || SearchLanguages("germany").IndexOf(8) < 0 || SearchLanguages("china").IndexOf(2) < 0 || SearchLanguages("taiwan").IndexOf(3) < 0 || SearchLanguages("hindi").IndexOf(19) < 0)
             throw new InvalidOperationException("Locale.SearchLanguages self-test failed");
-        int propCount = Enum.GetValues(typeof(PropKind)).Length;
+        int propCount = Characters.PropCount;
         for (int i = 0; i < Count; i++)
         {
             Locale loc = Get(i);
@@ -1613,8 +1655,14 @@ sealed partial class Locale
                 throw new InvalidOperationException("ShadingNames mismatch for locale " + i);
             if (loc.OutlineNames == null || loc.OutlineNames.Length != 4)
                 throw new InvalidOperationException("OutlineNames mismatch for locale " + i);
-            if (loc.ReactionNames == null || loc.ReactionNames.Length != 8)
+            if (loc.CoatVariantNames == null || loc.CoatVariantNames.Length != Characters.CoatVariantCount)
+                throw new InvalidOperationException("CoatVariantNames mismatch for locale " + i);
+            if (loc.CoatVariantTags == null || loc.CoatVariantTags.Length != 10)
+                throw new InvalidOperationException("CoatVariantTags mismatch for locale " + i);
+            if (loc.ReactionNames == null || loc.ReactionNames.Length != 9)
                 throw new InvalidOperationException("ReactionNames mismatch for locale " + i);
+            if (String.IsNullOrEmpty(loc.ActionTabTriggers) || loc.ActionTabTriggers.IndexOf('9') < 0 || loc.ActionTabTriggers.IndexOf('8') >= 0)
+                throw new InvalidOperationException("ActionTabTriggers must indicate (9) for locale " + i + ": " + loc.ActionTabTriggers);
             if (loc.StudioActions == null || loc.StudioActions.Length != actionCount)
                 throw new InvalidOperationException("Studio action mismatch for locale " + i);
             if (loc.QuickChips == null || loc.QuickChips.Length != 4)
@@ -1628,7 +1676,7 @@ sealed partial class Locale
             string[][] nonEmptyArrays =
             {
                 loc.GroupNames, loc.GroupShortNames, loc.Coats, loc.Cursors, loc.PropNames, loc.PowerNames,
-                loc.ShadingNames, loc.OutlineNames, loc.ReactionNames
+                loc.ShadingNames, loc.OutlineNames, loc.CoatVariantNames, loc.CoatVariantTags, loc.ReactionNames
             };
             for (int ai = 0; ai < nonEmptyArrays.Length; ai++)
                 for (int aj = 0; aj < nonEmptyArrays[ai].Length; aj++)
@@ -1639,7 +1687,7 @@ sealed partial class Locale
                 loc.TabTools, loc.ToolsCapSection, loc.ToolsProdSection, loc.ToolsCompSection, loc.ToolsHotkeyHint,
                 loc.ToolSnip, loc.ToolPin, loc.ToolHistory, loc.ToolGif, loc.ToolCaptureWithPet, loc.ToolDropShelf,
                 loc.ToolOcr, loc.ToolColor, loc.ToolRuler, loc.ToolClip, loc.ToolLiveDraw, loc.ToolSpotlight, loc.ToolMagnifier, loc.ToolPresHud,
-                loc.ToolStickyNote, loc.ToolPomodoro, loc.ToolSquadLabel, loc.ToolMusicDance, loc.ToolEyeRest, loc.ToolHydration, loc.ToolContextAware,
+                loc.ToolStickyNote, loc.ToolPomodoro, loc.SquadSettingLabel, loc.ToolMusicDance, loc.ToolEyeRest, loc.ToolHydration, loc.ToolContextAware,
                 loc.ToolExportPack, loc.ToolImportPack,
                 loc.TrayQuickSnip, loc.TrayQuickPin, loc.TrayQuickOcr, loc.TrayQuickNote,
                 loc.CursorImportShort, loc.CursorAdvancedBtn, loc.FullCursorPackLabel,
@@ -1648,7 +1696,7 @@ sealed partial class Locale
                 loc.CursorEditorHotspotHint, loc.CursorEditorApply, loc.CursorEditorCancel,
                 loc.CursorEditorAutoDesc, loc.CursorEditorErrSize, loc.CursorEditorErrDecode,
                 loc.ActionTabBasic, loc.ActionTabAdvanced, loc.ActionTabTriggers, loc.BongoOnTypeLabel, loc.BlockedByTyping, loc.BlockedByHiddenPet,
-                loc.LookFurLabel, loc.LookEyeLabel, loc.LookResetBtn, loc.ReactionsResetBtn, loc.ShowcaseBtn,
+                loc.LookPatternLabel, loc.LookFurLabel, loc.LookMarkLabel, loc.LookEyeLabel, loc.LookResetBtn, loc.ReactionsResetBtn, loc.ShowcaseBtn,
                 loc.SafeClearanceLabel, loc.MarkerStyleLabel, loc.ToggleHotkeyLabel, loc.HotkeyRecordPrompt,
                 loc.HotkeyConflictMsg, loc.DropPackOverlay, loc.SettingsPageGeneral, loc.SettingsPageLanguages, loc.SettingsPageHotkeys, loc.HotkeyZoomLabel,
                 loc.LangSearchPlaceholder, loc.LangSearchNoResult, loc.LangSearchClear, loc.LangPickerHint,
@@ -1677,7 +1725,8 @@ sealed partial class Locale
             tw.PropNames[30], tw.PropNames[31], tw.PropNames[32], tw.PropNames[33], tw.PropNames[34], tw.PropNames[35],
             tw.PowerNames[0], tw.PowerNames[1], tw.PowerNames[2], tw.PowerNames[3], tw.PowerNames[4], tw.PowerNames[5], tw.PowerNames[6],
             tw.PowerNames[7], tw.PowerNames[8], tw.PowerNames[9], tw.PowerNames[10], tw.PowerNames[11], tw.PowerNames[12], tw.PowerNames[13],
-            tw.Cursors[13], tw.ActionTabTriggers, tw.LookFurLabel, tw.LookEyeLabel, tw.LookResetBtn,
+            tw.Cursors[13], tw.ActionTabTriggers, tw.LookPatternLabel, tw.LookFurLabel, tw.LookMarkLabel, tw.LookEyeLabel, tw.LookResetBtn,
+            tw.SquadSettingLabel, tw.ToolsCompSection,
             tw.ReactionsResetBtn, tw.ShowcaseBtn, tw.SafeClearanceLabel, tw.MarkerStyleLabel,
             tw.ToggleHotkeyLabel, tw.HotkeyRecordPrompt, tw.HotkeyConflictMsg, tw.DropPackOverlay, tw.SettingsPageGeneral, tw.SettingsPageLanguages, tw.SettingsPageHotkeys, tw.HotkeyZoomLabel,
             tw.LangSearchPlaceholder, tw.LangSearchNoResult, tw.LangSearchClear, tw.LangPickerHint,
@@ -1685,8 +1734,11 @@ sealed partial class Locale
             tw.DonateClickHint, tw.DonateQrTitle, tw.DonateQrDesc, tw.DonateCopyAcct, tw.DonateSaveQr, tw.DonateDirectNote,
             tw.ShadingNames[0], tw.ShadingNames[1], tw.ShadingNames[2],
             tw.OutlineNames[0], tw.OutlineNames[1], tw.OutlineNames[2], tw.OutlineNames[3],
+            tw.CoatVariantNames[0], tw.CoatVariantNames[1], tw.CoatVariantNames[2],
+            tw.CoatVariantTags[0], tw.CoatVariantTags[1], tw.CoatVariantTags[2], tw.CoatVariantTags[3], tw.CoatVariantTags[4],
+            tw.CoatVariantTags[5], tw.CoatVariantTags[6], tw.CoatVariantTags[7], tw.CoatVariantTags[8], tw.CoatVariantTags[9],
             tw.ReactionNames[0], tw.ReactionNames[1], tw.ReactionNames[2], tw.ReactionNames[3],
-            tw.ReactionNames[4], tw.ReactionNames[5], tw.ReactionNames[6], tw.ReactionNames[7],
+            tw.ReactionNames[4], tw.ReactionNames[5], tw.ReactionNames[6], tw.ReactionNames[7], tw.ReactionNames[8],
             LocalizeCallWord(3, "YIP!"), LocalizeCallWord(3, "YUFF!"), LocalizeCallWord(3, "SNIP!"),
             LocalizeCallWord(3, "ZEN~"), LocalizeCallWord(3, "NOOT!"),
             LocalizeCallWord(3, "SPLASH!"), LocalizeCallWord(3, "BLOOM!"), LocalizeCallWord(3, "WHOOSH!"),
