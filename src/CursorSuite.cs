@@ -1255,6 +1255,8 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
 
     public bool Active { get { return visible; } }
 
+    public void CoverIn(SpaceGuard guard) { if (visible) guard.Cover(Handle, dc, lastOrigin); }
+
     public bool ConsumeJustShown()
     {
         bool v = justShown;

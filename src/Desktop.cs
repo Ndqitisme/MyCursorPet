@@ -1843,7 +1843,7 @@ partial class DesktopCat : Form
         Bitmap bitmap = null;
         Graphics bmpGraphics = null;
         int side = 0;
-        Rectangle prevDirty = Rectangle.Empty, petDrawn = Rectangle.Empty;
+        Rectangle prevDirty = Rectangle.Empty;
         IntPtr monitor = IntPtr.Zero;
         float dpi = 1f;
         Rectangle area = SystemInformation.VirtualScreen;
@@ -2342,7 +2342,7 @@ partial class DesktopCat : Form
                         {
                             input.aside = guard.Step(now, dt, cursor.pos, curVis ? SpaceGuard.Classify(cursor.cursor) : (PointerKind?)null,
                                 (edge & 1) != 0, (buttons & 1) != 0, frameVWheel != 0 || frameHWheel != 0, typedThisFrame,
-                                new PointF((float)stage.PetScreenX, (float)stage.PetScreenY), petDrawn, petOverlayHandles,
+                                new PointF((float)stage.PetScreenX, (float)stage.PetScreenY),
                                 sizeScales[Math.Max(0, Math.Min(sizeScales.Length - 1, selected))] * dpi, dpi, avoidText, findSpace);
                             if (guard.Selecting) input.grab = false;
                             if (guard.Choosing) input.typed = false;
@@ -2400,7 +2400,6 @@ partial class DesktopCat : Form
                     prevDirty = stage.RenderFrame(
                         dibPixels, side, bmpGraphics, area, scale, dpi, (float)menuShrink,
                         coat, showBones, allowSleep, test, idleToyMode, lang, studioTheme, input, out pose);
-                    petDrawn = new Rectangle(pose.origin.X + prevDirty.X, pose.origin.Y + prevDirty.Y, prevDirty.Width, prevDirty.Height);
                     bmpGraphics.Flush(FlushIntention.Sync);
                     DesktopSense.FlushGdi();
 
@@ -2482,6 +2481,16 @@ partial class DesktopCat : Form
                         squad2.SetCaptureHide(effCaptureHide);
                     }
                     if (!test && tempExposeForCapture) captureSyncAck.Set();
+                    if (guard.Covering)
+                    {
+                        guard.Cover(win.Handle, dc, pose.origin);
+                        powerOverlay.CoverIn(guard);
+                        squad1.CoverIn(guard);
+                        squad2.CoverIn(guard);
+                        laserOverlay.CoverIn(guard);
+                        scrollOverlay.CoverIn(guard);
+                        guard.FrameCovered();
+                    }
 
                     if (!test && visible)
                     {

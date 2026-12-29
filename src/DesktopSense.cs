@@ -645,15 +645,6 @@ static class DesktopSense
         return IsWindowVisible(window) && !(GetWindowDisplayAffinity(window, out affinity) && affinity == 0x11);
     }
 
-    // Adds the places of the captured overlays, leaving out the first one, the pet itself.
-    public static void AddCaptured(IntPtr[] overlays, System.Collections.Generic.List<System.Drawing.Rectangle> places)
-    {
-        RECT r;
-        for (int i = 1; i < overlays.Length; i++)
-            if (IsCaptured(overlays[i]) && GetWindowRect(overlays[i], out r))
-                places.Add(System.Drawing.Rectangle.FromLTRB(r.l, r.t, r.r, r.b));
-    }
-
     // Where the user's next character will appear, in screen pixels; empty when the program does not say. Classic programs
     // answer at once. Browsers and editors built on them draw their own and report it through accessibility, which waits
     // for the program: never call this on the render thread. Asks for the position only, never for the text.

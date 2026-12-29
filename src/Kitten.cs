@@ -65,7 +65,9 @@ internal sealed partial class Kitten
     double duration;
     bool initialized,standing,fastWake,clockwise,pouncePreview,jumpLaunched,quickRest,petWasSitting,driftPreview;
     bool approachActive,approachWillPounce,idleQuirkTried,idleQuirkPlaying;
-    const double AsideRadius=12;
+    public const double AsideRadius=12;
+    public const double AsideSlack=8; // a pet at rest does not get up for a place this little further away
+    public const double SitRadius=108; // a pet that sits stays there while the pointer is no further than this
     public double CalmTime { get { return calmTime; } }
     public double StillTime { get { return stillTime; } }
 
@@ -429,7 +431,7 @@ internal sealed partial class Kitten
         bool inPetZone=(hoverX*hoverX)/(46.0*46.0)+(hoverY*hoverY)/(40.0*40.0)<=1.0;
         bool inPetExit=(hoverX*hoverX)/(60.0*60.0)+(hoverY*hoverY)/(52.0*52.0)<=1.0;
         double visibleGap=Pursuit.Visible(point-path.center);
-        if(stepAside&&visibleGap>path.RestRadius+8)inPetZone=inPetExit=false; // still on its way: do not settle under the pointer
+        if(stepAside&&visibleGap>path.RestRadius+AsideSlack)inPetZone=inPetExit=false; // still on its way: do not settle under the pointer
         double restMove=Pursuit.Visible(point-restAnchor);
 
         bool eventNow=f.grab||f.press!=0||f.scroll!=0||f.volume!=0;
@@ -442,9 +444,9 @@ internal sealed partial class Kitten
         bool tooCloseForSafe=!f.fastRest&&clearance&&(point-path.center).Length<path.RestRadius-1.5&&!inPetZone;
         bool inDeadzone=!f.fastRest&&!eventNow&&!path.pivoting&&!idleQuirkPlaying&&!tooCloseForSafe&&(
             (inPetZone&&path.screenSpeed<560)||
-            ((action=="idle"||action=="sit")&&visibleGap<path.RestRadius+(stepAside?8:28)&&path.screenSpeed<480)||
+            ((action=="idle"||action=="sit")&&visibleGap<path.RestRadius+(stepAside?AsideSlack:28)&&path.screenSpeed<480)||
             (action=="walk"&&visibleGap<=path.RestRadius+2&&path.screenSpeed<480));
-        bool sitWatch=!f.fastRest&&action=="sit"&&!eventNow&&!idleQuirkPlaying&&!tooCloseForSafe&&visibleGap<(stepAside?path.RestRadius+8:108+safeExtra);
+        bool sitWatch=!f.fastRest&&action=="sit"&&!eventNow&&!idleQuirkPlaying&&!tooCloseForSafe&&visibleGap<(stepAside?path.RestRadius+AsideSlack:SitRadius+safeExtra);
         bool moved=f.fastRest?restMove>2.5:(restingSleep?(!inPetZone&&restMove>34):(!sitWatch&&!inDeadzone&&restMove>2.5));
         // Tiny accidental mouse nudge while sleeping triggers a lazy ear-twitch & eye-slit peek without yanking awake!
         if(!f.fastRest&&restingSleep&&!eventNow&&restMove>2.5&&restMove<=34&&path.screenSpeed>12)
@@ -716,7 +718,7 @@ internal sealed partial class Kitten
         // On its way to another place it arrives first, or the keyboard would come out and go away again mid-walk.
         placeStill=(watch-place).Length>.01?0:placeStill+dt;
         place=watch;
-        bool settled=bongo||pointerStill>.25&&placeStill>.25&&(path.curb<9||visibleGap<=path.RestRadius+(stepAside?8:40));
+        bool settled=bongo||pointerStill>.25&&placeStill>.25&&(path.curb<9||visibleGap<=path.RestRadius+(stepAside?AsideSlack:40));
         if(!f.fastRest&&f.bongoOnType&&f.typed&&settled&&!pointerMoved&&!playing&&!pouncing&&!startling&&!willHold&&
             action!="roll"&&(manual==""||idleQuirkPlaying)&&(!adv||action=="bongoPaws"||idleQuirkPlaying))
         {
