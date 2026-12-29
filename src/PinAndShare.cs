@@ -694,10 +694,7 @@ static class CaptureStore
 
     public static void ShowSaveError(IWin32Window owner, int langId)
     {
-        MessageBox.Show(owner,
-            langId == 0 ? "Không thể lưu ảnh. Kiểm tra dung lượng đĩa và quyền ghi của thư mục, sau đó lưu lại."
-                        : "The image cannot be saved. Check disk space and folder permissions, then save again.",
-            "MyCursorPet", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        MessageBox.Show(owner, SnipUiStrings.ForLang(langId).SaveErrorMsg, "MyCursorPet", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     public static string SaveBitmap(Bitmap bmp, string ext)
@@ -946,6 +943,8 @@ static class PinManager
 
     public static Action<Bitmap> OnReAnnotateRequested { get; set; }
     public static Action<Bitmap, string> OnQrShareRequested { get; set; }
+    public static Action<Bitmap> OnOcrRequested { get; set; }
+    public static Action<Bitmap> OnTranslateRequested { get; set; }
 
     public static void PinBitmap(Bitmap source, Point? screenPos, int langId)
     {
@@ -1056,6 +1055,8 @@ sealed class PinImageForm : Form
 {
     Bitmap img;
     readonly int langId;
+    readonly SnipUiStrings ui;
+    float dpi = 1f;
     float zoom = 1f;
     bool collapsed, dragging, hovered;
     Point dragStart;
@@ -1067,10 +1068,25 @@ sealed class PinImageForm : Form
 
     public bool IsCollapsed { get { return collapsed; } }
 
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            CreateParams cp = base.CreateParams;
+            cp.ClassStyle |= 0x00020000; // CS_DROPSHADOW for subtle floating pin elevation
+            return cp;
+        }
+    }
+
+    int D(float px) { return Math.Max(1, (int)Math.Round(px * dpi)); }
+
     public PinImageForm(Bitmap source, Point? pos, int lang)
     {
         img = source;
         langId = lang;
+        ui = SnipUiStrings.ForLang(lang);
+        Point anchor = pos.HasValue ? pos.Value : Cursor.Position;
+        dpi = SnipOverlayFormV2.GetMonitorDpi(anchor);
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None;
@@ -1081,7 +1097,7 @@ sealed class PinImageForm : Form
         Padding = new Padding(2);
         KeyPreview = true;
 
-        Rectangle work = Screen.FromPoint(pos.HasValue ? pos.Value : Cursor.Position).WorkingArea;
+        Rectangle work = Screen.FromPoint(anchor).WorkingArea;
         int initW = Math.Max(48, Math.Min(work.Width - 60, img.Width + 4));
         int initH = Math.Max(48, Math.Min(work.Height - 60, img.Height + 4));
         if (initW < img.Width + 4 || initH < img.Height + 4)
@@ -1102,29 +1118,38 @@ sealed class PinImageForm : Form
 
     void BuildContextMenu()
     {
-        bool vi = langId == 0;
         var cm = new ContextMenuStrip();
-        cm.Items.Add(vi ? "Copy ảnh (Ctrl+C)" : "Copy Image (Ctrl+C)", null, delegate { CopyToClipboard(); });
-        cm.Items.Add(vi ? "Lưu tải xuống… (Ctrl+S)" : "Save As… (Ctrl+S)", null, delegate { SaveAs(); });
-        cm.Items.Add(vi ? "Kéo thả tệp ra app khác (Shift+Kéo)" : "Drag out as PNG (Shift+Drag)", null, delegate { BeginFileDragOut(); });
+        cm.Items.Add(ui.PinMenuCopy, null, delegate { CopyToClipboard(); });
+        cm.Items.Add(ui.PinMenuSaveAs, null, delegate { SaveAs(); });
+        cm.Items.Add(ui.PinMenuDragPng, null, delegate { BeginFileDragOut(); });
         cm.Items.Add(new ToolStripSeparator());
-        cm.Items.Add(vi ? "Xoay phải 90°" : "Rotate 90° CW", null, delegate { RotateFlip(RotateFlipType.Rotate90FlipNone); });
-        cm.Items.Add(vi ? "Lật ngang" : "Flip Horizontal", null, delegate { RotateFlip(RotateFlipType.RotateNoneFlipX); });
-        cm.Items.Add(vi ? "Sửa chú thích lại" : "Re-Annotate", null, delegate
+        cm.Items.Add(ui.PinMenuOcr, null, delegate
+        {
+            if (PinManager.OnOcrRequested != null) PinManager.OnOcrRequested(new Bitmap(img));
+        });
+        cm.Items.Add(ui.PinMenuTranslate, null, delegate
+        {
+            if (PinManager.OnTranslateRequested != null) PinManager.OnTranslateRequested(new Bitmap(img));
+            else if (PinManager.OnOcrRequested != null) PinManager.OnOcrRequested(new Bitmap(img));
+        });
+        cm.Items.Add(new ToolStripSeparator());
+        cm.Items.Add(ui.PinMenuRotate, null, delegate { RotateFlip(RotateFlipType.Rotate90FlipNone); });
+        cm.Items.Add(ui.PinMenuFlip, null, delegate { RotateFlip(RotateFlipType.RotateNoneFlipX); });
+        cm.Items.Add(ui.PinMenuReAnnotate, null, delegate
         {
             if (PinManager.OnReAnnotateRequested != null) PinManager.OnReAnnotateRequested(new Bitmap(img));
         });
-        cm.Items.Add(vi ? "Chia sẻ QR nội mạng" : "LAN QR Share", null, delegate
+        cm.Items.Add(ui.PinMenuQrShare, null, delegate
         {
             if (PinManager.OnQrShareRequested != null) PinManager.OnQrShareRequested(new Bitmap(img), "pin.png");
         });
         cm.Items.Add(new ToolStripSeparator());
-        cm.Items.Add(vi ? "Độ mờ 100%" : "Opacity 100%", null, delegate { SetAlpha(1.0); });
-        cm.Items.Add(vi ? "Độ mờ 75%" : "Opacity 75%", null, delegate { SetAlpha(0.75); });
-        cm.Items.Add(vi ? "Độ mờ 50%" : "Opacity 50%", null, delegate { SetAlpha(0.50); });
-        cm.Items.Add(vi ? "Thu gọn / Mở rộng (Đúp)" : "Collapse / Expand (Dbl-Click)", null, delegate { ToggleCollapse(); });
+        cm.Items.Add(string.Format(CultureInfo.InvariantCulture, ui.PinMenuOpacityFormat, 100), null, delegate { SetAlpha(1.0); });
+        cm.Items.Add(string.Format(CultureInfo.InvariantCulture, ui.PinMenuOpacityFormat, 75), null, delegate { SetAlpha(0.75); });
+        cm.Items.Add(string.Format(CultureInfo.InvariantCulture, ui.PinMenuOpacityFormat, 50), null, delegate { SetAlpha(0.50); });
+        cm.Items.Add(ui.PinMenuCollapse, null, delegate { ToggleCollapse(); });
         cm.Items.Add(new ToolStripSeparator());
-        cm.Items.Add(vi ? "Đóng ghim (Esc)" : "Close Pin (Esc)", null, delegate { Close(); });
+        cm.Items.Add(ui.PinMenuClose, null, delegate { Close(); });
         ContextMenuStrip = cm;
     }
 
@@ -1144,7 +1169,7 @@ sealed class PinImageForm : Form
 
     void CopyToClipboard()
     {
-        try { Clipboard.SetImage(img); ShowHud(langId == 0 ? "Đã copy!" : "Copied!"); } catch (Exception) { }
+        try { Clipboard.SetImage(img); ShowHud(ui.CopiedToast); } catch (Exception) { }
     }
 
     void SaveAs()
@@ -1157,7 +1182,7 @@ sealed class PinImageForm : Form
                 try
                 {
                     img.Save(sfd.FileName, fmt);
-                    ShowHud(langId == 0 ? "Đã lưu!" : "Saved!");
+                    ShowHud(ui.SavedToast);
                 }
                 catch (Exception) { CaptureStore.ShowSaveError(this, langId); }
             }
@@ -1178,7 +1203,7 @@ sealed class PinImageForm : Form
         {
             savedExpandedSize = Size;
             collapsed = true;
-            Size = new Size(176, 36);
+            Size = new Size(D(184), D(38));
         }
         else
         {
@@ -1207,12 +1232,25 @@ sealed class PinImageForm : Form
     protected override void OnMouseEnter(EventArgs e) { hovered = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { hovered = false; Invalidate(); base.OnMouseLeave(e); }
 
+    Rectangle GetHoverCloseRect() { return new Rectangle(Width - D(28), D(4), D(24), D(22)); }
+    Rectangle GetHoverDragRect() { return new Rectangle(Width - D(56), D(4), D(24), D(22)); }
+    Rectangle GetHoverOcrRect() { return new Rectangle(Width - D(96), D(4), D(36), D(22)); }
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
         if (e.Button == MouseButtons.Left)
         {
-            if (hovered && !collapsed && e.X >= Width - 26 && e.Y <= 24) { Close(); return; }
-            if ((ModifierKeys & Keys.Shift) != 0 || (hovered && !collapsed && e.X >= Width - 54 && e.X < Width - 28 && e.Y <= 24))
+            if (hovered && !collapsed)
+            {
+                if (GetHoverCloseRect().Contains(e.Location)) { Close(); return; }
+                if (GetHoverDragRect().Contains(e.Location)) { BeginFileDragOut(); return; }
+                if (Width >= D(120) && GetHoverOcrRect().Contains(e.Location))
+                {
+                    if (PinManager.OnOcrRequested != null) PinManager.OnOcrRequested(new Bitmap(img));
+                    return;
+                }
+            }
+            if ((ModifierKeys & Keys.Shift) != 0)
             {
                 BeginFileDragOut();
                 return;
@@ -1257,6 +1295,10 @@ sealed class PinImageForm : Form
         if (e.KeyCode == Keys.Escape) Close();
         else if (e.Control && e.KeyCode == Keys.C) CopyToClipboard();
         else if (e.Control && e.KeyCode == Keys.S) SaveAs();
+        else if (e.KeyCode == Keys.O && !e.Control && !e.Alt)
+        {
+            if (PinManager.OnOcrRequested != null) PinManager.OnOcrRequested(new Bitmap(img));
+        }
         base.OnKeyDown(e);
     }
 
@@ -1268,24 +1310,32 @@ sealed class PinImageForm : Form
         if (collapsed)
         {
             g.Clear(Color.FromArgb(34, 36, 46));
-            g.DrawImage(img, new Rectangle(5, 4, 28, 28));
-            using (var f = new Font("Segoe UI", 11f, FontStyle.Bold, GraphicsUnit.Pixel))
+            int pad = D(5);
+            int th = Math.Max(16, Height - pad * 2);
+            g.DrawImage(img, new Rectangle(pad, pad, th, th));
+            using (var f = new Font(ui.FontFamily, 11f * dpi, FontStyle.Bold, GraphicsUnit.Pixel))
             using (var br = new SolidBrush(Color.White))
             using (var sf = new StringFormat { LineAlignment = StringAlignment.Center })
-                g.DrawString(string.Format("{0}×{1} · PIN", img.Width, img.Height), f, br, new RectangleF(38, 0, Width - 42, Height), sf);
+                g.DrawString(string.Format("{0}×{1} · PIN", img.Width, img.Height), f, br, new RectangleF(pad * 2 + th, 0, Width - (pad * 2 + th + 4), Height), sf);
         }
         else
         {
             g.DrawImage(img, new Rectangle(2, 2, Width - 4, Height - 4));
             if (hovered)
             {
-                using (var bg = new SolidBrush(Color.FromArgb(185, 28, 30, 38)))
-                using (var f = new Font("Segoe UI", 11f, FontStyle.Bold, GraphicsUnit.Pixel))
+                using (var bg = new SolidBrush(Color.FromArgb(198, 28, 30, 38)))
+                using (var f = new Font(ui.FontFamily, 10.5f * dpi, FontStyle.Bold, GraphicsUnit.Pixel))
                 using (var wb = new SolidBrush(Color.White))
                 using (var fc = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 {
-                    var dragR = new Rectangle(Width - 54, 4, 24, 20);
-                    var closeR = new Rectangle(Width - 26, 4, 22, 20);
+                    if (Width >= D(120))
+                    {
+                        Rectangle ocrR = GetHoverOcrRect();
+                        g.FillRectangle(bg, ocrR);
+                        g.DrawString("OCR", f, wb, ocrR, fc);
+                    }
+                    Rectangle dragR = GetHoverDragRect();
+                    Rectangle closeR = GetHoverCloseRect();
                     g.FillRectangle(bg, dragR);
                     g.FillRectangle(bg, closeR);
                     g.DrawString("↗", f, wb, dragR, fc);
@@ -1298,13 +1348,15 @@ sealed class PinImageForm : Form
 
         if (!string.IsNullOrEmpty(hudText))
         {
-            using (var bg = new SolidBrush(Color.FromArgb(205, 22, 24, 30)))
-            using (var f = new Font("Segoe UI", 12f, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var bg = new SolidBrush(Color.FromArgb(215, 22, 24, 30)))
+            using (var f = new Font(ui.FontFamily, 12f * dpi, FontStyle.Bold, GraphicsUnit.Pixel))
             using (var wb = new SolidBrush(Color.White))
             using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
                 SizeF sz = g.MeasureString(hudText, f);
-                var r = new RectangleF((Width - sz.Width - 16) / 2f, Height - 32, sz.Width + 16, 24);
+                float padX = 16f * dpi;
+                float h = 24f * dpi;
+                var r = new RectangleF((Width - sz.Width - padX) / 2f, Height - h - 8f * dpi, sz.Width + padX, h);
                 g.FillRectangle(bg, r);
                 g.DrawString(hudText, f, wb, r, sf);
             }
@@ -1334,17 +1386,19 @@ sealed class CaptureHistoryForm : Form
     readonly List<Bitmap> thumbs = new List<Bitmap>();
     readonly Action<Bitmap> onAnnotate;
     readonly Action<Bitmap, string> onQrShare;
+    readonly Action<Bitmap> onOcr;
     readonly Font fBarBtn, fEmpty, fFile, fMiniBtn;
 
-    public CaptureHistoryForm(int lang, Action<Bitmap> annotateCb, Action<Bitmap, string> qrCb)
+    public CaptureHistoryForm(int lang, Action<Bitmap> annotateCb, Action<Bitmap, string> qrCb, Action<Bitmap> ocrCb = null)
     {
         langId = lang;
         onAnnotate = annotateCb;
         onQrShare = qrCb;
+        onOcr = ocrCb;
         bool vi = lang == 0;
         Text = vi ? "Lịch sử ảnh chụp & GIF — MyCursorPet" : "Capture History — MyCursorPet";
         AutoScaleMode = AutoScaleMode.None;
-        ClientSize = new Size(740, 500);
+        ClientSize = new Size(796, 500);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(248, 245, 240);
         TopMost = true;
@@ -1423,43 +1477,53 @@ sealed class CaptureHistoryForm : Form
         for (int i = 0; i < files.Count; i++)
         {
             string path = files[i];
-            var card = new Panel { Size = new Size(216, 178), BackColor = Color.White, Margin = new Padding(6), BorderStyle = BorderStyle.FixedSingle };
+            var card = new Panel { Size = new Size(242, 178), BackColor = Color.White, Margin = new Padding(6), BorderStyle = BorderStyle.FixedSingle };
             Bitmap tb = null;
             try
             {
                 using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 using (var raw = Image.FromStream(fs))
                 {
-                    tb = new Bitmap(200, 108, PixelFormat.Format32bppArgb);
+                    tb = new Bitmap(226, 108, PixelFormat.Format32bppArgb);
                     using (var g = Graphics.FromImage(tb))
                     {
                         g.Clear(Color.FromArgb(28, 30, 38));
                         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        float s = Math.Min(200f / raw.Width, 108f / raw.Height);
+                        float s = Math.Min(226f / raw.Width, 108f / raw.Height);
                         int dw = (int)(raw.Width * s), dh = (int)(raw.Height * s);
-                        g.DrawImage(raw, (200 - dw) / 2, (108 - dh) / 2, dw, dh);
+                        g.DrawImage(raw, (226 - dw) / 2, (108 - dh) / 2, dw, dh);
                     }
                     thumbs.Add(tb);
                 }
             }
             catch (Exception) { }
 
-            var pic = new PictureBox { Bounds = new Rectangle(7, 6, 200, 108), Image = tb, SizeMode = PictureBoxSizeMode.CenterImage };
-            var lbl = new Label { Text = Path.GetFileName(path), Font = fFile, Bounds = new Rectangle(7, 117, 200, 18), AutoEllipsis = true };
+            var pic = new PictureBox { Bounds = new Rectangle(7, 6, 226, 108), Image = tb, SizeMode = PictureBoxSizeMode.CenterImage };
+            var lbl = new Label { Text = Path.GetFileName(path), Font = fFile, Bounds = new Rectangle(7, 117, 226, 18), AutoEllipsis = true };
 
-            var bPin = MakeMiniBtn(vi ? "Ghim" : "Pin", 7, 140, 46, fMiniBtn, Color.FromArgb(234, 126, 54));
+            var bPin = MakeMiniBtn(vi ? "Ghim" : "Pin", 7, 140, 42, fMiniBtn, Color.FromArgb(234, 126, 54));
             bPin.Click += delegate { LoadAndRun(path, delegate(Bitmap b) { PinManager.PinBitmap(b, null, langId); }); };
 
-            var bCopy = MakeMiniBtn("Copy", 57, 140, 46, fMiniBtn, Color.FromArgb(56, 148, 106));
+            var bCopy = MakeMiniBtn("Copy", 52, 140, 42, fMiniBtn, Color.FromArgb(56, 148, 106));
             bCopy.Click += delegate { LoadAndRun(path, delegate(Bitmap b) { try { Clipboard.SetImage(b); } catch (Exception) { } }); };
 
-            var bQr = MakeMiniBtn("QR", 107, 140, 36, fMiniBtn, Color.FromArgb(72, 114, 214));
+            var bOcr = MakeMiniBtn("OCR", 97, 140, 38, fMiniBtn, Color.FromArgb(46, 126, 198));
+            bOcr.Click += delegate
+            {
+                LoadAndRun(path, delegate(Bitmap b)
+                {
+                    Action<Bitmap> cb = onOcr ?? PinManager.OnOcrRequested;
+                    if (cb != null) cb(new Bitmap(b));
+                });
+            };
+
+            var bQr = MakeMiniBtn("QR", 138, 140, 32, fMiniBtn, Color.FromArgb(72, 114, 214));
             bQr.Click += delegate { LoadAndRun(path, delegate(Bitmap b) { if (onQrShare != null) onQrShare(new Bitmap(b), Path.GetFileName(path)); }); };
 
-            var bEdit = MakeMiniBtn(vi ? "Sửa" : "Edit", 147, 140, 36, fMiniBtn, Color.FromArgb(88, 92, 108));
+            var bEdit = MakeMiniBtn(vi ? "Sửa" : "Edit", 173, 140, 36, fMiniBtn, Color.FromArgb(88, 92, 108));
             bEdit.Click += delegate { LoadAndRun(path, delegate(Bitmap b) { if (onAnnotate != null) onAnnotate(new Bitmap(b)); }); };
 
-            var bDel = MakeMiniBtn("×", 187, 140, 22, fMiniBtn, Color.FromArgb(204, 72, 72));
+            var bDel = MakeMiniBtn("×", 212, 140, 22, fMiniBtn, Color.FromArgb(204, 72, 72));
             bDel.Click += delegate
             {
                 string q = vi ? "Xóa vĩnh viễn ảnh chụp này?\n" + Path.GetFileName(path) : "Permanently delete this capture?\n" + Path.GetFileName(path);
@@ -1467,7 +1531,7 @@ sealed class CaptureHistoryForm : Form
                 try { File.Delete(path); Reload(); } catch (Exception) { }
             };
 
-            card.Controls.AddRange(new Control[] { pic, lbl, bPin, bCopy, bQr, bEdit, bDel });
+            card.Controls.AddRange(new Control[] { pic, lbl, bPin, bCopy, bOcr, bQr, bEdit, bDel });
             flow.Controls.Add(card);
         }
         flow.ResumeLayout();

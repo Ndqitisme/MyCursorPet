@@ -2121,6 +2121,11 @@ public sealed class OcrInteractiveForm : Form
             QuickTranslateClient.TranslateDocumentAsync(currentResult, translationConfig, uiLangId, onDone, this);
     }
 
+    public void RequestTranslate()
+    {
+        TriggerTranslateFlow();
+    }
+
     public void SetScanning(bool scanning)
     {
         canvas.IsScanning = scanning;

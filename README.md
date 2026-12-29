@@ -34,14 +34,18 @@ Phần dưới mô tả bản Windows. Bản Windows viết bằng C# 5, biên d
 - **Bộ con trỏ Windows đầy đủ 14 vai trò (`OCR_*`) & Trình chỉnh Hotspot:** hỗ trợ con trỏ động `.ani` thuần C#, tự chuyển đổi `GIF → ANI`, hộp thoại tùy chỉnh nâng cao phóng đại 6× để chỉnh chính xác điểm chạm (Hotspot) theo từng vai trò (`Normal`, `AppStarting`, `Wait`, `Hand`, `IBeam`, `SizeAll`...), chỉ báo hướng cuộn chuột nhẹ nhàng và tự động khôi phục con trỏ gốc của Windows khi thoát qua tiến trình giám sát `--guard`.
 - **Tương tác & Chế độ chỉ giữ con trỏ:** bóng len vật lý kéo ném được trên màn hình, 4 đồ chơi tự chơi khi rảnh và chế độ **Chỉ giữ con trỏ** (ẩn thú cưng, giữ nguyên con trỏ đang chọn).
 
-### Chụp màn hình, Chú thích & Chia sẻ
-- **Chụp màn hình đa màn hình:** tự bắt cửa sổ theo thứ tự Z (`DWM`), kính lúp soi mã màu 4× (nhấn `C` sao chép `HEX`), tùy chọn chụp kèm thú cưng.
-- **Chú thích Vector không phá hủy (13 công cụ):** chọn/di chuyển, hình chữ nhật, bo góc, hình tròn, mũi tên thẳng/cong, bút vẽ tự do, tô sáng, làm mờ Gaussian, Mosaic, che đen, đánh số bước, chèn chữ và Undo/Redo.
-- **Ghim ảnh nổi (Pin to Screen):** cửa sổ không viền luôn nổi, lăn chuột phóng to/thu nhỏ, `Ctrl + Cuộn` chỉnh độ mờ, nhấp đúp thu gọn, xoay/lật, sửa chú thích lại, `Shift + Kéo` thả ra tệp PNG, thú cưng có thể đậu lên mép trên ảnh ghim.
-- **Quay GIF, Chụp cuộn dọc, Lịch sử & Chia sẻ QR:** xuất ảnh động GIF89a (tùy chọn vòng click chuột), chụp cuộn dọc ghép ảnh tự động, cửa sổ xem lại lịch sử chụp, chia sẻ nhanh qua mã QR trong mạng LAN (không cần quyền Admin) và tùy chọn Webhook có xác nhận trước khi gửi.
+### Chụp màn hình, Chú thích Vector & OCR Đa ngôn ngữ (V2)
+- **Chụp màn hình đa màn hình & Thanh công cụ tối giản 1 hàng:** tự bắt cửa sổ theo thứ tự Z (`DWM`, bỏ qua cửa sổ ẩn UWP), kính lúp soi mã màu 6× co giãn theo DPI (`C` sao chép `HEX`), huy hiệu thú cưng bật/tắt chụp kèm thú cưng ngay trên thanh công cụ 1 hàng kiểu WeChat/Zalo (29 biểu tượng vector GDI+ đồng nhất, Light/Dark Mode, 6 ngôn ngữ) kèm Sub-toolbar ngữ cảnh chỉ mở khi chọn công cụ vẽ.
+- **Chú thích Vector không phá hủy (15 chế độ, không nút "Chọn" thừa):** khoanh xong chỉnh được ngay 8 tay nắm hoặc nhấp đúp sao chép; bấm trúng nét cũ để kéo, chỉnh đầu/cuối hoặc điểm uốn cong Bezier; gồm Hình khối (`Vuông`, `Bo góc`, `Elip/Tròn`, `Đường thẳng`), Mũi tên (`Thẳng`, `Cong`), Bút (`Nét mịn`, `Dạ quang`), Bảo mật (`Cọ quét Mosaic`, `Khung Mosaic`, `Làm mờ Gaussian`, `Che đen` dùng lớp đệm mượt 60fps trên màn 4K), Đánh số bước `1·2·3` và Chữ inline tự co giãn hỗ trợ IME Việt/Trung (`Chữ viền` / `Thẻ nền`), giữ `Shift` khóa tỷ lệ `1:1`/góc `45°`, phím mũi tên dịch `1px`/`10px`, Undo/Redo đồng bộ theo vùng chọn.
+- **Chụp cuộn dọc có Live Preview & Cuộn thủ công:** khung chọn cố định kèm tấm xem trước ảnh dài trực tiếp theo thời gian thực (tới `80` khung / `24.000 px`), bỏ qua sticky header/footer, tự chuyển sang chế độ **Cuộn thủ công** nếu ứng dụng bên dưới chặn cuộn giả lập và trả lại đúng vị trí con trỏ.
+- **OCR ngoại tuyến 2 tầng & Dịch nhanh (Opt-in):**
+  - **Tầng 1 (Có sẵn, 0 MB tải thêm):** Windows 10/11 WinRT OCR đã tối ưu tiền xử lý ảnh nền tối (IDE/Terminal), khử khoảng trắng thừa giữa ký tự CJK, chuẩn hóa Unicode NFC và giao diện **OCR Overlay chọn trực tiếp từng từ/dòng trên ảnh** kèm bảng văn bản đa phông (`RichTextBox`, không tự ghi đè Clipboard).
+  - **Tầng 2 (Tùy chọn — Thư mục mở rộng thủ công `ocr\`):** hỗ trợ **ONNX Runtime (`DBNet` + `EasyOCR latin_g2` 134/134 chữ Tiếng Việt có dấu chồng + `PP-OCRv4` Tiếng Trung/Anh)** hoặc **Tesseract 5 Native** qua tiến trình phụ `--ocr-worker` tách biệt, giúp tệp `MyCursorPet.exe` vẫn giữ nguyên **~2 MB** cho người dùng không cần OCR chuyên sâu. Xem hướng dẫn đặt tệp ở mục [Gói OCR Ngoại Tuyến Tầng 2 (`ocr\`)](#gói-ocr-ngoại-tuyến-tầng-2-ocr).
+  - **Dịch nhanh (`L`):** tắt gửi mạng theo mặc định (100% offline), chỉ gửi phần văn bản sau khi người dùng xác nhận ở hộp thoại opt-in và phủ bản dịch trực tiếp lên dòng gốc (giữ `Space` để soi lại ảnh gốc).
+- **Ghim ảnh nổi (Pin to Screen), Quay GIF, Lịch sử & Chia sẻ QR:** ảnh ghim không viền luôn nổi có bóng mềm, đủ 6 ngôn ngữ, tích hợp **Trích xuất chữ (OCR)** và **Dịch** ngay trên ảnh ghim lẫn Lịch sử ảnh chụp; quay GIF89a và chia sẻ QR nội mạng LAN không cần quyền Admin.
 
 ### Tiện ích năng suất, Thuyết trình, Cài đặt & Đồng hành
-- **18 công cụ màn hình & năng suất:** quét chữ ngoại tuyến bằng Windows 10/11 OCR, giỏ giữ tệp kéo-thả tạm, hút màu (`HEX`/`RGB`/`HSL` + 10 màu gần nhất), thước đo pixel tự bắt cạnh, lịch sử Clipboard (lọc trình quản lý mật khẩu, dán văn bản thuần), bảng trắng vẽ trực tiếp lên màn hình, đèn rọi Spotlight, kính lúp phóng đại trực tiếp (hiển thị được trong OBS/Zoom), và HUD phím bấm/click chuột (tắt mặc định).
+- **18 công cụ màn hình & năng suất:** giỏ giữ tệp kéo-thả tạm, hút màu (`HEX`/`RGB`/`HSL` + 10 màu gần nhất), thước đo pixel tự bắt cạnh, lịch sử Clipboard (lọc trình quản lý mật khẩu, dán văn bản thuần), bảng trắng vẽ trực tiếp lên màn hình, đèn rọi Spotlight, kính lúp phóng đại trực tiếp (hiển thị được trong OBS/Zoom), và HUD phím bấm/click chuột (tắt mặc định).
 - **Đồng hành thông minh & Tùy biến:** nhún nhịp theo âm thanh hệ thống (CoreAudio WASAPI), Pomodoro tập trung, nhắc nghỉ mắt 20-20-20, nhắc uống nước, ghi chú dán kèm checklist (pháo hoa chúc mừng khi hoàn thành mục), nhận biết ngữ cảnh (IDE/Terminal, pin yếu, CPU cao) và thống kê hoạt động ngày.
 - **Cài đặt mượt mà & Gói `.petpack` v2:** thanh trượt âm lượng liên tục `0%–100%` nhớ mức âm lượng trước khi tắt tiếng, bộ ghi phím tắt bật/tắt toàn cục trực tiếp (tự kiểm tra xung đột), kéo-thả xuất/nhập gói `.petpack` v2 (ZIP lưu trọn diện mạo, phản ứng, màu điểm chạm và bộ con trỏ `.ani`, tương thích ngược v1), 3 chủ đề màu Sáng/Tối và **6 ngôn ngữ** (Tiếng Việt, English, 简体中文, 繁體中文, 日本語, 한국어).
 
@@ -75,8 +79,37 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -GalleryDir .\preview
 | Tham số | Chức năng |
 |---|---|
 | `--background` | Khởi chạy ẩn dưới khay hệ thống (dùng khi khởi động cùng Windows) |
-| `--test` | Chạy bộ tự kiểm đầy đủ (42 nhân vật 3D, Look Studio, 28 động tác, 8 phản ứng, 36 vật phẩm & 14 vai trò con trỏ, GPU D3D11, âm thanh, 6 ngôn ngữ, PetPack v2 và các công cụ màn hình) |
-| `--dump-gallery <dir>` | Kết xuất ảnh PNG nhân vật, Look Studio, động tác 3D, bảng điều khiển Studio 5 tab, menu khay và trình chú thích |
+| `--test` | Chạy bộ tự kiểm đầy đủ (42 nhân vật 3D, Look Studio, 28 động tác, 8 phản ứng, 36 vật phẩm & 14 vai trò con trỏ, GPU D3D11, âm thanh, 6 ngôn ngữ, PetPack v2, Chụp/Chú thích/Cuộn V2 và OCR 2 tầng) |
+| `--dump-gallery <dir>` | Kết xuất ảnh PNG nhân vật, Look Studio, động tác 3D, bảng điều khiển Studio 6 tab, menu khay, thanh chụp V2, chụp cuộn Live Preview và OCR Overlay |
+| `--ocr-worker` | Chế độ tiến trình phụ nội bộ cho OCR Tầng 2 (tự khởi chạy theo nhu cầu khi đã đặt thư mục `ocr\`, tự thoát sau 300 giây nhàn rỗi) |
+
+## Gói OCR Ngoại Tuyến Tầng 2 (`ocr\`)
+
+Để giữ tệp `MyCursorPet.exe` gọn nhẹ **~2 MB** cho mọi người dùng, bộ nhận diện **Tiếng Việt có dấu chồng (`ệ, ộ, ữ, ẳ, đ`) và Tiếng Trung độ chính xác cao ngoại tuyến (Tầng 2)** được thiết kế dạng **thư mục mở rộng đặt tay (Manual Drop-In)** — ứng dụng không tự động tải tệp lớn chạy ngầm.
+
+### Thứ tự tìm thư mục (ưu tiên từ trên xuống)
+1. **Bản di động (ưu tiên 1):** `<Thư mục chứa MyCursorPet.exe>\ocr\`
+2. **Thư mục người dùng (ưu tiên 2):** `%LocalAppData%\MyCursorPet\ocr\`
+
+### Hai bố cục tệp được hỗ trợ
+
+**Bố cục A (Khuyến nghị) — ONNX Runtime Dual Pipeline:**
+- `onnxruntime.dll` *(Microsoft ONNX Runtime x64, ORT API `>= 10`)*
+- `ch_PP-OCRv4_det_infer.onnx` *(DBNet phát hiện dòng chữ)*
+- Kèm ít nhất 1 cặp mô hình nhận diện:
+  - **Tiếng Việt / Latin (134/134 chữ Việt có dấu):** `latin_g2.onnx` *(hoặc `itext-EasyOCR-latin_g2.onnx`)* + `latin_g2_dict.txt`
+  - **Tiếng Trung / Tiếng Anh:** `ch_PP-OCRv4_rec_infer.onnx` + `ppocr_keys_v1.txt`
+
+**Bố cục B (Dự phòng) — Tesseract 5 Native:**
+- `tesseract50.dll` *(hoặc `libtesseract-5.dll`, cùng tệp `leptonica*.dll` đi kèm trong cùng thư mục)*
+- `tessdata\vie.traineddata` *(bắt buộc)* + tùy chọn `tessdata\chi_sim.traineddata`, `tessdata\chi_tra.traineddata`, `tessdata\eng.traineddata`
+
+*(Tùy chọn kiểm tra toàn vẹn: đặt kèm `manifest.json` hoặc `sha256sums.txt` trong thư mục `ocr\`; ứng dụng tự xác minh kích thước & SHA-256 trước khi nạp DLL và tự lùi êm về Windows OCR Tầng 1 nếu thiếu/hỏng tệp.)*
+
+### Cách kích hoạt không cần khởi động lại
+1. Trong bảng **Trích xuất chữ (OCR)**, bấm **Mở thư mục OCR** (ứng dụng tự tạo sẵn thư mục phù hợp và mở File Explorer).
+2. Chép các tệp theo **Bố cục A** hoặc **Bố cục B** vào thư mục đó.
+3. Bấm **Quét lại gói** — Tầng 2 kích hoạt ngay lập tức, không cần tắt mở lại MyCursorPet.
 
 ## Nhúng thú cưng vào trang web
 
@@ -174,10 +207,18 @@ src/
   CursorSuite.cs       Bộ mã hóa .ani thuần C#, chuyển đổi GIF -> ANI, trình sửa Hotspot 6× và chỉ báo cuộn
   Effects.cs           Bộ trộn âm thanh đa kênh winmm waveOut (0–100%) từ tài nguyên WAV nhúng
   DesktopSense.cs      VSync (DwmFlush), CoreAudio WASAPI, phát hiện Admin/UAC, IDE, pin và CPU
-  SnipTools.cs         Chụp đa màn hình, bắt cửa sổ DWM, trình vẽ vector 13 công cụ và chụp cuộn dọc
-  PinAndShare.cs       Ghim ảnh nổi, lịch sử chụp, bộ mã hóa QR ISO/IEC 18004 và máy chủ chia sẻ LAN
+  SnipContracts.cs     Hợp đồng dữ liệu dùng chung cho Chụp V2, Chú thích, Chụp cuộn, OCR 2 tầng và chuỗi 6 ngôn ngữ
+  SnipIcons.cs         Bộ 29 biểu tượng vector GDI+ thuần (lưới 24×24, nét tròn 1.75px, không dùng emoji)
+  SnipToolbar.cs       Thanh công cụ chụp 1 hàng tối giản + Sub-toolbar ngữ cảnh + Tooltip phím tắt Light/Dark HiDPI
+  SnipAnnotations.cs   Bộ dựng chú thích vector V2 (15 chế độ, Cọ Mosaic lớp đệm 4K, đường cong Bezier, Undo kèm vùng chọn)
+  SnipOverlay.cs       Lớp phủ chụp đa màn hình, bắt cửa sổ DWM Z-order, kính lúp 6× và mô hình không nút Chọn thừa
+  ScrollCapture.cs     Động cơ chụp cuộn dọc V2 (Live Stitch Preview, bỏ qua sticky header/footer, dự phòng cuộn thủ công)
+  OcrEngine.cs         Điều phối OCR 2 tầng (chống đua luồng), tiền xử lý nền tối, khử khoảng trắng CJK, NFC & Dịch opt-in
+  OcrOverlayUI.cs      Lớp phủ chọn chữ trực tiếp trên ảnh chụp + bảng kết quả đa phông RichTextBox + hướng dẫn thư mục OCR
+  OcrNeuralWorker.cs   Bộ định vị thư mục ocr\ thủ công + tiến trình phụ --ocr-worker (ONNX Runtime C-API & Tesseract 5 Native)
+  PinAndShare.cs       Ghim ảnh nổi (kèm OCR/Dịch, 6 ngôn ngữ), lịch sử chụp, mã hóa QR ISO/IEC 18004 và máy chủ chia sẻ LAN
   GifRecorder.cs       Bộ mã hóa GIF89a và cửa sổ quay vùng màn hình
-  ProductivityTools.cs Windows OCR ngoại tuyến, giỏ thả tệp, hút màu, thước pixel và lịch sử Clipboard
+  ProductivityTools.cs Giỏ thả tệp, hút màu, thước pixel tự bắt cạnh và lịch sử Clipboard
   PresentationTools.cs Bảng vẽ trực tiếp, đèn rọi Spotlight, kính lúp sống và HUD phím/click
   CompanionTools.cs    Pomodoro, nhắc nghỉ mắt 20-20-20, nhắc uống nước và ghi chú dán checklist
   PetPack.cs           Xuất và nhập gói cấu hình .petpack v2 (ZIP, tương thích ngược v1)
@@ -233,7 +274,8 @@ MyCursorPet 3D được phát triển độc lập và phát hành miễn phí. 
 
 - **42 Real-Time 3D Pets & Look Studio:** 5 character groups (Cats, Chiikawa, Secret Life of Pets, 12 Superheroes, and 6 Wild animals: Red Fox, Red Panda, Coral Crab, Golden Retriever, Zen Capybara with Yuzu, Emperor Penguin), real-time shading modes (`Soft 3D` / `Flat` / `Velvet`), 4 outline styles (`Auto` / `Sticker` / `Thin` / `Off`), custom fur & eye colors, Direct3D 11 HLSL GPU elemental powers (`Hardware → WARP → GDI+`), 28 procedural 3D gestures, a little keyboard the pet types on along with you (right key, right character, put away when the mouse moves; characters stay hidden in password boxes, nothing is stored or sent), standing clear of the text under the pointer, 8 granular Reaction toggles, Showcase loop, 1–3 simultaneous multi-pet squad, and portable `.petpack` v2 presets.
 - **Full 14-Role Windows Cursor Pack:** 36 character signature props, customizable `Paw Print` & `Dot` markers (color + `S / M / L` sizes), pure C# `.ani` encoder & `GIF → ANI` converter, 6× interactive Hotspot Editor, non-intrusive scroll indicator, `Safe Click Spot` clearance toggle, and automatic cursor-restore watchdog (`--guard`).
-- **18 Desktop Capture, Productivity & Presentation Tools:** Multi-monitor DWM window-snap screenshot tool, 13-tool non-destructive vector annotator (Gaussian blur, mosaic, redaction, arrows, step numbers), pin-to-screen floating images, scrolling capture, GIF89a recorder, offline LAN QR sharing, Windows offline OCR, drag-and-drop file shelf, color picker, edge-snap pixel ruler, clipboard history, live screen draw, spotlight, live magnifier, presentation keystroke/click HUD, music beat dance, Pomodoro/eye-rest/hydration companion, and sticky checklist notes.
+- **18 Desktop Capture, Productivity & Presentation Tools:** Multi-monitor DWM window-snap screenshot tool with a minimalist WeChat/Zalo-style single-row vector toolbar (Light/Dark, Per-Monitor DPI, 6 languages, 0-Select-button flow), 15-mode non-destructive vector annotator (4K-cached Brush Mosaic, Gaussian blur, redaction, curved Bezier arrows, step numbers, IME-ready inline text), live-preview scrolling capture with automatic manual-scroll fallback, pin-to-screen floating images with built-in OCR/Translate, GIF89a recorder, offline LAN QR sharing, two-tier offline OCR (built-in Tier 1 Windows OCR with dark-mode & CJK cleanup + interactive text selection overlay, plus optional manual drop-in Tier 2 Neural OCR), opt-in inline translation, drag-and-drop file shelf, color picker, edge-snap pixel ruler, clipboard history, live screen draw, spotlight, live magnifier, presentation keystroke/click HUD, music beat dance, Pomodoro/eye-rest/hydration companion, and sticky checklist notes.
+- **Optional Tier 2 Offline Neural OCR (`ocr\` folder — manual drop-in, zero auto-download):** To keep `MyCursorPet.exe` ~2 MB lightweight for everyone, advanced offline Vietnamese (full stacked diacritics) and Chinese OCR is an optional companion folder checked in priority order: **(1)** `<AppDir>\ocr\` next to `MyCursorPet.exe` (portable) → **(2)** `%LocalAppData%\MyCursorPet\ocr\`. Supports **Layout A (Recommended — ONNX Dual Pipeline):** `onnxruntime.dll` (x64, ORT API `>= 10`), `ch_PP-OCRv4_det_infer.onnx`, plus `latin_g2.onnx` (or `itext-EasyOCR-latin_g2.onnx`) + `latin_g2_dict.txt` and/or `ch_PP-OCRv4_rec_infer.onnx` + `ppocr_keys_v1.txt`; or **Layout B (Fallback — Tesseract 5 Native):** `tesseract50.dll` (or `libtesseract-5.dll` + companion `leptonica*.dll`) and `tessdata\vie.traineddata` (plus optional `chi_sim`/`chi_tra`/`eng`), with optional `manifest.json` / `sha256sums.txt` SHA-256 verification. Click **Open OCR Folder** inside the OCR panel, place the files, and click **Rescan Pack** for instant hot-reload without restarting.
 - **Build & Test (Windows 10/11 x64):**
   ```powershell
   powershell -ExecutionPolicy Bypass -File .\build.ps1 -Test

@@ -39,7 +39,7 @@ sealed class LiveScreenDrawOverlay : Form
         Color.FromArgb(255, 255, 255)
     };
 
-    readonly VectorAnnotationEngine engine = new VectorAnnotationEngine();
+    readonly SnipAnnotationEngineV2 engine = new SnipAnnotationEngineV2();
     readonly int langId;
     readonly Rectangle monBounds;
     readonly Font barFont;
@@ -48,10 +48,10 @@ sealed class LiveScreenDrawOverlay : Form
     readonly Pen barRimPen, swRimPen;
     readonly Stopwatch redrawClock = Stopwatch.StartNew();
 
-    SnipToolKind activeTool = SnipToolKind.Freehand;
+    SnipAnnotationKind activeTool = SnipAnnotationKind.Freehand;
     Color activeColor = Colors[0];
     float strokeW = 3.5f;
-    AnnotationItem draft;
+    SnipAnnotationItem draft;
     double lastRedrawMs = -100;
     bool hasShown;
 
@@ -164,7 +164,7 @@ sealed class LiveScreenDrawOverlay : Form
             g.Clear(Color.FromArgb(1, 0, 0, 0));
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            for (int i = 0; i < engine.Count; i++) DrawLiveItem(g, engine.Get(i));
+            for (int i = 0; i < engine.Count; i++) DrawLiveItem(g, engine.GetAt(i));
             if (draft != null) DrawLiveItem(g, draft);
 
             btns.Clear();
@@ -177,11 +177,11 @@ sealed class LiveScreenDrawOverlay : Form
             int x = bx + 8, y = by + 7;
             string[,] tools =
             {
-                { ((int)SnipToolKind.Freehand).ToString(), vi ? "Bút" : "Pen" },
-                { ((int)SnipToolKind.Arrow).ToString(), vi ? "Mũi tên" : "Arrow" },
-                { ((int)SnipToolKind.Rect).ToString(), vi ? "Vuông" : "Rect" },
-                { ((int)SnipToolKind.Ellipse).ToString(), vi ? "Tròn" : "Oval" },
-                { ((int)SnipToolKind.Highlighter).ToString(), vi ? "Tô sáng" : "Mark" }
+                { ((int)SnipAnnotationKind.Freehand).ToString(), vi ? "Bút" : "Pen" },
+                { ((int)SnipAnnotationKind.Arrow).ToString(), vi ? "Mũi tên" : "Arrow" },
+                { ((int)SnipAnnotationKind.Rect).ToString(), vi ? "Vuông" : "Rect" },
+                { ((int)SnipAnnotationKind.Ellipse).ToString(), vi ? "Tròn" : "Oval" },
+                { ((int)SnipAnnotationKind.Highlighter).ToString(), vi ? "Tô sáng" : "Mark" }
             };
             for (int i = 0; i < tools.GetLength(0); i++)
             {
@@ -243,22 +243,22 @@ sealed class LiveScreenDrawOverlay : Form
         }
     }
 
-    static void DrawLiveItem(Graphics g, AnnotationItem it)
+    static void DrawLiveItem(Graphics g, SnipAnnotationItem it)
     {
         float w = Math.Max(2f, it.StrokeWidth);
-        if (it.Kind == SnipToolKind.Rect)
+        if (it.Kind == SnipAnnotationKind.Rect)
         {
-            RectangleF r = it.GetBounds();
+            RectangleF r = SnipAnnotationEngineV2.GetItemBounds(it);
             if (r.Width >= 2 && r.Height >= 2)
                 using (var p = new Pen(it.Color, w)) g.DrawRectangle(p, r.X, r.Y, r.Width, r.Height);
         }
-        else if (it.Kind == SnipToolKind.Ellipse)
+        else if (it.Kind == SnipAnnotationKind.Ellipse)
         {
-            RectangleF r = it.GetBounds();
+            RectangleF r = SnipAnnotationEngineV2.GetItemBounds(it);
             if (r.Width >= 2 && r.Height >= 2)
                 using (var p = new Pen(it.Color, w)) g.DrawEllipse(p, r);
         }
-        else if (it.Kind == SnipToolKind.Arrow)
+        else if (it.Kind == SnipAnnotationKind.Arrow)
         {
             float dx = it.End.X - it.Start.X, dy = it.End.Y - it.Start.Y;
             float len = (float)Math.Sqrt(dx * dx + dy * dy);
@@ -274,22 +274,22 @@ sealed class LiveScreenDrawOverlay : Form
             };
             using (var br = new SolidBrush(it.Color)) g.FillPolygon(br, tri);
         }
-        else if ((it.Kind == SnipToolKind.Freehand || it.Kind == SnipToolKind.Highlighter) && it.Points != null && it.Points.Count >= 2)
+        else if ((it.Kind == SnipAnnotationKind.Freehand || it.Kind == SnipAnnotationKind.Highlighter) && it.Points != null && it.Points.Count >= 2)
         {
-            Color col = it.Kind == SnipToolKind.Highlighter ? Color.FromArgb(120, it.Color.R, it.Color.G, it.Color.B) : it.Color;
-            float pw = it.Kind == SnipToolKind.Highlighter ? 18f : w;
+            Color col = it.Kind == SnipAnnotationKind.Highlighter ? Color.FromArgb(120, it.Color.R, it.Color.G, it.Color.B) : it.Color;
+            float pw = it.Kind == SnipAnnotationKind.Highlighter ? 18f : w;
             using (var p = new Pen(col, pw) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                 g.DrawLines(p, it.Points.ToArray());
         }
     }
 
-    static bool IsValidDraft(AnnotationItem d)
+    static bool IsValidDraft(SnipAnnotationItem d)
     {
         if (d == null) return false;
-        if (d.Kind == SnipToolKind.Freehand || d.Kind == SnipToolKind.Highlighter)
+        if (d.Kind == SnipAnnotationKind.Freehand || d.Kind == SnipAnnotationKind.Highlighter)
             return d.Points != null && d.Points.Count >= 2;
         float dx = Math.Abs(d.End.X - d.Start.X), dy = Math.Abs(d.End.Y - d.Start.Y);
-        if (d.Kind == SnipToolKind.Arrow) return dx * dx + dy * dy >= 16f;
+        if (d.Kind == SnipAnnotationKind.Arrow) return dx * dx + dy * dy >= 16f;
         return dx >= 2f && dy >= 2f;
     }
 
@@ -302,18 +302,18 @@ sealed class LiveScreenDrawOverlay : Form
             for (int i = 0; i < btns.Count; i++)
             {
                 if (!btns[i].Rect.Contains(e.Location)) continue;
-                if (btns[i].Tag == "tool") activeTool = (SnipToolKind)btns[i].Id;
+                if (btns[i].Tag == "tool") activeTool = (SnipAnnotationKind)btns[i].Id;
                 else if (btns[i].Tag == "color") activeColor = Colors[btns[i].Id];
-                else if (btns[i].Tag == "undo") engine.Undo();
-                else if (btns[i].Tag == "clear") engine.Clear();
+                else if (btns[i].Tag == "undo") { Rectangle dummy = Rectangle.Empty; engine.Undo(ref dummy); }
+                else if (btns[i].Tag == "clear") engine.Clear(Rectangle.Empty);
                 else if (btns[i].Tag == "close") { Close(); return; }
                 Redraw(true);
                 return;
             }
             return;
         }
-        draft = new AnnotationItem { Kind = activeTool, Start = e.Location, End = e.Location, Color = activeColor, StrokeWidth = strokeW };
-        if (activeTool == SnipToolKind.Freehand || activeTool == SnipToolKind.Highlighter)
+        draft = new SnipAnnotationItem { Kind = activeTool, Start = e.Location, End = e.Location, Color = activeColor, StrokeWidth = strokeW };
+        if (activeTool == SnipAnnotationKind.Freehand || activeTool == SnipAnnotationKind.Highlighter)
             draft.Points = new List<PointF> { e.Location };
         Redraw(false);
     }
@@ -334,7 +334,7 @@ sealed class LiveScreenDrawOverlay : Form
     {
         if (e.Button == MouseButtons.Left && draft != null)
         {
-            if (IsValidDraft(draft)) engine.Add(draft);
+            if (IsValidDraft(draft)) engine.Add(draft, Rectangle.Empty);
             draft = null;
             Redraw(true);
         }
@@ -355,13 +355,13 @@ sealed class LiveScreenDrawOverlay : Form
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.KeyCode == Keys.Escape) Close();
-        else if (e.Control && e.KeyCode == Keys.Z) { engine.Undo(); Redraw(true); }
-        else if (!e.Control && !e.Alt && e.KeyCode == Keys.C) { engine.Clear(); Redraw(true); }
-        else if (!e.Control && !e.Alt && e.KeyCode == Keys.P) { activeTool = SnipToolKind.Freehand; Redraw(true); }
-        else if (!e.Control && !e.Alt && e.KeyCode == Keys.A) { activeTool = SnipToolKind.Arrow; Redraw(true); }
-        else if (!e.Control && !e.Alt && e.KeyCode == Keys.R) { activeTool = SnipToolKind.Rect; Redraw(true); }
-        else if (!e.Control && !e.Alt && e.KeyCode == Keys.E) { activeTool = SnipToolKind.Ellipse; Redraw(true); }
-        else if (!e.Control && !e.Alt && e.KeyCode == Keys.H) { activeTool = SnipToolKind.Highlighter; Redraw(true); }
+        else if (e.Control && e.KeyCode == Keys.Z) { Rectangle dummy = Rectangle.Empty; engine.Undo(ref dummy); Redraw(true); }
+        else if (!e.Control && !e.Alt && e.KeyCode == Keys.C) { engine.Clear(Rectangle.Empty); Redraw(true); }
+        else if (!e.Control && !e.Alt && e.KeyCode == Keys.P) { activeTool = SnipAnnotationKind.Freehand; Redraw(true); }
+        else if (!e.Control && !e.Alt && e.KeyCode == Keys.A) { activeTool = SnipAnnotationKind.Arrow; Redraw(true); }
+        else if (!e.Control && !e.Alt && e.KeyCode == Keys.R) { activeTool = SnipAnnotationKind.Rect; Redraw(true); }
+        else if (!e.Control && !e.Alt && e.KeyCode == Keys.E) { activeTool = SnipAnnotationKind.Ellipse; Redraw(true); }
+        else if (!e.Control && !e.Alt && e.KeyCode == Keys.H) { activeTool = SnipAnnotationKind.Highlighter; Redraw(true); }
     }
 
     protected override void Dispose(bool disposing)
@@ -370,6 +370,7 @@ sealed class LiveScreenDrawOverlay : Form
         base.Dispose(disposing);
         if (disposing)
         {
+            engine.Dispose();
             barFont.Dispose(); fmtC.Dispose();
             barBgBrush.Dispose(); whiteBrush.Dispose();
             barRimPen.Dispose(); swRimPen.Dispose();

@@ -197,6 +197,12 @@ partial class DesktopCat : Form
     volatile IntPtr[] petOverlayHandles = EmptyHwndArray;
     int captureHideRefCount;
     int scrollCaptureBusy;
+    OcrPackLocator ocrPackLocator;
+    OcrNeuralBackend ocrNeuralBackend;
+    WinRtOcrBackend ocrWinRtBackend;
+    OcrCoordinator ocrCoordinator;
+    OcrLangMode ocrLangMode = OcrLangMode.Auto;
+    OcrTranslationConfig ocrTranslateConfig = new OcrTranslationConfig();
     readonly PomodoroManager pomodoro = new PomodoroManager();
     readonly System.Windows.Forms.Timer companionTimer = new System.Windows.Forms.Timer();
 
@@ -555,6 +561,16 @@ partial class DesktopCat : Form
             {
                 studio.RefreshTheme();
                 trayCatMenu.RefreshTheme();
+                bool darkNow = SnipThemePalette.DetectSystemDarkTheme();
+                for (int i = 0; i < activeToolWindows.Count; i++)
+                {
+                    Form f = activeToolWindows[i];
+                    if (f == null || f.IsDisposed) continue;
+                    var ocrWin = f as OcrInteractiveForm;
+                    if (ocrWin != null) ocrWin.ApplyTheme(darkNow, studioTheme);
+                    var scrollWin = f as ScrollCaptureSessionForm;
+                    if (scrollWin != null) scrollWin.ApplyTheme(darkNow, studioTheme);
+                }
             });
         }
     }
@@ -840,6 +856,8 @@ partial class DesktopCat : Form
             string line3 = (savedWebhookUrl ?? "").Replace("\r", "").Replace("\n", "").Trim();
             string roleLines = Hotkeys.Serialize();
             if (roleLines != "") roleLines += Environment.NewLine;
+            string ocrLines = SerializeOcrOptionLines();
+            if (ocrLines != "") roleLines += ocrLines + Environment.NewLine;
             roleLines += customSuite.SerializeLines();
             string body = String.IsNullOrEmpty(line2) && String.IsNullOrEmpty(line3) && String.IsNullOrEmpty(roleLines)
                 ? line1
@@ -946,7 +964,11 @@ partial class DesktopCat : Form
                     if (TryReadInt(parts, 40, out v)) findSpace = v != 0;
 
                     for (int li = 3; li < lines.Length; li++)
-                        if (!Hotkeys.TryParseLine(lines[li].Trim())) customSuite.TryParseLine(lines[li].Trim());
+                    {
+                        string trimmedLine = lines[li].Trim();
+                        if (!TryParseOcrOptionLine(trimmedLine) && !Hotkeys.TryParseLine(trimmedLine))
+                            customSuite.TryParseLine(trimmedLine);
+                    }
 
                     if (lines.Length >= 2)
                     {
@@ -1180,7 +1202,13 @@ partial class DesktopCat : Form
             SyncStudio();
         };
         studio.StartLoginToggled += delegate { DesktopSense.SetStartAtLogin(!DesktopSense.GetStartAtLogin()); SyncStudio(); };
-        studio.LangPicked += id => { lang = id; SaveOptions(); SyncStudio(); };
+        studio.LangPicked += id =>
+        {
+            lang = id;
+            if (ocrCoordinator != null) ocrCoordinator.UiLangId = lang;
+            SaveOptions();
+            SyncStudio();
+        };
         studio.PauseToggled += delegate { TogglePause(); };
         studio.QuitRequested += delegate { Close(); };
 
@@ -1222,6 +1250,8 @@ partial class DesktopCat : Form
 
         PinManager.OnReAnnotateRequested = bmp => { LaunchReAnnotate(bmp); };
         PinManager.OnQrShareRequested = (bmp, fname) => { LaunchQrShare(bmp, fname); };
+        PinManager.OnOcrRequested = bmp => { OpenOcrInteractive(bmp, false, false); };
+        PinManager.OnTranslateRequested = bmp => { OpenOcrInteractive(bmp, true, false); };
         StickyNoteManager.OnTaskCheckedFireworks = delegate
         {
             fireworksRequested = true;
@@ -1241,6 +1271,10 @@ partial class DesktopCat : Form
             spotlight = new SpotlightOverlay();
             magnifier = new LiveMagnifierOverlay();
             presHud = new PresentationHudOverlay();
+            ocrPackLocator = new OcrPackLocator();
+            ocrNeuralBackend = new OcrNeuralBackend(ocrPackLocator);
+            ocrWinRtBackend = new WinRtOcrBackend(lang);
+            ocrCoordinator = new OcrCoordinator(ocrWinRtBackend, ocrNeuralBackend, ocrPackLocator, lang);
             companionTimer.Interval = 1000;
             companionTimer.Tick += delegate
             {
@@ -1251,6 +1285,9 @@ partial class DesktopCat : Form
         }
 
         LoadOptions();
+        if (ocrCoordinator != null) ocrCoordinator.UiLangId = lang;
+        if (string.IsNullOrEmpty(ocrTranslateConfig.TargetLangCode))
+            ocrTranslateConfig.TargetLangCode = OcrTranslationConfig.DefaultTargetForUiLang(lang);
         initialDefaultCoat = coat;
         tray.Visible = !test;
 
@@ -1312,6 +1349,8 @@ partial class DesktopCat : Form
             CloseTrackedToolWindows();
             PinManager.OnReAnnotateRequested = null;
             PinManager.OnQrShareRequested = null;
+            PinManager.OnOcrRequested = null;
+            PinManager.OnTranslateRequested = null;
             StickyNoteManager.OnTaskCheckedFireworks = null;
         };
 
@@ -1379,7 +1418,165 @@ partial class DesktopCat : Form
         Interlocked.Exchange(ref companionBubbleUntilTicks, DateTime.UtcNow.AddSeconds(durationSec).Ticks);
     }
 
-    Bitmap CaptureScreenForTool(out Rectangle vBounds, out List<SnapWindowEntry> winHierarchy)
+    string SerializeOcrOptionLines()
+    {
+        var lines = new List<string>(4);
+        if (ocrLangMode != OcrLangMode.Auto)
+            lines.Add("ocr_lang=" + ((int)ocrLangMode).ToString(CultureInfo.InvariantCulture));
+        if (ocrTranslateConfig != null)
+        {
+            if (ocrTranslateConfig.UserConsented)
+                lines.Add("ocr_tr_consent=1");
+            if (!string.IsNullOrEmpty(ocrTranslateConfig.TargetLangCode))
+                lines.Add("ocr_tr_target=" + ocrTranslateConfig.TargetLangCode.Replace("\r", "").Replace("\n", "").Trim());
+            if (!string.IsNullOrEmpty(ocrTranslateConfig.CustomEndpointUrl))
+                lines.Add("ocr_tr_endpoint=" + ocrTranslateConfig.CustomEndpointUrl.Replace("\r", "").Replace("\n", "").Trim());
+        }
+        return lines.Count > 0 ? String.Join(Environment.NewLine, lines.ToArray()) : "";
+    }
+
+    bool TryParseOcrOptionLine(string line)
+    {
+        if (string.IsNullOrEmpty(line)) return false;
+        if (line.StartsWith("ocr_lang=", StringComparison.Ordinal))
+        {
+            int v;
+            if (Int32.TryParse(line.Substring(9).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v) && v >= 0 && v <= 3)
+                ocrLangMode = (OcrLangMode)v;
+            return true;
+        }
+        if (line.StartsWith("ocr_tr_consent=", StringComparison.Ordinal))
+        {
+            ocrTranslateConfig.UserConsented = (line.Substring(15).Trim() == "1");
+            return true;
+        }
+        if (line.StartsWith("ocr_tr_target=", StringComparison.Ordinal))
+        {
+            string t = line.Substring(14).Trim();
+            if (t.Length >= 2 && t.Length <= 16) ocrTranslateConfig.TargetLangCode = t;
+            return true;
+        }
+        if (line.StartsWith("ocr_tr_endpoint=", StringComparison.Ordinal))
+        {
+            string ep = line.Substring(16).Trim();
+            if (ep.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || ep.Length == 0)
+                ocrTranslateConfig.CustomEndpointUrl = ep;
+            return true;
+        }
+        return false;
+    }
+
+    OcrPackStatus GetOcrPackStatusLive()
+    {
+        if (ocrNeuralBackend != null) return ocrNeuralBackend.GetPackStatus();
+        if (ocrPackLocator != null) return ocrPackLocator.GetStatus();
+        return OcrPackStatus.CreateDefaultPaths();
+    }
+
+    OcrPackStatus RescanOcrPackLive()
+    {
+        if (ocrNeuralBackend != null) return ocrNeuralBackend.Rescan();
+        if (ocrPackLocator != null) return ocrPackLocator.Rescan();
+        return OcrPackStatus.CreateDefaultPaths();
+    }
+
+    void OpenOcrFolderLive()
+    {
+        if (ocrNeuralBackend != null) ocrNeuralBackend.OpenOcrFolder();
+        else if (ocrPackLocator != null) ocrPackLocator.OpenOcrFolder();
+        else OcrCoordinator.OpenDefaultOcrFolder();
+    }
+
+    OcrTranslationConfig GetEffectiveTranslateConfig()
+    {
+        OcrTranslationConfig cfg = ocrTranslateConfig != null ? ocrTranslateConfig.Clone() : new OcrTranslationConfig();
+        if (string.IsNullOrEmpty(cfg.TargetLangCode))
+            cfg.TargetLangCode = OcrTranslationConfig.DefaultTargetForUiLang(lang);
+        return cfg;
+    }
+
+    void ApplyAndSaveTranslateConfig(OcrTranslationConfig cfg)
+    {
+        if (cfg == null) return;
+        ocrTranslateConfig = cfg.Clone();
+        SaveOptions();
+    }
+
+    SnipCallbacks BuildSnipCallbacks(SnipOverlayFormV2 ownerForm)
+    {
+        return new SnipCallbacks
+        {
+            RequestOcrAsync = delegate(Bitmap bmp, OcrLangMode mode, Action<OcrDocumentResult> done)
+            {
+                if (ocrCoordinator != null)
+                {
+                    ocrCoordinator.UiLangId = lang;
+                    ocrCoordinator.RecognizeAsync(bmp, mode, done, this);
+                }
+                else if (bmp != null)
+                {
+                    bmp.Dispose();
+                }
+            },
+            RequestTranslateAsync = delegate(OcrDocumentResult doc, string targetLang, Action<OcrDocumentResult> done)
+            {
+                OcrTranslationConfig cfg = GetEffectiveTranslateConfig();
+                if (!string.IsNullOrEmpty(targetLang)) cfg.TargetLangCode = targetLang;
+                if (!QuickTranslateClient.CanSendNetworkRequest(cfg))
+                {
+                    if (done != null) done(doc);
+                    return;
+                }
+                QuickTranslateClient.TranslateDocumentAsync(doc, cfg, lang, delegate(OcrDocumentResult tr, string err)
+                {
+                    if (done != null) done(tr ?? doc);
+                }, this);
+            },
+            RequestOpenOcrFolder = delegate { OpenOcrFolderLive(); },
+            RequestRescanOcrPack = delegate { return RescanOcrPackLive(); },
+            QueryOcrPackStatus = delegate { return GetOcrPackStatusLive(); },
+            GetTranslationConfig = delegate { return GetEffectiveTranslateConfig(); },
+            SaveTranslationConfig = delegate(OcrTranslationConfig cfg) { ApplyAndSaveTranslateConfig(cfg); },
+            RequestQrShare = delegate(Bitmap bmp, string fname) { LaunchQrShare(bmp, fname); },
+            RequestGifRecord = delegate(Rectangle rect) { LaunchGifRecorder(rect); },
+            RequestScrollCapture = delegate(Rectangle rect) { LaunchScrollingCapture(rect); },
+            RequestPinBitmap = delegate(Bitmap bmp, Point screenPt)
+            {
+                if (bmp == null) return;
+                try
+                {
+                    PinManager.PinBitmap(bmp, screenPt, lang);
+                    DailyStats.RecordCapture();
+                }
+                finally { bmp.Dispose(); }
+            },
+            RequestPinStickyNote = delegate(string noteText) { StickyNoteManager.CreateNewNote(noteText, lang); },
+            RequestToggleIncludePet = delegate
+            {
+                captureWithPet = !captureWithPet;
+                SaveOptions();
+                SyncStudio();
+                if (ownerForm != null && !ownerForm.IsDisposed) ownerForm.SetIncludePetInCapture(captureWithPet);
+            },
+            PlayShutterSound = delegate { effects.Play("tap"); }
+        };
+    }
+
+    SnipOverlayFormV2 CreateWiredSnipOverlay(Bitmap frozen, Rectangle vBounds, List<SnipWindowEntry> wins, bool editExisting)
+    {
+        var form = new SnipOverlayFormV2(frozen, vBounds, wins, lang, coat, studioTheme, captureWithPet, editExisting, null);
+        form.ToolbarRenderer = SnipToolbarRenderer.Render;
+        form.TooltipRenderer = SnipToolbarRenderer.DrawTooltip;
+        form.Callbacks = BuildSnipCallbacks(form);
+        form.OnInOverlayOcrRequested = delegate(SnipOverlayFormV2 overlay, Bitmap cropBmp, bool startTranslate)
+        {
+            if (overlay != null && !overlay.IsDisposed) overlay.Close();
+            OpenOcrInteractive(cropBmp, startTranslate, false);
+        };
+        return form;
+    }
+
+    Bitmap CaptureScreenForTool(out Rectangle vBounds, out List<SnipWindowEntry> winHierarchy)
     {
         // Flush any just-hidden Studio/Tray windows cleanly before BitBlt
         try { Application.DoEvents(); DesktopSense.DwmFlush(); } catch (Exception) { }
@@ -1414,8 +1611,8 @@ partial class DesktopCat : Form
 
         try
         {
-            winHierarchy = WindowSnapper.CaptureWindowHierarchy(Handle);
-            return SnipOverlayForm.CaptureVirtualScreen(out vBounds);
+            winHierarchy = SnipWindowSnapper.CaptureWindowHierarchy(Handle);
+            return SnipOverlayFormV2.CaptureVirtualScreen(out vBounds);
         }
         finally
         {
@@ -1431,20 +1628,15 @@ partial class DesktopCat : Form
         try
         {
             Rectangle vb;
-            List<SnapWindowEntry> wins;
+            List<SnipWindowEntry> wins;
             frozen = CaptureScreenForTool(out vb, out wins);
-            var form = new SnipOverlayForm(frozen, vb, wins, lang, coat, false);
+            SnipOverlayFormV2 form = CreateWiredSnipOverlay(frozen, vb, wins, false);
             frozen = null; // ownership transferred to form
-            form.OnOcrRequested = bmp => { RunOcrAsync(bmp); };
-            form.OnQrShareRequested = (bmp, fname) => { LaunchQrShare(bmp, fname); };
-            form.OnGifRecordRequested = rect => { LaunchGifRecorder(rect); };
-            form.OnScrollCaptureRequested = rect => { LaunchScrollingCapture(rect); };
-            form.OnShutterSound = delegate { effects.Play("tap"); };
             TrackCaptureOverlay(form);
             form.Show();
             form.Activate();
             if (startGifAfterSelect)
-                ShowCompanionBubble(lang == 0 ? "Chọn vùng rồi bấm GIF!" : "Select area then click GIF!", 3.0);
+                ShowCompanionBubble(SnipUiStrings.ForLang(lang).TipActionGif, 3.0);
         }
         catch (Exception)
         {
@@ -1457,11 +1649,8 @@ partial class DesktopCat : Form
         if (existing == null || test || IsDisposed) { if (existing != null) existing.Dispose(); return; }
         try
         {
-            var form = new SnipOverlayForm(existing, new Rectangle(0, 0, existing.Width, existing.Height), null, lang, coat, true);
+            SnipOverlayFormV2 form = CreateWiredSnipOverlay(existing, new Rectangle(0, 0, existing.Width, existing.Height), null, true);
             existing = null;
-            form.OnOcrRequested = bmp => { RunOcrAsync(bmp); };
-            form.OnQrShareRequested = (bmp, fname) => { LaunchQrShare(bmp, fname); };
-            form.OnShutterSound = delegate { effects.Play("tap"); };
             TrackToolWindow(form);
             form.Show();
             form.Activate();
@@ -1479,19 +1668,14 @@ partial class DesktopCat : Form
         try
         {
             Rectangle vb;
-            List<SnapWindowEntry> wins;
+            List<SnipWindowEntry> wins;
             frozen = CaptureScreenForTool(out vb, out wins);
-            var form = new SnipOverlayForm(frozen, vb, wins, lang, coat, false);
+            SnipOverlayFormV2 form = CreateWiredSnipOverlay(frozen, vb, wins, false);
             frozen = null;
-            form.OnOcrRequested = bmp => { RunOcrAsync(bmp); };
-            form.OnQrShareRequested = (bmp, fname) => { LaunchQrShare(bmp, fname); };
-            form.OnGifRecordRequested = rect => { LaunchGifRecorder(rect); };
-            form.OnScrollCaptureRequested = rect => { LaunchScrollingCapture(rect); };
-            form.OnShutterSound = delegate { effects.Play("tap"); };
             TrackCaptureOverlay(form);
             form.Show();
             form.Activate();
-            ShowCompanionBubble(lang == 0 ? "Khoanh chữ rồi bấm OCR!" : "Select text then click OCR!", 3.0);
+            ShowCompanionBubble(SnipUiStrings.ForLang(lang).TipActionOcr, 3.0);
         }
         catch (Exception)
         {
@@ -1499,27 +1683,67 @@ partial class DesktopCat : Form
         }
     }
 
-    void RunOcrAsync(Bitmap bmp)
+    void OpenOcrInteractive(Bitmap bmp, bool startTranslate, bool autoCopyOnOpen)
     {
         if (bmp == null) return;
-        ThreadPool.QueueUserWorkItem(delegate
+        if (test || IsDisposed) { bmp.Dispose(); return; }
+
+        if (ocrCoordinator == null)
         {
-            string err, txt;
-            try { txt = OfflineOcrEngine.RecognizeBitmap(bmp, out err); }
-            finally { bmp.Dispose(); }
-            SafeBeginInvoke(new Action(delegate
-            {
-                if (!string.IsNullOrEmpty(txt))
-                {
-                    DailyStats.RecordOcr();
-                    try { Clipboard.SetText(txt); } catch (Exception) { }
-                }
-                var dlg = new OcrResultDialog(txt, err, lang, noteTxt => { StickyNoteManager.CreateNewNote(noteTxt, lang); });
-                TrackToolWindow(dlg);
-                dlg.Show();
-                dlg.Activate();
-            }));
-        });
+            ocrPackLocator = new OcrPackLocator();
+            ocrNeuralBackend = new OcrNeuralBackend(ocrPackLocator);
+            ocrWinRtBackend = new WinRtOcrBackend(lang);
+            ocrCoordinator = new OcrCoordinator(ocrWinRtBackend, ocrNeuralBackend, ocrPackLocator, lang);
+        }
+        ocrCoordinator.UiLangId = lang;
+
+        Bitmap scanClone = null;
+        OcrInteractiveForm dlg = null;
+        try
+        {
+            scanClone = new Bitmap(bmp);
+            dlg = new OcrInteractiveForm(
+                sourceImage: bmp,
+                initialResult: null,
+                initialLangMode: ocrLangMode,
+                uiLangId: lang,
+                isDarkTheme: SnipThemePalette.DetectSystemDarkTheme(),
+                studioTheme: studioTheme,
+                dpi: GetMonitorDpi(Cursor.Position),
+                packStatus: GetOcrPackStatusLive(),
+                autoCopyOnOpen: autoCopyOnOpen,
+                onLanguageChanged: null,
+                onTranslateRequested: null,
+                onPinStickyNote: noteTxt => { StickyNoteManager.CreateNewNote(noteTxt, lang); },
+                onOpenOcrFolder: delegate { OpenOcrFolderLive(); },
+                onRescanOcrPack: delegate { return RescanOcrPackLive(); },
+                translationConfig: GetEffectiveTranslateConfig(),
+                onSaveTranslationConfig: cfg => { ApplyAndSaveTranslateConfig(cfg); },
+                coordinator: ocrCoordinator);
+        }
+        finally
+        {
+            bmp.Dispose();
+        }
+
+        dlg.SidePanelControl.LanguageModeChanged += delegate(OcrLangMode mode)
+        {
+            ocrLangMode = mode;
+            SaveOptions();
+        };
+        dlg.SetScanning(true);
+        TrackToolWindow(dlg);
+        dlg.Show();
+        dlg.Activate();
+
+        ocrCoordinator.RecognizeAsync(scanClone, ocrLangMode, delegate(OcrDocumentResult res)
+        {
+            if (dlg.IsDisposed) return;
+            if (res != null && res.HasText) DailyStats.RecordOcr();
+            dlg.ApplyResult(res, GetOcrPackStatusLive());
+            if (startTranslate && res != null && res.HasText)
+                dlg.RequestTranslate();
+        }, dlg);
     }
 
     void LaunchQrShare(Bitmap bmp, string fileName)
@@ -1552,35 +1776,73 @@ partial class DesktopCat : Form
 
     void LaunchScrollingCapture(Rectangle region)
     {
+        if (test || IsDisposed) return;
         if (Interlocked.CompareExchange(ref scrollCaptureBusy, 1, 0) != 0) return;
-        bool hidForScroll = !captureWithPet;
-        if (hidForScroll) Interlocked.Increment(ref captureHideRefCount);
-        ThreadPool.QueueUserWorkItem(delegate
+
+        int petHideApplied = 0;
+        Action<bool> setPetHidden = delegate(bool hide)
         {
-            Bitmap stitched = null;
-            try
+            if (captureWithPet) return;
+            if (hide)
             {
-                if (hidForScroll) Thread.Sleep(45);
-                stitched = ScrollingCaptureEngine.CaptureScrollingRegion(region);
+                if (Interlocked.CompareExchange(ref petHideApplied, 1, 0) == 0)
+                    Interlocked.Increment(ref captureHideRefCount);
             }
-            catch (Exception) { }
-            finally
+            else
             {
-                if (hidForScroll) Interlocked.Decrement(ref captureHideRefCount);
-                Interlocked.Exchange(ref scrollCaptureBusy, 0);
+                if (Interlocked.CompareExchange(ref petHideApplied, 0, 1) == 1)
+                    Interlocked.Decrement(ref captureHideRefCount);
             }
-            if (stitched != null)
+        };
+        Action releaseSession = delegate
+        {
+            setPetHidden(false);
+            Interlocked.Exchange(ref scrollCaptureBusy, 0);
+        };
+
+        var cb = new ScrollCaptureCallbacks
+        {
+            OnCaptureVisibilityRequested = setPetHidden,
+            OnCompleted = delegate(Bitmap stitched)
             {
-                Bitmap handed = stitched;
-                if (!SafeBeginInvoke(new Action(delegate { LaunchReAnnotate(handed); })))
-                    handed.Dispose();
+                releaseSession();
+                if (stitched != null) LaunchReAnnotate(stitched);
+            },
+            OnCancelled = delegate { releaseSession(); },
+            OnError = delegate(string err)
+            {
+                releaseSession();
+                if (!string.IsNullOrEmpty(err)) ShowCompanionBubble(err, 4.0);
             }
-        });
+        };
+
+        try
+        {
+            Point center = new Point(region.Left + region.Width / 2, region.Top + region.Height / 2);
+            var session = new ScrollCaptureSessionForm(
+                region,
+                cb,
+                lang,
+                SnipThemePalette.DetectSystemDarkTheme(),
+                studioTheme,
+                GetMonitorDpi(center));
+            session.FormClosed += delegate { releaseSession(); };
+            TrackToolWindow(session);
+            session.Show();
+        }
+        catch (Exception)
+        {
+            releaseSession();
+        }
     }
 
     void LaunchCaptureHistory()
     {
-        var h = new CaptureHistoryForm(lang, bmp => { LaunchReAnnotate(bmp); }, (bmp, fn) => { LaunchQrShare(bmp, fn); });
+        var h = new CaptureHistoryForm(
+            lang,
+            bmp => { LaunchReAnnotate(bmp); },
+            (bmp, fn) => { LaunchQrShare(bmp, fn); },
+            bmp => { OpenOcrInteractive(bmp, false, false); });
         TrackToolWindow(h);
         h.Show();
         h.Activate();
@@ -1592,7 +1854,7 @@ partial class DesktopCat : Form
         Bitmap frozen = null;
         try
         {
-            Rectangle vb; List<SnapWindowEntry> _;
+            Rectangle vb; List<SnipWindowEntry> _;
             frozen = CaptureScreenForTool(out vb, out _);
             var cp = new ColorPickerOverlay(frozen, vb, lang);
             frozen = null;
@@ -1611,7 +1873,7 @@ partial class DesktopCat : Form
         Bitmap frozen = null;
         try
         {
-            Rectangle vb; List<SnapWindowEntry> _;
+            Rectangle vb; List<SnipWindowEntry> _;
             frozen = CaptureScreenForTool(out vb, out _);
             var pr = new PixelRulerOverlay(frozen, vb, lang);
             frozen = null;
@@ -2778,13 +3040,19 @@ partial class DesktopCat : Form
                 throw new InvalidDataException("TrayCatMenu per-pixel alpha or 12-hero expansion snapshot invalid!");
         }
 
-        // 8. Verify ALL Suite Subsystems + Full Windows Cursor Pack (.ani / 13 OCR_* / Scroll Cue) + Donate VietQR
+        // 8. Verify ALL Suite Subsystems (incl. Snip V2 + Two-Tier OCR) + Full Windows Cursor Pack (.ani / 13 OCR_* / Scroll Cue) + Donate VietQR
         QrCodeEncoder.RunSelfTest();
         DonateInfo.RunSelfTest();
         Gif89aEncoder.RunSelfTest();
-        VectorAnnotationEngine.RunSelfTest();
-        ScrollingCaptureEngine.RunSelfTest();
-        OfflineOcrEngine.RunSelfTest();
+        SnipContractsSelfTest.Run();
+        SnipIcons.RunSelfTest();
+        SnipToolbarRenderer.RunSelfTest();
+        SnipAnnotationEngineV2.RunSelfTest();
+        SnipOverlayFormV2.RunSelfTest();
+        ScrollCaptureEngineV2.RunSelfTest();
+        ScrollCaptureSessionForm.RunSelfTest();
+        OcrCoreSelfTest.Run();
+        OcrNeuralBackend.RunSelfTest();
         PixelRulerOverlay.RunSelfTest();
         ClipboardHistoryMonitor.RunSelfTest();
         PomodoroManager.RunSelfTest();
@@ -3280,6 +3548,10 @@ partial class DesktopCat : Form
             if (spotlight != null) { spotlight.Dispose(); spotlight = null; }
             if (magnifier != null) { magnifier.Dispose(); magnifier = null; }
             if (presHud != null) { presHud.Dispose(); presHud = null; }
+            if (ocrNeuralBackend != null) { ocrNeuralBackend.Dispose(); ocrNeuralBackend = null; }
+            ocrCoordinator = null;
+            ocrWinRtBackend = null;
+            ocrPackLocator = null;
             if (sysEventsHooked)
             {
                 sysEventsHooked = false;
@@ -3295,6 +3567,8 @@ partial class DesktopCat : Form
             CursorToys.Restore();
             PinManager.OnReAnnotateRequested = null;
             PinManager.OnQrShareRequested = null;
+            PinManager.OnOcrRequested = null;
+            PinManager.OnTranslateRequested = null;
             StickyNoteManager.OnTaskCheckedFireworks = null;
             if (joinedCleanly) effects.Dispose();
             tray.Visible = false;
@@ -3674,8 +3948,14 @@ partial class DesktopCat : Form
             using (var s5sd = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Voltpaw, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 4, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 1, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 5, true, 1))
                 s5sd.Save(Path.Combine(outDir, "studio_tab5_support_swift_dark_ja.png"), ImageFormat.Png);
         }
-        using (var snipDemo = SnipOverlayForm.RenderToolbarDemoSnapshot(Characters.Snowball))
+        using (var snipDemo = RenderV2SnipEditorDemo(Characters.Snowball))
             snipDemo.Save(Path.Combine(outDir, "snip_editor_demo.png"), ImageFormat.Png);
+        using (var tbDemo = SnipToolbarRenderer.RenderDemoComparison(Characters.Snowball, 1.25f))
+            tbDemo.Save(Path.Combine(outDir, "snip_v2_toolbar_showcase.png"), ImageFormat.Png);
+        using (var scDemo = RenderV2ScrollPreviewComparison())
+            scDemo.Save(Path.Combine(outDir, "snip_v2_scroll_preview.png"), ImageFormat.Png);
+        using (var ocrDemo = RenderV2OcrOverlayComparison())
+            ocrDemo.Save(Path.Combine(outDir, "snip_v2_ocr_overlay.png"), ImageFormat.Png);
 
         // 8. Custom Cat-Eared Popover Tray Menu previews (Light + Dark + White-Fur Snowball + 12-Hero 4x3 strip)
         using (var tm = new TrayCatMenu())
@@ -4089,6 +4369,270 @@ partial class DesktopCat : Form
         }
     }
 
+    static Bitmap RenderV2SnipEditorDemo(int coatId)
+    {
+        const float dpi = 1.25f;
+        const int w = 1120;
+        const int halfH = 448;
+        const int totalH = halfH * 2;
+        var sheet = new Bitmap(w, totalH, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(sheet))
+        using (var petBadge = StudioWindow.RenderRoundPortrait(coatId, 56))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            DrawV2SnipDemoHalf(g, new Rectangle(0, 0, w, halfH), false, dpi, petBadge);
+            DrawV2SnipDemoHalf(g, new Rectangle(0, halfH, w, halfH), true, dpi, petBadge);
+
+            using (var sep = new Pen(Color.FromArgb(140, 120, 120, 130), 2f))
+                g.DrawLine(sep, 0, halfH, w, halfH);
+        }
+        return sheet;
+    }
+
+    static void DrawV2SnipDemoHalf(Graphics g, Rectangle band, bool darkMode, float dpi, Bitmap petBadge)
+    {
+        SnipThemePalette pal = SnipThemePalette.Create(darkMode, 0);
+        Color desktopBg = darkMode ? Color.FromArgb(255, 22, 24, 32) : Color.FromArgb(255, 236, 233, 226);
+        using (var bg = new SolidBrush(desktopBg))
+            g.FillRectangle(bg, band);
+
+        Rectangle selRect = new Rectangle(band.X + 100, band.Y + 42, band.Width - 200, 250);
+        using (var content = new Bitmap(selRect.Width, selRect.Height, PixelFormat.Format32bppArgb))
+        using (var eng = new SnipAnnotationEngineV2())
+        {
+            using (var cg = Graphics.FromImage(content))
+            {
+                cg.SmoothingMode = SmoothingMode.AntiAlias;
+                cg.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+                cg.Clear(darkMode ? Color.FromArgb(255, 30, 32, 46) : Color.FromArgb(255, 252, 250, 246));
+                using (var cardBg = new SolidBrush(darkMode ? Color.FromArgb(255, 39, 42, 58) : Color.FromArgb(255, 242, 245, 250)))
+                using (var cardBorder = new Pen(darkMode ? Color.FromArgb(255, 64, 68, 88) : Color.FromArgb(255, 212, 218, 228), 1f))
+                {
+                    cg.FillRectangle(cardBg, 18, 46, content.Width - 36, 134);
+                    cg.DrawRectangle(cardBorder, 18, 46, content.Width - 36, 134);
+                }
+                using (var fTitle = new Font("Segoe UI", 16f, FontStyle.Bold, GraphicsUnit.Pixel))
+                using (var fCode = new Font("Consolas", 13.5f, FontStyle.Regular, GraphicsUnit.Pixel))
+                using (var brTitle = new SolidBrush(darkMode ? Color.FromArgb(255, 240, 238, 235) : Color.FromArgb(255, 34, 32, 30)))
+                using (var brCode = new SolidBrush(darkMode ? Color.FromArgb(255, 206, 214, 232) : Color.FromArgb(255, 36, 42, 56)))
+                {
+                    string hdr = darkMode
+                        ? "MyCursorPet Snip V2 — Dark Mode · Privacy Brush Mosaic + Minimalist 1-Row Toolbar"
+                        : "MyCursorPet Snip V2 — Light Mode · Tiếng Việt đủ dấu (ệ, ộ, ữ, ẳ, đ) & 中文";
+                    cg.DrawString(hdr, fTitle, brTitle, 20, 14);
+                    cg.DrawString("API Token : sk-live-9876543210-SENSITIVE-TOKEN", fCode, brCode, 34, 66);
+                    cg.DrawString("Hotline   : 0912-345-678 · Nguyễn Thị Minh Nguyệt (系统测试)", fCode, brCode, 34, 102);
+                    cg.DrawString("Status    : Offline Two-Tier OCR · Manual Drop-In Folder (<AppDir>\\ocr\\)", fCode, brCode, 34, 138);
+                }
+            }
+
+            if (!darkMode)
+            {
+                eng.Add(new SnipAnnotationItem
+                {
+                    Kind = SnipAnnotationKind.BrushMosaic,
+                    Points = new List<PointF> { new PointF(132, 74), new PointF(260, 74), new PointF(405, 74) },
+                    BrushRadius = 13f,
+                    StrokeWidth = 4f
+                }, selRect);
+                eng.Add(new SnipAnnotationItem
+                {
+                    Kind = SnipAnnotationKind.RectBlur,
+                    Start = new PointF(126, 98),
+                    End = new PointF(222, 122),
+                    StrokeWidth = 4f
+                }, selRect);
+                eng.Add(new SnipAnnotationItem
+                {
+                    Kind = SnipAnnotationKind.RoundRect,
+                    Start = new PointF(24, 52),
+                    End = new PointF(content.Width - 24, 174),
+                    Color = SnipThemePalette.AnnotationColors[1],
+                    StrokeWidth = 3f
+                }, selRect);
+                eng.Add(new SnipAnnotationItem
+                {
+                    Kind = SnipAnnotationKind.CurvedArrow,
+                    Start = new PointF(765, 206),
+                    End = new PointF(572, 114),
+                    ControlPoint = new PointF(712, 120),
+                    HasCustomControlPoint = true,
+                    Color = SnipThemePalette.AnnotationColors[0],
+                    StrokeWidth = 3.5f
+                }, selRect);
+                eng.Add(new SnipAnnotationItem
+                {
+                    Kind = SnipAnnotationKind.StepNumber,
+                    Start = new PointF(792, 206),
+                    End = new PointF(792, 206),
+                    Color = SnipThemePalette.AnnotationColors[0],
+                    StrokeWidth = 3f
+                }, selRect);
+                eng.Add(new SnipAnnotationItem
+                {
+                    Kind = SnipAnnotationKind.TextOutlined,
+                    Start = new PointF(26, 192),
+                    Color = SnipThemePalette.AnnotationColors[4],
+                    FontSize = 16.5f,
+                    Text = "Cọ Mosaic · Mũi tên cong · Không nút Chọn thừa"
+                }, selRect);
+            }
+            else
+            {
+                eng.Add(new SnipAnnotationItem
+                {
+                    Kind = SnipAnnotationKind.RectMosaic,
+                    Start = new PointF(126, 62),
+                    End = new PointF(430, 86),
+                    StrokeWidth = 4f
+                }, selRect);
+                eng.Add(new SnipAnnotationItem
+                {
+                    Kind = SnipAnnotationKind.Highlighter,
+                    Points = new List<PointF> { new PointF(128, 112), new PointF(556, 112) },
+                    Color = SnipThemePalette.AnnotationColors[2],
+                    StrokeWidth = 4f
+                }, selRect);
+                eng.Add(new SnipAnnotationItem
+                {
+                    Kind = SnipAnnotationKind.Arrow,
+                    Start = new PointF(756, 204),
+                    End = new PointF(582, 118),
+                    Color = SnipThemePalette.AnnotationColors[3],
+                    StrokeWidth = 3.5f
+                }, selRect);
+                eng.Add(new SnipAnnotationItem
+                {
+                    Kind = SnipAnnotationKind.StepNumber,
+                    Start = new PointF(784, 206),
+                    End = new PointF(784, 206),
+                    Color = SnipThemePalette.AnnotationColors[1],
+                    StrokeWidth = 3f
+                }, selRect);
+                eng.Add(new SnipAnnotationItem
+                {
+                    Kind = SnipAnnotationKind.TextCard,
+                    Start = new PointF(26, 188),
+                    Color = SnipThemePalette.AnnotationColors[1],
+                    FontSize = 16f,
+                    Text = "Dark Mode · 4K Cached Privacy · Live Theme Sync"
+                }, selRect);
+            }
+
+            using (var comp = eng.RenderComposite(content, null, -1, dpi))
+                g.DrawImageUnscaled(comp, selRect.X, selRect.Y);
+        }
+
+        // Scrim outside selection region
+        using (var scrim = new SolidBrush(pal.Scrim))
+        {
+            g.FillRectangle(scrim, band.X, band.Y, band.Width, selRect.Top - band.Y);
+            g.FillRectangle(scrim, band.X, selRect.Bottom, band.Width, band.Bottom - selRect.Bottom);
+            g.FillRectangle(scrim, band.X, selRect.Top, selRect.Left - band.X, selRect.Height);
+            g.FillRectangle(scrim, selRect.Right, selRect.Top, band.Right - selRect.Right, selRect.Height);
+        }
+
+        // Selection frame, 8 DPI-scaled handles, and clean size caption
+        using (var border = new Pen(pal.SelectionBorder, 1.5f * dpi))
+            g.DrawRectangle(border, selRect.X, selRect.Y, selRect.Width, selRect.Height);
+
+        float hs = 8f * dpi;
+        PointF[] handles =
+        {
+            new PointF(selRect.Left, selRect.Top), new PointF(selRect.Left + selRect.Width * 0.5f, selRect.Top),
+            new PointF(selRect.Right, selRect.Top), new PointF(selRect.Right, selRect.Top + selRect.Height * 0.5f),
+            new PointF(selRect.Right, selRect.Bottom), new PointF(selRect.Left + selRect.Width * 0.5f, selRect.Bottom),
+            new PointF(selRect.Left, selRect.Bottom), new PointF(selRect.Left, selRect.Top + selRect.Height * 0.5f)
+        };
+        using (var hf = new SolidBrush(pal.HandleFill))
+        using (var hb = new Pen(pal.HandleBorder, 1.75f * dpi))
+        {
+            for (int i = 0; i < handles.Length; i++)
+            {
+                var hr = new RectangleF(handles[i].X - hs * 0.5f, handles[i].Y - hs * 0.5f, hs, hs);
+                g.FillEllipse(hf, hr);
+                g.DrawEllipse(hb, hr);
+            }
+        }
+
+        using (var dimF = new Font("Segoe UI", 11.5f * dpi, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var dimBr = new SolidBrush(Color.White))
+            g.DrawString(string.Format("{0} × {1} px", selRect.Width, selRect.Height), dimF, dimBr, selRect.Left + 2f, selRect.Top - 22f * dpi);
+
+        var st = new SnipToolbarState
+        {
+            ActiveGroup = darkMode ? SnipPrimaryGroup.Privacy : SnipPrimaryGroup.Shape,
+            ShapeVar = SnipShapeVariant.RoundRect,
+            PrivacyVar = SnipPrivacyVariant.BrushMosaic,
+            StrokeStep = 1,
+            ColorIndex = darkMode ? 1 : 0,
+            NextStepNumber = 2,
+            CanUndo = true,
+            CanRedo = false,
+            IncludePetInCapture = !darkMode,
+            IsDarkTheme = darkMode,
+            StudioTheme = 0,
+            Dpi = dpi,
+            LangId = 0
+        };
+        SnipToolbarLayout pre = SnipToolbarRenderer.ComputeLayout(st, selRect, band);
+        SnipToolbarHit tipHit = new SnipToolbarHit();
+        Point hoverPt = Point.Empty;
+        for (int i = 0; i < pre.MainItems.Count; i++)
+        {
+            if (pre.MainItems[i].Kind == SnipToolbarHitKind.Action && pre.MainItems[i].Action == SnipActionId.Ocr)
+            {
+                tipHit = pre.MainItems[i];
+                hoverPt = new Point((int)Math.Round(tipHit.Bounds.X + tipHit.Bounds.Width * 0.5f), (int)Math.Round(tipHit.Bounds.Y + tipHit.Bounds.Height * 0.5f));
+                break;
+            }
+        }
+        SnipToolbarLayout layout = SnipToolbarRenderer.Render(g, st, selRect, band, hoverPt, false, petBadge);
+        if (!tipHit.IsEmpty)
+            SnipToolbarRenderer.DrawTooltip(g, tipHit, st, band, layout);
+    }
+
+    static Bitmap RenderV2ScrollPreviewComparison()
+    {
+        using (var light = ScrollCaptureSessionForm.RenderPreviewDemo(false, 1.25f, ScrollCaptureMode.AutoScroll, 0, 0))
+        using (var dark = ScrollCaptureSessionForm.RenderPreviewDemo(true, 1.25f, ScrollCaptureMode.ManualScroll, 0, 0))
+        {
+            int gap = 24;
+            int w = light.Width + dark.Width + gap * 3;
+            int h = Math.Max(light.Height, dark.Height) + gap * 2;
+            var sheet = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(sheet))
+            {
+                g.Clear(Color.FromArgb(255, 232, 229, 222));
+                g.DrawImageUnscaled(light, gap, gap);
+                g.DrawImageUnscaled(dark, gap * 2 + light.Width, gap);
+            }
+            return sheet;
+        }
+    }
+
+    static Bitmap RenderV2OcrOverlayComparison()
+    {
+        using (var light = OcrInteractiveForm.RenderDemoShowcase(false, 1.25f))
+        using (var dark = OcrInteractiveForm.RenderDemoShowcase(true, 1.25f))
+        {
+            int gap = 16;
+            int w = Math.Max(light.Width, dark.Width) + gap * 2;
+            int h = light.Height + dark.Height + gap * 3;
+            var sheet = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(sheet))
+            {
+                g.Clear(Color.FromArgb(255, 28, 30, 38));
+                g.DrawImageUnscaled(light, (w - light.Width) / 2, gap);
+                g.DrawImageUnscaled(dark, (w - dark.Width) / 2, gap * 2 + light.Height);
+            }
+            return sheet;
+        }
+    }
+
     // Started through a launcher that exits, so the watchdog has no live parent and survives "End process tree" (taskkill /T).
     static void StartGuard()
     {
@@ -4130,6 +4674,9 @@ partial class DesktopCat : Form
     {
         try
         {
+            if (args.Length >= 1 && args[0] == "--ocr-worker")
+                return OcrNeuralWorkerHost.RunWorkerMain(args);
+
             try { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
             catch (EntryPointNotFoundException) { SetProcessDPIAware(); }
 

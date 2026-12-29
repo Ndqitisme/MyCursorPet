@@ -1522,5 +1522,7 @@ sealed class Locale
             for (int ci = 0; ci < twCheck[ti].Length; ci++)
                 if (simplifiedForbidden.IndexOf(twCheck[ti][ci]) >= 0)
                     throw new InvalidOperationException("Simplified char '" + twCheck[ti][ci] + "' leaked into zh-TW string: " + twCheck[ti]);
+
+        SnipUiStrings.VerifyAll();
     }
 }
