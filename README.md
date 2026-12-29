@@ -128,7 +128,7 @@ git push origin v1.2.0
 ## Thao tác & Phím tắt
 
 - **Khay hệ thống:** nhấp 1 lần mở menu tai mèo nhanh; nhấp đúp mở bảng điều khiển Studio.
-- **Trong bảng điều khiển Studio:** `← / →` đổi nhân vật, `1–5` chuyển tab, `Space` vỗ tay, `B` bật/tắt khung xương 3D, `Esc` ẩn bảng, nhấp đúp sân khấu 3D để đặt lại góc nhìn; kéo-thả tệp `.petpack` trực tiếp vào cửa sổ để áp dụng.
+- **Trong bảng điều khiển Studio:** `← / →` đổi nhân vật, `1–6` chuyển tab, `Space` vỗ tay, `B` bật/tắt khung xương 3D, `Esc` ẩn bảng, nhấp đúp sân khấu 3D để đặt lại góc nhìn; kéo-thả tệp `.petpack` trực tiếp vào cửa sổ để áp dụng.
 
 Mọi phím tắt toàn cục đều sửa được: mở **Studio → Cài đặt → Phím tắt**, bấm vào ô phím, sau đó nhấn tổ hợp mới (cần có `Ctrl` hoặc `Alt`). Nút mũi tên cạnh ô trả phím về mặc định. Ô màu đỏ là phím đang bị ứng dụng khác giữ.
 
@@ -185,7 +185,8 @@ src/
   Hotkeys.cs           Bảng 13 phím tắt toàn cục, kiểm tra trùng và lưu tùy chỉnh
   DailyStats.cs        Thống kê hoạt động hàng ngày
   Locale.cs            Bản địa hóa 6 ngôn ngữ (vi, en, zh-CN, zh-TW, ja, ko)
-  StudioWindow.cs      Bảng điều khiển Studio 5 tab, Look Studio, bộ ghi phím tắt, 3 chủ đề Sáng/Tối
+  DonateInfo.cs        Thông tin ủng hộ (Wise/Remitly, SWIFT) và trình tạo mã VietQR ngoại tuyến
+  StudioWindow.cs      Bảng điều khiển Studio 6 tab (kèm tab Ủng hộ), Look Studio, bộ ghi phím tắt, 3 chủ đề Sáng/Tối
   TrayCatMenu.cs       Menu khay hệ thống bo góc tai mèo per-pixel alpha (5 nhóm nhân vật)
   app.manifest         Khai báo PerMonitorV2 DPI awareness
 sounds/                15 tệp âm thanh WAV nhúng vào tệp thực thi khi biên dịch
@@ -194,10 +195,30 @@ web/
   WebPet.cs            Cầu nối lõi cho trình duyệt
   PetFrame.cs          Dựng từng khung hình từ mã lõi trong src/, dùng chung với bản macOS
   Drawing.cs           Thay System.Drawing bằng danh sách lệnh vẽ, dùng chung với bản macOS
-  wwwroot/             pet.js (thẻ nhúng), worker.js (chạy nền), index.html (trang xem thử)
+  wwwroot/             pet.js (thẻ nhúng), worker.js (chạy nền), index.html (trang xem thử), donate.html (trang ủng hộ)
   build.ps1            Dựng dist\web
 build.ps1              Kịch bản biên dịch một lệnh bằng csc.exe
 ```
+
+## Ủng hộ dự án
+
+MyCursorPet 3D được phát triển độc lập và phát hành miễn phí. Bạn có thể mở trực tiếp tab **Ủng hộ** trong bảng điều khiển **Studio** (kèm nút sao chép nhanh từng dòng và mã VietQR ngoại tuyến) hoặc mở trang [web/wwwroot/donate.html](web/wwwroot/donate.html).
+
+### Donate via Wise / Remitly (Vietnam Bank Transfer)
+- **Currency:** VND (Vietnamese Dong)
+- **Account Holder Name:** NGUYEN DUC QUI
+- **Bank Name:** VietinBank
+- **Account Number:** `106875866606`
+- **City / Country (if required):** Tay Ninh, Vietnam
+
+### SWIFT (International Wire Transfer)
+- **Beneficiary Name:** NGUYEN DUC QUI
+- **Beneficiary Address:** Duc Hoa, Tay Ninh, Vietnam
+- **Account Number:** `106875866606`
+- **Bank Name:** Vietnam Joint Stock Commercial Bank for Industry and Trade (VietinBank)
+- **Branch:** Duc Hoa Branch
+- **SWIFT / BIC Code:** `ICBVVNVX`
+- **Bank Address:** 108 Tran Hung Dao Street, Hoan Kiem District, Hanoi, Vietnam
 
 ## Bản quyền & Ghi công
 
@@ -218,4 +239,5 @@ build.ps1              Kịch bản biên dịch một lệnh bằng csc.exe
   powershell -ExecutionPolicy Bypass -File .\build.ps1 -Test
   ```
 - **Shortcuts:** `Ctrl+Alt+P` Studio · `Alt+X` pause/restore · `Alt+S/C/R/L/K/N` and `Ctrl+Alt+T/O/D/M` quick tools, all editable in Studio → Settings → Hotkeys · continuous `0–100%` volume slider · UI available in 6 languages (`vi`, `en`, `zh-CN`, `zh-TW`, `ja`, `ko`).
+- **Support / Donate:** Open **Studio → Support** (1-click copy & offline VietQR) or [web/wwwroot/donate.html](web/wwwroot/donate.html) for Wise / Remitly (VND · VietinBank · `106875866606` · `NGUYEN DUC QUI`) and SWIFT (`ICBVVNVX`) details.
 - **Notices:** See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Fan-tribute characters are for personal, non-commercial use only.

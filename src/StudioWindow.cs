@@ -182,6 +182,7 @@ sealed class StudioWindow : Form
     GraphicsPath stageClipPath;
     Bitmap customThumb;
     Bitmap staticCache;
+    Bitmap vietQrBmp;
     bool staticDirty = true;
     string customThumbPath = "";
     PetLookOptions roundBadgeLook;
@@ -194,14 +195,17 @@ sealed class StudioWindow : Form
     };
 
     string cachedFontFamily = "";
-    Font titleFont, badgeFont, btnFont, secFont, nameFont, subFont, chipFont, tabFont, itemFont, noteFont, tinyFont;
+    Font titleFont, badgeFont, btnFont, secFont, nameFont, subFont, chipFont, tabFont, itemFont, noteFont, tinyFont, monoFont;
     StringFormat fmtL, fmtC, fmtR, fmtWrap;
 
     float dpi = 1f;
     bool dark;
-    int activeTab;        // 0 = Characters, 1 = Cursor, 2 = Actions & Toys, 3 = Settings, 4 = Tools
+    int activeTab;        // 0 = Characters, 1 = Cursor, 2 = Actions & Toys, 3 = Settings, 4 = Tools, 5 = Support
     int activeGroup = Characters.GroupOf(Characters.Solalion);  // 0 = Cats, 1 = Chiikawa, 2 = SLOP, 3 = Heroes, 4 = Wild
     int activeActionPage; // 0 = Classic (16), 1 = Advanced 3D (12), 2 = Triggers (8)
+    int activeDonatePage; // 0 = Wise/Remitly + VietQR, 1 = SWIFT
+    string copiedDonateKey = "";
+    double copiedDonateUntil;
     internal int ActiveGroup { get { return activeGroup; } }
     string hoverTag = "";
     int hoverIndex = -1;
@@ -456,9 +460,10 @@ sealed class StudioWindow : Form
         subFont = new Font(ff, 11.3f, FontStyle.Regular, GraphicsUnit.Pixel);
         chipFont = new Font(ff, 11.1f, FontStyle.Bold, GraphicsUnit.Pixel);
         tinyFont = new Font(ff, 10.2f, FontStyle.Bold, GraphicsUnit.Pixel);
-        tabFont = new Font(ff, 13f, FontStyle.Bold, GraphicsUnit.Pixel);
+        tabFont = new Font(ff, 12.1f, FontStyle.Bold, GraphicsUnit.Pixel);
         itemFont = new Font(ff, 11.5f, FontStyle.Bold, GraphicsUnit.Pixel);
         noteFont = new Font(ff, 10.6f, FontStyle.Regular, GraphicsUnit.Pixel);
+        monoFont = new Font("Consolas", 11.8f, FontStyle.Bold, GraphicsUnit.Pixel);
         fmtL = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
         fmtC = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
         fmtR = new StringFormat(StringFormatFlags.NoWrap) { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center };
@@ -478,6 +483,7 @@ sealed class StudioWindow : Form
         if (tabFont != null) { tabFont.Dispose(); tabFont = null; }
         if (itemFont != null) { itemFont.Dispose(); itemFont = null; }
         if (noteFont != null) { noteFont.Dispose(); noteFont = null; }
+        if (monoFont != null) { monoFont.Dispose(); monoFont = null; }
         if (fmtL != null) { fmtL.Dispose(); fmtL = null; }
         if (fmtC != null) { fmtC.Dispose(); fmtC = null; }
         if (fmtR != null) { fmtR.Dispose(); fmtR = null; }
@@ -623,6 +629,7 @@ sealed class StudioWindow : Form
             stageTimer.Dispose();
             DisposeFonts();
             if (staticCache != null) { staticCache.Dispose(); staticCache = null; }
+            if (vietQrBmp != null) { vietQrBmp.Dispose(); vietQrBmp = null; }
             if (stageClipPath != null) { stageClipPath.Dispose(); stageClipPath = null; }
             if (previewCat != null) { previewCat.Dispose(); previewCat = null; }
             if (miniThumbCat != null) { miniThumbCat.Dispose(); miniThumbCat = null; }
@@ -815,7 +822,7 @@ sealed class StudioWindow : Form
             e.Handled = true;
             return;
         }
-        if (e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D5)
+        if (e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D6)
         {
             activeTab = (int)(e.KeyCode - Keys.D1);
             hotkeyWarning = "";
@@ -854,6 +861,11 @@ sealed class StudioWindow : Form
             showcaseIdx = (showcaseIdx + 1) % ShowcaseActions.Length;
             showcaseNextAt = now + 2.4;
             TriggerShowcaseStep(showcaseIdx);
+        }
+        if (copiedDonateKey != "" && now >= copiedDonateUntil)
+        {
+            copiedDonateKey = "";
+            MarkStaticDirty();
         }
         StepPreview(now, dt);
         if (staticDirty) Invalidate();
@@ -1025,6 +1037,88 @@ sealed class StudioWindow : Form
             new PointF(cx - 2.2f, cy - 2.2f)
         };
         using (var br = new SolidBrush(col)) g.FillPolygon(br, head);
+    }
+
+    Bitmap GetVietQrBitmap()
+    {
+        if (vietQrBmp == null)
+        {
+            bool[,] mod = QrCodeEncoder.EncodeText(DonateInfo.VietQrPayload);
+            vietQrBmp = QrCodeEncoder.RenderBitmap(mod, 4, 4);
+        }
+        return vietQrBmp;
+    }
+
+    static void DrawCopyIcon(Graphics g, float cx, float cy, Color col)
+    {
+        using (var pn = new Pen(col, 1.35f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+        using (var front = RoundedRect(new RectangleF(cx - 2.2f, cy - 2.0f, 7.2f, 7.6f), 1.6f))
+        {
+            g.DrawPath(pn, front);
+            g.DrawLine(pn, cx - 2.2f, cy + 2.8f, cx - 4.4f, cy + 2.8f);
+            g.DrawLine(pn, cx - 4.4f, cy + 2.8f, cx - 4.4f, cy - 4.8f);
+            g.DrawLine(pn, cx - 4.4f, cy - 4.8f, cx + 2.4f, cy - 4.8f);
+            g.DrawLine(pn, cx + 2.4f, cy - 4.8f, cx + 2.4f, cy - 2.0f);
+        }
+    }
+
+    static void DrawCheckIcon(Graphics g, float cx, float cy, Color col)
+    {
+        using (var pn = new Pen(col, 1.75f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            g.DrawLines(pn, new[] { new PointF(cx - 4.8f, cy + 0.3f), new PointF(cx - 1.4f, cy + 3.6f), new PointF(cx + 5.0f, cy - 3.4f) });
+    }
+
+    static void DrawDownloadIcon(Graphics g, float cx, float cy, Color col)
+    {
+        using (var pn = new Pen(col, 1.45f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+        {
+            g.DrawLine(pn, cx, cy - 4.8f, cx, cy + 1.8f);
+            g.DrawLines(pn, new[] { new PointF(cx - 3.0f, cy - 1.0f), new PointF(cx, cy + 2.0f), new PointF(cx + 3.0f, cy - 1.0f) });
+            g.DrawLines(pn, new[] { new PointF(cx - 5.2f, cy + 2.2f), new PointF(cx - 5.2f, cy + 4.8f), new PointF(cx + 5.2f, cy + 4.8f), new PointF(cx + 5.2f, cy + 2.2f) });
+        }
+    }
+
+    void CopyDonateValue(string text, string key)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        try { Clipboard.SetText(text); } catch (Exception) { }
+        copiedDonateKey = key;
+        copiedDonateUntil = watch.Elapsed.TotalSeconds + 1.7;
+        MarkStaticDirty();
+    }
+
+    void SaveVietQrPng()
+    {
+        bool wasTop = TopMost;
+        try
+        {
+            SetTopMost(false);
+            using (var sfd = new SaveFileDialog())
+            {
+                sfd.Filter = "PNG Image|*.png";
+                sfd.FileName = "MyCursorPet-VietQR-VietinBank-" + DonateInfo.AccountNumber + ".png";
+                if (sfd.ShowDialog(this) == DialogResult.OK)
+                {
+                    try
+                    {
+                        bool[,] mod = QrCodeEncoder.EncodeText(DonateInfo.VietQrPayload);
+                        using (var hiRes = QrCodeEncoder.RenderBitmap(mod, 12, 4))
+                            hiRes.Save(sfd.FileName, ImageFormat.Png);
+                        copiedDonateKey = "saveQr";
+                        copiedDonateUntil = watch.Elapsed.TotalSeconds + 1.9;
+                        MarkStaticDirty();
+                    }
+                    catch (Exception)
+                    {
+                        CaptureStore.ShowSaveError(this, current.Lang);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (!IsDisposed) SetTopMost(wasTop);
+        }
     }
 
     int PickColorDialog(int currentRgb)
@@ -1344,11 +1438,25 @@ sealed class StudioWindow : Form
             var tabBarR = new RectangleF(rx, TitleH + 12, rw, 40);
             FillRound(g, tabBarR, 13f, stagePane, border, 1f);
 
-            string[] tabLabels = { loc.TabLook, loc.TabCursor, loc.TabActions, loc.TabSettings, loc.TabTools };
-            float tabW = (rw - 8) / 5f;
-            for (int i = 0; i < 5; i++)
+            string[] tabLabels = { loc.TabLook, loc.TabCursor, loc.TabActions, loc.TabSettings, loc.TabTools, loc.TabSupport };
+            float[] tabTextW = new float[tabLabels.Length];
+            float tabSumW = 0f;
+            for (int i = 0; i < tabLabels.Length; i++)
             {
-                var tr = new RectangleF(tabBarR.X + 4 + i * tabW, tabBarR.Y + 4, tabW, 32);
+                tabTextW[i] = g.MeasureString(tabLabels[i], tabFont).Width;
+                tabSumW += tabTextW[i];
+            }
+            float txTab = tabBarR.X + 4f;
+            float tabAvail = rw - 8f;
+            float tabExtra = tabAvail - tabSumW;
+            for (int i = 0; i < tabLabels.Length; i++)
+            {
+                float twi = tabExtra >= 0f
+                    ? (tabTextW[i] + tabExtra / tabLabels.Length)
+                    : (tabAvail * (tabTextW[i] / Math.Max(1f, tabSumW)));
+                if (i == tabLabels.Length - 1) twi = (tabBarR.X + 4f + tabAvail) - txTab;
+                var tr = new RectangleF(txTab, tabBarR.Y + 4, twi, 32);
+                txTab += twi;
                 bool active = activeTab == i, hov = IsHover("tab", i);
                 if (active) FillRound(g, tr, 10f, accent, accent, 0);
                 else if (hov) FillRound(g, tr, 10f, cardHover, Color.Transparent, 0);
@@ -2201,6 +2309,212 @@ sealed class StudioWindow : Form
                 string statsTxt = !string.IsNullOrEmpty(current.StatsSummary) ? current.StatsSummary : DailyStats.FormatSummary(current.Lang);
                 g.DrawString(statsTxt, noteFont, mutedB, new RectangleF(statR.X + 10, statR.Y, statR.Width - 20, statR.Height), fmtC);
             }
+            else if (activeTab == 5)
+            {
+                // Tab 5: Support / Donate (Warm Tactile Mac App — Wise/Remitly + Offline VietQR & SWIFT)
+                Color okCol = darkMode ? Color.FromArgb(74, 222, 128) : Color.FromArgb(20, 122, 75);
+                Color okSoft = darkMode ? Color.FromArgb(23, 51, 38) : Color.FromArgb(231, 247, 239);
+
+                var donPageBar = new RectangleF(rx, contentY - 4, rw, 34);
+                FillRound(g, donPageBar, 11f, stagePane, border, 1f);
+                string[] donPages = { loc.DonatePageWise, loc.DonatePageSwift };
+                float dpW = (rw - 8f) / 2f;
+                for (int i = 0; i < 2; i++)
+                {
+                    var pr = new RectangleF(donPageBar.X + 4 + i * dpW, donPageBar.Y + 4, dpW, 26);
+                    bool act = activeDonatePage == i, hov = IsHover("donatePage", i);
+                    if (act) FillRound(g, pr, 8f, card, accent, 1.3f);
+                    else if (hov) FillRound(g, pr, 8f, cardHover, Color.Transparent, 0);
+                    using (var pb = new SolidBrush(act ? accentText : hov ? ink : muted))
+                        g.DrawString(donPages[i], chipFont, pb, pr, fmtC);
+                    if (recordZones) AddZone(pr, "donatePage", i);
+                }
+
+                float bodyY = donPageBar.Bottom + 8f;
+                if (activeDonatePage == 0)
+                {
+                    // Card 1: Wise / Remitly (Vietnam Bank Transfer)
+                    var wiseCard = new RectangleF(rx, bodyY, rw, 250f);
+                    FillRound(g, wiseCard, 12f, card, border, 1.05f);
+
+                    const string wiseTitle = "Donate via Wise / Remitly";
+                    float wiseTitleW = g.MeasureString(wiseTitle, secFont).Width;
+                    g.DrawString(wiseTitle, secFont, inkB, new RectangleF(wiseCard.X + 14, wiseCard.Y + 9, wiseTitleW + 6, 24), fmtL);
+                    var vndPill = new RectangleF(wiseCard.X + 14 + wiseTitleW + 8, wiseCard.Y + 12, 38, 18);
+                    FillRound(g, vndPill, 9f, accentSoft, Color.Transparent, 0);
+                    using (var vb = new SolidBrush(accentText))
+                        g.DrawString("VND", tinyFont, vb, vndPill, fmtC);
+
+                    bool allCopied = copiedDonateKey == "wiseAll";
+                    bool allHov = IsHover("donateCopyAll", 0);
+                    string allTxt = allCopied ? loc.DonateCopied : loc.DonateCopyAll;
+                    float allTxtW = g.MeasureString(allTxt, tinyFont).Width;
+                    float allBtnW = Math.Max(104f, Math.Min(132f, allTxtW + 34f));
+                    var copyAllR = new RectangleF(wiseCard.Right - 12f - allBtnW, wiseCard.Y + 8, allBtnW, 26);
+                    FillRound(g, copyAllR, 8f, allCopied ? okCol : allHov ? Color.FromArgb(228, accent) : accent, Color.Transparent, 0);
+                    Color allFg = allCopied ? Color.White : accentInk;
+                    float allGroupW = 14f + allTxtW;
+                    float allStartX = copyAllR.X + Math.Max(7f, (copyAllR.Width - allGroupW) * 0.5f);
+                    if (allCopied) DrawCheckIcon(g, allStartX + 4.5f, copyAllR.Y + 13f, allFg);
+                    else DrawCopyIcon(g, allStartX + 4.5f, copyAllR.Y + 13f, allFg);
+                    using (var ab = new SolidBrush(allFg))
+                        g.DrawString(allTxt, tinyFont, ab, new RectangleF(allStartX + 14f, copyAllR.Y, copyAllR.Right - (allStartX + 14f) - 4f, copyAllR.Height), fmtL);
+                    if (recordZones) AddZone(copyAllR, "donateCopyAll", 0);
+
+                    float ry = wiseCard.Y + 42f;
+                    const float rowH = 40f;
+                    for (int i = 0; i < DonateInfo.WiseRows.Length; i++)
+                    {
+                        DonateInfo.FieldRow row = DonateInfo.WiseRows[i];
+                        var rr = new RectangleF(wiseCard.X + 8, ry, rw - 16, rowH);
+                        bool isDone = copiedDonateKey == ("wise_" + i);
+                        bool rHov = IsHover("donateWiseRow", i);
+                        using (var divP = new Pen(border, 1f))
+                            g.DrawLine(divP, wiseCard.X + 12, ry, wiseCard.Right - 12, ry);
+                        if (isDone || rHov)
+                            FillRound(g, new RectangleF(rr.X, rr.Y + 2, rr.Width, rr.Height - 4), 7f, isDone ? okSoft : cardHover, Color.Transparent, 0);
+
+                        g.DrawString(row.Label, noteFont, mutedB, new RectangleF(rr.X + 6, rr.Y, 158, rr.Height), fmtL);
+                        Font valFont = row.Monospace ? monoFont : chipFont;
+                        Color valCol = isDone ? okCol : row.Accent ? accentText : ink;
+                        using (var vb = new SolidBrush(valCol))
+                            g.DrawString(row.Value, valFont, vb, new RectangleF(rr.X + 168, rr.Y, rr.Width - 216, rr.Height), fmtL);
+
+                        var btnR = new RectangleF(rr.Right - 36, rr.Y + 8, 28, 24);
+                        FillRound(g, btnR, 6f, isDone ? okSoft : rHov ? card : stagePane, isDone ? okCol : rHov ? accent : border, 1f);
+                        if (isDone) DrawCheckIcon(g, btnR.X + btnR.Width * 0.5f, btnR.Y + btnR.Height * 0.5f, okCol);
+                        else DrawCopyIcon(g, btnR.X + btnR.Width * 0.5f, btnR.Y + btnR.Height * 0.5f, rHov ? accentText : muted);
+                        if (recordZones) AddZone(rr, "donateWiseRow", i);
+                        ry += rowH;
+                    }
+
+                    // Card 2: Offline VietQR (NAPAS 247 · VietinBank)
+                    var qrCard = new RectangleF(rx, wiseCard.Bottom + 10f, rw, 214f);
+                    FillRound(g, qrCard, 12f, card, border, 1.05f);
+
+                    var qrFrame = new RectangleF(qrCard.X + 16, qrCard.Y + 22, 168, 168);
+                    FillRound(g, qrFrame, 10f, Color.White, border, 1.1f);
+                    Bitmap qr = GetVietQrBitmap();
+                    var prevInterp = g.InterpolationMode;
+                    var prevPix = g.PixelOffsetMode;
+                    g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    g.PixelOffsetMode = PixelOffsetMode.Half;
+                    g.DrawImage(qr, qrFrame.X + 8f, qrFrame.Y + 8f, 152f, 152f);
+                    g.InterpolationMode = prevInterp;
+                    g.PixelOffsetMode = prevPix;
+
+                    float qx = qrFrame.Right + 16f, qw = qrCard.Right - qx - 16f;
+                    g.DrawString(loc.DonateQrTitle, itemFont, inkB, new RectangleF(qx, qrCard.Y + 18, qw - 76, 20), fmtL);
+                    var napasPill = new RectangleF(qrCard.Right - 88, qrCard.Y + 19, 72, 18);
+                    FillRound(g, napasPill, 6f, stagePane, border, 1f);
+                    g.DrawString("NAPAS 247", tinyFont, mutedB, napasPill, fmtC);
+
+                    g.DrawString(loc.DonateQrDesc, noteFont, mutedB, new RectangleF(qx, qrCard.Y + 42, qw, 32), fmtWrap);
+
+                    var qrMeta = new RectangleF(qx, qrCard.Y + 80, qw, 68);
+                    FillRound(g, qrMeta, 9f, stagePane, border, 1f);
+                    g.DrawString("VietinBank · BIN " + DonateInfo.BankBin, noteFont, mutedB, new RectangleF(qrMeta.X + 10, qrMeta.Y + 6, qrMeta.Width - 20, 17), fmtL);
+                    g.DrawString(DonateInfo.AccountHolder, chipFont, inkB, new RectangleF(qrMeta.X + 10, qrMeta.Y + 24, qrMeta.Width - 20, 18), fmtL);
+                    using (var ab = new SolidBrush(accentText))
+                        g.DrawString(DonateInfo.AccountNumber, monoFont, ab, new RectangleF(qrMeta.X + 10, qrMeta.Y + 43, qrMeta.Width - 20, 19), fmtL);
+
+                    float qbW = (qw - 8f) * 0.5f;
+                    var cpAcctR = new RectangleF(qx, qrMeta.Bottom + 10, qbW, 32);
+                    bool acctDone = copiedDonateKey == "qrAcct";
+                    bool acctHov = IsHover("donateCopyAcct", 0);
+                    FillRound(g, cpAcctR, 8f, acctDone ? okSoft : acctHov ? accentSoft : stagePane, acctDone ? okCol : acctHov ? accent : border, 1.05f);
+                    Color acctFg = acctDone ? okCol : acctHov ? accentText : ink;
+                    string acctTxt = acctDone ? loc.DonateCopied : loc.DonateCopyAcct;
+                    float acctTxtW = Math.Min(cpAcctR.Width - 26f, g.MeasureString(acctTxt, tinyFont).Width);
+                    float acctStartX = cpAcctR.X + Math.Max(7f, (cpAcctR.Width - (15f + acctTxtW)) * 0.5f);
+                    if (acctDone) DrawCheckIcon(g, acctStartX + 4.5f, cpAcctR.Y + 16f, acctFg);
+                    else DrawCopyIcon(g, acctStartX + 4.5f, cpAcctR.Y + 16f, acctFg);
+                    using (var tb = new SolidBrush(acctFg))
+                        g.DrawString(acctTxt, tinyFont, tb, new RectangleF(acctStartX + 15f, cpAcctR.Y, cpAcctR.Right - (acctStartX + 15f) - 4f, cpAcctR.Height), fmtL);
+                    if (recordZones) AddZone(cpAcctR, "donateCopyAcct", 0);
+
+                    var svQrR = new RectangleF(cpAcctR.Right + 8f, qrMeta.Bottom + 10, qbW, 32);
+                    bool svDone = copiedDonateKey == "saveQr";
+                    bool svHov = IsHover("donateSaveQr", 0);
+                    FillRound(g, svQrR, 8f, svDone ? okSoft : svHov ? tealSoft : stagePane, svDone ? okCol : svHov ? teal : border, 1.05f);
+                    Color svFg = svDone ? okCol : svHov ? (darkMode ? Color.FromArgb(94, 234, 212) : teal) : ink;
+                    string svTxt = svDone ? "PNG ✓" : loc.DonateSaveQr;
+                    float svTxtW = Math.Min(svQrR.Width - 26f, g.MeasureString(svTxt, tinyFont).Width);
+                    float svStartX = svQrR.X + Math.Max(7f, (svQrR.Width - (15f + svTxtW)) * 0.5f);
+                    if (svDone) DrawCheckIcon(g, svStartX + 4.5f, svQrR.Y + 16f, svFg);
+                    else DrawDownloadIcon(g, svStartX + 4.5f, svQrR.Y + 16f, svFg);
+                    using (var tb = new SolidBrush(svFg))
+                        g.DrawString(svTxt, tinyFont, tb, new RectangleF(svStartX + 15f, svQrR.Y, svQrR.Right - (svStartX + 15f) - 4f, svQrR.Height), fmtL);
+                    if (recordZones) AddZone(svQrR, "donateSaveQr", 0);
+                }
+                else
+                {
+                    // SWIFT International Wire Card (all 7 fields with clean multi-line wrapping)
+                    var swiftCard = new RectangleF(rx, bodyY, rw, 404f);
+                    FillRound(g, swiftCard, 12f, card, border, 1.05f);
+
+                    const string swiftTitle = "SWIFT International Wire";
+                    float swiftTitleW = g.MeasureString(swiftTitle, secFont).Width;
+                    g.DrawString(swiftTitle, secFont, inkB, new RectangleF(swiftCard.X + 14, swiftCard.Y + 9, swiftTitleW + 6, 24), fmtL);
+                    var bicPill = new RectangleF(swiftCard.X + 14 + swiftTitleW + 8, swiftCard.Y + 12, 72, 18);
+                    FillRound(g, bicPill, 9f, accentSoft, Color.Transparent, 0);
+                    using (var bb = new SolidBrush(accentText))
+                        g.DrawString(DonateInfo.SwiftCode, tinyFont, bb, bicPill, fmtC);
+
+                    bool allCopied = copiedDonateKey == "swiftAll";
+                    bool allHov = IsHover("donateCopyAll", 1);
+                    string allTxt = allCopied ? loc.DonateCopied : loc.DonateCopyAll;
+                    float allTxtW = g.MeasureString(allTxt, tinyFont).Width;
+                    float allBtnW = Math.Max(104f, Math.Min(132f, allTxtW + 34f));
+                    var copyAllR = new RectangleF(swiftCard.Right - 12f - allBtnW, swiftCard.Y + 8, allBtnW, 26);
+                    FillRound(g, copyAllR, 8f, allCopied ? okCol : allHov ? Color.FromArgb(228, accent) : accent, Color.Transparent, 0);
+                    Color allFg = allCopied ? Color.White : accentInk;
+                    float allGroupW = 14f + allTxtW;
+                    float allStartX = copyAllR.X + Math.Max(7f, (copyAllR.Width - allGroupW) * 0.5f);
+                    if (allCopied) DrawCheckIcon(g, allStartX + 4.5f, copyAllR.Y + 13f, allFg);
+                    else DrawCopyIcon(g, allStartX + 4.5f, copyAllR.Y + 13f, allFg);
+                    using (var ab = new SolidBrush(allFg))
+                        g.DrawString(allTxt, tinyFont, ab, new RectangleF(allStartX + 14f, copyAllR.Y, copyAllR.Right - (allStartX + 14f) - 4f, copyAllR.Height), fmtL);
+                    if (recordZones) AddZone(copyAllR, "donateCopyAll", 1);
+
+                    float ry = swiftCard.Y + 42f;
+                    for (int i = 0; i < DonateInfo.SwiftRows.Length; i++)
+                    {
+                        DonateInfo.FieldRow row = DonateInfo.SwiftRows[i];
+                        float rowH = row.MultiLine ? 56f : 42f;
+                        var rr = new RectangleF(swiftCard.X + 8, ry, rw - 16, rowH);
+                        bool isDone = copiedDonateKey == ("swift_" + i);
+                        bool rHov = IsHover("donateSwiftRow", i);
+                        using (var divP = new Pen(border, 1f))
+                            g.DrawLine(divP, swiftCard.X + 12, ry, swiftCard.Right - 12, ry);
+                        if (isDone || rHov)
+                            FillRound(g, new RectangleF(rr.X, rr.Y + 2, rr.Width, rr.Height - 4), 7f, isDone ? okSoft : cardHover, Color.Transparent, 0);
+
+                        g.DrawString(row.Label, noteFont, mutedB, new RectangleF(rr.X + 6, rr.Y, 134, rr.Height), fmtL);
+                        Font valFont = row.Monospace ? monoFont : chipFont;
+                        Color valCol = isDone ? okCol : row.Accent ? accentText : ink;
+                        using (var vb = new SolidBrush(valCol))
+                            g.DrawString(row.Value, valFont, vb, new RectangleF(rr.X + 144, rr.Y + 2, rr.Width - 190, rr.Height - 4), row.MultiLine ? fmtWrap : fmtL);
+
+                        var btnR = new RectangleF(rr.Right - 36, rr.Y + (rowH - 24f) * 0.5f, 28, 24);
+                        FillRound(g, btnR, 6f, isDone ? okSoft : rHov ? card : stagePane, isDone ? okCol : rHov ? accent : border, 1f);
+                        if (isDone) DrawCheckIcon(g, btnR.X + btnR.Width * 0.5f, btnR.Y + btnR.Height * 0.5f, okCol);
+                        else DrawCopyIcon(g, btnR.X + btnR.Width * 0.5f, btnR.Y + btnR.Height * 0.5f, rHov ? accentText : muted);
+                        if (recordZones) AddZone(rr, "donateSwiftRow", i);
+                        ry += rowH;
+                    }
+
+                    using (var divP = new Pen(border, 1f))
+                        g.DrawLine(divP, swiftCard.X + 12, ry, swiftCard.Right - 12, ry);
+                    bool anySwiftCopied = copiedDonateKey.StartsWith("swift", StringComparison.Ordinal);
+                    using (var hb = new SolidBrush(anySwiftCopied ? okCol : muted))
+                        g.DrawString(anySwiftCopied ? loc.DonateCopied : loc.DonateClickHint, noteFont, hb, new RectangleF(swiftCard.X + 14, ry + 6, rw - 28, swiftCard.Bottom - ry - 12), fmtL);
+
+                    var footR = new RectangleF(rx, swiftCard.Bottom + 10f, rw, 36f);
+                    FillRound(g, footR, 10f, stagePane, border, 1f);
+                    g.DrawString(loc.DonateDirectNote, noteFont, mutedB, new RectangleF(footR.X + 10, footR.Y, footR.Width - 20, footR.Height), fmtC);
+                }
+            }
         }
 
         using (var outP = new Pen(border, 1f))
@@ -2464,6 +2778,12 @@ sealed class StudioWindow : Form
         if (tag == "hideTyping") { if (HideTypingToggled != null) HideTypingToggled(); return; }
         if (tag == "bongoType") { if (BongoOnTypeToggled != null) BongoOnTypeToggled(); return; }
         if (tag == "setPage") { activeSettingsPage = idx; recordingHotkey = 0; hotkeyWarning = ""; MarkStaticDirty(); return; }
+        if (tag == "donatePage") { activeDonatePage = idx == 1 ? 1 : 0; MarkStaticDirty(); return; }
+        if (tag == "donateWiseRow" && idx >= 0 && idx < DonateInfo.WiseRows.Length) { CopyDonateValue(DonateInfo.WiseRows[idx].Value, "wise_" + idx); return; }
+        if (tag == "donateSwiftRow" && idx >= 0 && idx < DonateInfo.SwiftRows.Length) { CopyDonateValue(DonateInfo.SwiftRows[idx].Value, "swift_" + idx); return; }
+        if (tag == "donateCopyAll") { CopyDonateValue(idx == 1 ? DonateInfo.FormatSwiftBlock() : DonateInfo.FormatWiseBlock(), idx == 1 ? "swiftAll" : "wiseAll"); return; }
+        if (tag == "donateCopyAcct") { CopyDonateValue(DonateInfo.AccountNumber, "qrAcct"); return; }
+        if (tag == "donateSaveQr") { SaveVietQrPng(); return; }
         if (tag == "actPage") { activeActionPage = (idx >= 0 && idx <= 2) ? idx : 0; MarkStaticDirty(); return; }
         if (tag == "reaction") { if (ReactionToggled != null) ReactionToggled(1 << idx); return; }
         if (tag == "reactionsReset") { if (ReactionsResetRequested != null) ReactionsResetRequested(); return; }
@@ -2544,6 +2864,8 @@ sealed class StudioWindow : Form
         activeTab = tab;
         activeActionPage = (actionPage >= 0 && actionPage <= 2) ? actionPage : 0;
         activeSettingsPage = actionPage == 1 ? 1 : 0;
+        activeDonatePage = actionPage == 1 ? 1 : 0;
+        copiedDonateKey = "";
         hoverTag = ""; hoverIndex = -1;
         recordingHotkey = 0;
         hotkeyWarning = "";

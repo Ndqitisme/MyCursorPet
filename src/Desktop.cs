@@ -2722,7 +2722,7 @@ partial class DesktopCat : Form
         if (seenProps.Count != Enum.GetValues(typeof(PropKind)).Length)
             throw new InvalidDataException("Not all PropKinds exercised: " + seenProps.Count);
 
-        // 6. Verify StudioWindow snapshots across all 6 locales, ALL 5 tabs (incl. Tab 4 Tools), 3 themes & DPI scales
+        // 6. Verify StudioWindow snapshots across all 6 locales, ALL 6 tabs (incl. Tab 4 Tools & Tab 5 Support), 3 themes & DPI scales
         float[] testDpis = { 1f, 1.25f, 1.5f, 1.75f, 2f };
         for (int id = 0; id < Locale.Count; id++)
         {
@@ -2747,7 +2747,7 @@ partial class DesktopCat : Form
                 HidePet = (id == 0), HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true,
                 AllowSleep = true, ReactSystem = true, MusicDance = true, ContextAware = true,
                 ShowBones = (id == 1), Dpi = testDpis[id % testDpis.Length]
-            }, id % 5, id % 2 == 1))
+            }, id % 6, id % 2 == 1, id == 5 ? 1 : 0))
             {
                 if (snap.Width < 700 || snap.GetPixel(snap.Width / 2, snap.Height / 2).A < 200)
                     throw new InvalidDataException("StudioWindow snapshot failed for locale " + id);
@@ -2778,8 +2778,9 @@ partial class DesktopCat : Form
                 throw new InvalidDataException("TrayCatMenu per-pixel alpha or 12-hero expansion snapshot invalid!");
         }
 
-        // 8. Verify ALL Suite Subsystems + Full Windows Cursor Pack (.ani / 13 OCR_* / Scroll Cue)
+        // 8. Verify ALL Suite Subsystems + Full Windows Cursor Pack (.ani / 13 OCR_* / Scroll Cue) + Donate VietQR
         QrCodeEncoder.RunSelfTest();
+        DonateInfo.RunSelfTest();
         Gif89aEncoder.RunSelfTest();
         VectorAnnotationEngine.RunSelfTest();
         ScrollingCaptureEngine.RunSelfTest();
@@ -3664,6 +3665,14 @@ partial class DesktopCat : Form
                 s4d.Save(Path.Combine(outDir, "studio_tab4_tools_dark.png"), ImageFormat.Png);
             using (var s2a = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Voltpaw, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Fish, Theme = 2, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, BongoOnType = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, ShowBones = false, Dpi = 1.25f }, 2, false, 1))
                 s2a.Save(Path.Combine(outDir, "studio_tab2_actions_adv_gold.png"), ImageFormat.Png);
+            using (var s5w = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Solalion, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 5, false, 0))
+                s5w.Save(Path.Combine(outDir, "studio_tab5_support_wise_light.png"), ImageFormat.Png);
+            using (var s5wd = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Solalion, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 1, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 5, true, 0))
+                s5wd.Save(Path.Combine(outDir, "studio_tab5_support_wise_dark.png"), ImageFormat.Png);
+            using (var s5s = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Solalion, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 5, false, 1))
+                s5s.Save(Path.Combine(outDir, "studio_tab5_support_swift_light.png"), ImageFormat.Png);
+            using (var s5sd = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Voltpaw, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 4, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 1, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 5, true, 1))
+                s5sd.Save(Path.Combine(outDir, "studio_tab5_support_swift_dark_ja.png"), ImageFormat.Png);
         }
         using (var snipDemo = SnipOverlayForm.RenderToolbarDemoSnapshot(Characters.Snowball))
             snipDemo.Save(Path.Combine(outDir, "snip_editor_demo.png"), ImageFormat.Png);
