@@ -804,7 +804,7 @@ sealed class QrShareDialog : Form
         btnCopy.FlatAppearance.BorderSize = 0;
         btnCopy.Click += delegate
         {
-            if (ok) { try { Clipboard.SetText(server.ShareUrl); } catch (Exception) { } }
+            if (ok) { try { Clipboard.SetText(server.ShareUrl); } catch (Exception) { ClipboardText.ShowBusy(this, lang); } }
         };
 
         lblStatus.Font = fBody;
@@ -1170,12 +1170,13 @@ sealed class PinImageForm : Form
 
     void CopyToClipboard()
     {
-        try { Clipboard.SetImage(img); ShowHud(ui.CopiedToast); } catch (Exception) { }
+        try { Clipboard.SetImage(img); ShowHud(ui.CopiedToast); }
+        catch (Exception) { ShowHud(ClipboardText.Busy(langId)); }
     }
 
     void SaveAs()
     {
-        using (var sfd = new SaveFileDialog { Filter = "PNG Image|*.png|JPEG Image|*.jpg", FileName = Path.GetFileName(CaptureStore.NextFilePath("png")) })
+        using (var sfd = new SaveFileDialog { Filter = "PNG Image|*.png|JPEG Image|*.jpg", DefaultExt = "png", FileName = Path.GetFileName(CaptureStore.NextFilePath("png")) })
         {
             if (sfd.ShowDialog(this) == DialogResult.OK)
             {
@@ -1409,18 +1410,18 @@ sealed class CaptureHistoryForm : Form
     readonly FlowLayoutPanel flow = new FlowLayoutPanel();
     readonly List<Bitmap> thumbs = new List<Bitmap>();
     readonly Action<Bitmap> onAnnotate;
-    readonly Action<Bitmap, string> onQrShare;
+    readonly Action<string> onQrShare;
     readonly Action<Bitmap> onOcr;
     readonly Font fBarBtn, fEmpty, fFile, fMiniBtn;
 
     int S(float px) { return Math.Max(1, (int)Math.Round(px * dpi)); }
 
-    public CaptureHistoryForm(int lang, Action<Bitmap> annotateCb, Action<Bitmap, string> qrCb, Action<Bitmap> ocrCb = null, int theme = 0)
+    public CaptureHistoryForm(int lang, Action<Bitmap> annotateCb, Action<string> qrCb, Action<Bitmap> ocrCb = null, int theme = 0)
         : this(lang, annotateCb, qrCb, ocrCb, theme, 0f)
     {
     }
 
-    public CaptureHistoryForm(int lang, Action<Bitmap> annotateCb, Action<Bitmap, string> qrCb, Action<Bitmap> ocrCb, int theme, float dpiOverride)
+    public CaptureHistoryForm(int lang, Action<Bitmap> annotateCb, Action<string> qrCb, Action<Bitmap> ocrCb, int theme, float dpiOverride)
     {
         langId = lang;
         ui = SnipUiStrings.ForLang(lang);
@@ -1500,6 +1501,8 @@ sealed class CaptureHistoryForm : Form
 
     public void ApplyTheme(bool dark, int theme)
     {
+        // Windows announces every preference change; reloading re-reads up to 48 pictures and loses the scroll position.
+        if (dark == isDarkTheme && theme == studioTheme) return;
         isDarkTheme = dark;
         studioTheme = (theme >= 0 && theme <= 2) ? theme : 0;
         palette = SnipThemePalette.Create(isDarkTheme, studioTheme);
@@ -1665,7 +1668,7 @@ sealed class CaptureHistoryForm : Form
             bx += wPin + gap;
 
             var bCopy = MakeMiniBtn(ui.HistoryCopyBtn, bx, btnY, wCopy, btnH, fMiniBtn, secBg, secHover, secBorder, secFg, dpi);
-            bCopy.Click += delegate { LoadAndRun(path, delegate(Bitmap b) { try { Clipboard.SetImage(b); } catch (Exception) { } }); };
+            bCopy.Click += delegate { LoadAndRun(path, delegate(Bitmap b) { try { Clipboard.SetImage(b); } catch (Exception) { ClipboardText.ShowBusy(this, langId); } }); };
             bx += wCopy + gap;
 
             var bOcr = MakeMiniBtn("OCR", bx, btnY, ocrW, btnH, fMiniBtn, secBg, secHover, secBorder, secFg, dpi);
@@ -1680,7 +1683,7 @@ sealed class CaptureHistoryForm : Form
             bx += ocrW + gap;
 
             var bQr = MakeMiniBtn("QR", bx, btnY, qrW, btnH, fMiniBtn, secBg, secHover, secBorder, secFg, dpi);
-            bQr.Click += delegate { LoadAndRun(path, delegate(Bitmap b) { if (onQrShare != null) onQrShare(new Bitmap(b), Path.GetFileName(path)); }); };
+            bQr.Click += delegate { if (onQrShare != null) onQrShare(path); };
             bx += qrW + gap;
 
             var bEdit = MakeMiniBtn(ui.HistoryEditBtn, bx, btnY, wEdit, btnH, fMiniBtn, secBg, secHover, secBorder, secFg, dpi);
@@ -1721,6 +1724,12 @@ sealed class CaptureHistoryForm : Form
             fgCol = fg;
             radiusPx = Math.Max(3f, 6f * dpi);
             Cursor = Cursors.Hand;
+        }
+
+        protected override void OnClick(EventArgs e)
+        {
+            var m = e as MouseEventArgs;
+            if (m == null || m.Button == MouseButtons.Left) base.OnClick(e);
         }
 
         protected override void OnMouseEnter(EventArgs e) { hovered = true; Invalidate(); base.OnMouseEnter(e); }
@@ -1799,5 +1808,43 @@ sealed class CaptureHistoryForm : Form
             fBarBtn.Dispose(); fEmpty.Dispose(); fFile.Dispose(); fMiniBtn.Dispose();
         }
         base.Dispose(disposing);
+    }
+}
+
+// One message for every place where another program holds the clipboard and a copy fails.
+static class ClipboardText
+{
+    static readonly string[] BusyTable =
+    {
+        "Không thể sao chép. Đóng ứng dụng đang dùng Clipboard, sau đó sao chép lại.",
+        "Copy failed. Close the program that is using the clipboard, then copy again.",
+        "无法复制。请关闭正在使用剪贴板的程序，然后重新复制。",
+        "無法複製。請關閉正在使用剪貼簿的程式，然後重新複製。",
+        "コピーできません。クリップボードを使用中のアプリを閉じてから、もう一度コピーしてください。",
+        "복사할 수 없습니다. 클립보드를 사용 중인 프로그램을 닫은 후 다시 복사하세요.",
+        "No se pudo copiar. Cierre el programa que usa el portapapeles y vuelva a copiar.",
+        "Copie impossible. Fermez le programme qui utilise le presse-papiers, puis copiez à nouveau.",
+        "Kopieren fehlgeschlagen. Schließen Sie das Programm, das die Zwischenablage verwendet, und kopieren Sie erneut.",
+        "Não foi possível copiar. Feche o programa que está usando a área de transferência e copie novamente.",
+        "Не удалось скопировать. Закройте программу, использующую буфер обмена, и повторите копирование.",
+        "Gagal menyalin. Tutup program yang memakai clipboard, lalu salin kembali.",
+        "คัดลอกไม่สำเร็จ ปิดโปรแกรมที่กำลังใช้คลิปบอร์ด แล้วคัดลอกอีกครั้ง",
+        "Copia non riuscita. Chiudi il programma che usa gli appunti, quindi copia di nuovo.",
+        "Kopyalanamadı. Panoyu kullanan programı kapatın, ardından yeniden kopyalayın.",
+        "Nie udało się skopiować. Zamknij program używający schowka, a następnie skopiuj ponownie.",
+        "Kopiëren mislukt. Sluit het programma dat het klembord gebruikt en kopieer opnieuw.",
+        "Не вдалося скопіювати. Закрийте програму, що використовує буфер обміну, і скопіюйте ще раз.",
+        "Gagal menyalin. Tutup program yang menggunakan papan klip, kemudian salin semula.",
+        "कॉपी नहीं हो सका। क्लिपबोर्ड का उपयोग कर रहे प्रोग्राम को बंद करें, फिर दोबारा कॉपी करें।"
+    };
+
+    public static string Busy(int lang)
+    {
+        return BusyTable[lang >= 0 && lang < BusyTable.Length ? lang : 1];
+    }
+
+    public static void ShowBusy(IWin32Window owner, int lang)
+    {
+        MessageBox.Show(owner, Busy(lang), "MyCursorPet", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 }

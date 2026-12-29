@@ -631,7 +631,8 @@ public sealed class SnipAnnotationEngineV2 : ISnipAnnotationStore, IDisposable
             if (items[i].IsPrivacyKind())
             {
                 ApplyPrivacyItem(cachedPrivacyLayer, items[i], sourceFull, clip);
-                if (items[i].Kind == SnipAnnotationKind.RectBlackout || items[i].Kind == SnipAnnotationKind.RectBlur)
+                if (items[i].Kind == SnipAnnotationKind.RectBlackout || items[i].Kind == SnipAnnotationKind.RectBlur
+                    || items[i].Kind == SnipAnnotationKind.RectMosaic)
                     cachedMosaicVersion = -1;
             }
         }

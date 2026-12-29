@@ -188,6 +188,7 @@ partial class DesktopCat : Form
     LiveMagnifierOverlay magnifier;
     PresentationHudOverlay presHud;
     Form activeCaptureOverlay;
+    bool openingCapture;
     readonly List<Form> activeToolWindows = new List<Form>();
     readonly ManualResetEventSlim captureSyncAck = new ManualResetEventSlim(false);
     readonly AutoResetEvent overlayRaiseEvent = new AutoResetEvent(false);
@@ -1407,6 +1408,7 @@ partial class DesktopCat : Form
 
     bool TryActivateExistingOverlay()
     {
+        if (openingCapture) return true;
         if (activeCaptureOverlay != null && !activeCaptureOverlay.IsDisposed)
         {
             try { activeCaptureOverlay.Activate(); } catch (Exception) { }
@@ -1622,7 +1624,9 @@ partial class DesktopCat : Form
         form.Callbacks = BuildSnipCallbacks(form);
         form.OnInOverlayOcrRequested = delegate(SnipOverlayFormV2 overlay, Bitmap cropBmp, bool startTranslate)
         {
-            if (overlay != null && !overlay.IsDisposed) overlay.Close();
+            // The editor stays: its picture and annotations may not be saved anywhere yet.
+            if (editExisting) overlay.ExitOcrMode();
+            else if (overlay != null && !overlay.IsDisposed) overlay.Close();
             OpenOcrInteractive(cropBmp, startTranslate, false);
         };
         return form;
@@ -1630,8 +1634,12 @@ partial class DesktopCat : Form
 
     Bitmap CaptureScreenForTool(out Rectangle vBounds, out List<SnipWindowEntry> winHierarchy)
     {
-        // Flush any just-hidden Studio/Tray windows cleanly before BitBlt
-        try { Application.DoEvents(); DesktopSense.DwmFlush(); } catch (Exception) { }
+        // Flush any just-hidden Studio/Tray windows cleanly before BitBlt.
+        // A second capture shortcut waiting in the queue must not open an overlay inside this one.
+        openingCapture = true;
+        try { Application.DoEvents(); DesktopSense.DwmFlush(); }
+        catch (Exception) { }
+        finally { openingCapture = false; }
 
         bool canWaitRender = renderThread != null && renderThread.IsAlive && !paused && !hidePet;
         bool hid = false;
@@ -1776,6 +1784,11 @@ partial class DesktopCat : Form
                 onSaveTranslationConfig: cfg => { ApplyAndSaveTranslateConfig(cfg); },
                 coordinator: windowCoordinator);
         }
+        catch (Exception)
+        {
+            if (scanClone != null) scanClone.Dispose();
+            throw;
+        }
         finally
         {
             bmp.Dispose();
@@ -1810,7 +1823,21 @@ partial class DesktopCat : Form
             using (var ms = new MemoryStream()) { bmp.Save(ms, ImageFormat.Png); bytes = ms.ToArray(); }
         }
         finally { bmp.Dispose(); }
-        var dlg = new QrShareDialog(bytes, "image/png", fileName, lang, savedWebhookUrl, url => { savedWebhookUrl = url; SaveOptions(); });
+        ShowQrShare(bytes, "image/png", fileName);
+    }
+
+    // Sends the saved file as it is: re-encoding would reduce a recording to its first frame.
+    void LaunchQrShareFile(string path)
+    {
+        byte[] bytes;
+        try { bytes = File.ReadAllBytes(path); } catch (IOException) { return; }
+        string ext = Path.GetExtension(path).ToLowerInvariant();
+        ShowQrShare(bytes, ext == ".gif" ? "image/gif" : ext == ".jpg" || ext == ".jpeg" ? "image/jpeg" : "image/png", Path.GetFileName(path));
+    }
+
+    void ShowQrShare(byte[] bytes, string mime, string fileName)
+    {
+        var dlg = new QrShareDialog(bytes, mime, fileName, lang, savedWebhookUrl, url => { savedWebhookUrl = url; SaveOptions(); });
         TrackToolWindow(dlg);
         dlg.Show();
         dlg.Activate();
@@ -1896,7 +1923,7 @@ partial class DesktopCat : Form
         var h = new CaptureHistoryForm(
             lang,
             bmp => { LaunchReAnnotate(bmp); },
-            (bmp, fn) => { LaunchQrShare(bmp, fn); },
+            path => { LaunchQrShareFile(path); },
             bmp => { OpenOcrInteractive(bmp, false, false); },
             studioTheme);
         TrackToolWindow(h);

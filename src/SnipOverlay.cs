@@ -175,6 +175,7 @@ public sealed class SnipOverlayFormV2 : Form
     SnipItemHandleKind draggingItemHandle = SnipItemHandleKind.None;
     bool movingItem;
     PointF itemDragLast;
+    PointF handleDragStart, handleDragEnd;
 
     // Inline Text Editor (IME-ready, auto-sizing, re-editable on double-click)
     TextBox inlineTextBox;
@@ -484,10 +485,10 @@ public sealed class SnipOverlayFormV2 : Form
             : SnipPrimaryGroup.None;
     }
 
-    void ShowToast(string msg)
+    void ShowToast(string msg, int ms = 1400)
     {
         toastMsg = msg ?? "";
-        toastUntil = DateTime.UtcNow.AddMilliseconds(1400);
+        toastUntil = DateTime.UtcNow.AddMilliseconds(ms);
         if (!SuppressCloseForTest) toastTimer.Start();
         if (Callbacks != null && Callbacks.NotifyStatus != null && !string.IsNullOrEmpty(msg))
             Callbacks.NotifyStatus(msg);
@@ -527,7 +528,9 @@ public sealed class SnipOverlayFormV2 : Form
                 }
                 else
                 {
-                    try { Clipboard.SetImage(outBmp); } catch (Exception) { }
+                    // Closing now would throw the capture and its annotations away.
+                    try { Clipboard.SetImage(outBmp); }
+                    catch (Exception) { ShowToast(ClipboardText.Busy(toolbarState.LangId), 4000); return; }
                     DailyStats.RecordCapture();
                     if (Callbacks != null && Callbacks.PlayShutterSound != null) Callbacks.PlayShutterSound();
                 }
@@ -553,6 +556,7 @@ public sealed class SnipOverlayFormV2 : Form
                     using (var sfd = new SaveFileDialog
                     {
                         Filter = "PNG Image|*.png|JPEG Image|*.jpg",
+                        DefaultExt = "png",
                         FileName = Path.GetFileName(CaptureStore.NextFilePath("png"))
                     })
                     {
@@ -751,6 +755,7 @@ public sealed class SnipOverlayFormV2 : Form
             fg = existing.Color;
             initialText = existing.Text ?? "";
             selectedItemIdx = existingItemIndex;
+            SyncToolbarControlsToItem(existing);
         }
         else
         {
@@ -766,6 +771,9 @@ public sealed class SnipOverlayFormV2 : Form
         int initH = Math.Max((int)Math.Round(28f * currentDpi), (int)Math.Round(displayFontPx * 1.55f));
         int x = Math.Max(selRect.Left + 2, Math.Min(Math.Max(selRect.Left + 2, selRect.Right - initW - 2), clientPt.X));
         int y = Math.Max(selRect.Top + 2, Math.Min(Math.Max(selRect.Top + 2, selRect.Bottom - initH - 2), clientPt.Y));
+        // Near an edge the editor moves inwards; the text has to land where it was typed.
+        if (existingItemIndex < 0 && (x != clientPt.X || y != clientPt.Y))
+            inlineTextLocalPt = ClientToImageLocal(new Point(x, y));
 
         inlineTextBox = new TextBox
         {
@@ -1070,6 +1078,7 @@ public sealed class SnipOverlayFormV2 : Form
             return;
         }
         if (e.Button != MouseButtons.Left) return;
+        mouseDownOnToolbar = false; // a dialog opened from the toolbar swallows the mouse-up
 
         // Toolbar click check first
         if (!selecting && lastToolbarLayout != null && lastToolbarLayout.Contains(e.Location))
@@ -1113,6 +1122,8 @@ public sealed class SnipOverlayFormV2 : Form
             if (ih != SnipItemHandleKind.None)
             {
                 draggingItemHandle = ih;
+                handleDragStart = engine.GetAt(selectedItemIdx).Start;
+                handleDragEnd = engine.GetAt(selectedItemIdx).End;
                 pendingDragUndo = engine.CaptureSnapshot(selRect);
                 pendingDragDirty = false;
                 return;
@@ -1213,6 +1224,12 @@ public sealed class SnipOverlayFormV2 : Form
         Invalidate();
     }
 
+    // The pointer stops on the last pixel, one short of the edge.
+    static int ReachEdge(int v, int size)
+    {
+        return v >= size - 1 ? size : v;
+    }
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
         mousePos = e.Location;
@@ -1227,10 +1244,12 @@ public sealed class SnipOverlayFormV2 : Form
         {
             if (draggingSel)
             {
-                int x0 = Math.Min(dragOrigin.X, e.X);
-                int y0 = Math.Min(dragOrigin.Y, e.Y);
-                int w = Math.Abs(e.X - dragOrigin.X);
-                int h = Math.Abs(e.Y - dragOrigin.Y);
+                int ox = ReachEdge(dragOrigin.X, Width), oy = ReachEdge(dragOrigin.Y, Height);
+                int ex = ReachEdge(e.X, Width), ey = ReachEdge(e.Y, Height);
+                int x0 = Math.Min(ox, ex);
+                int y0 = Math.Min(oy, ey);
+                int w = Math.Abs(ex - ox);
+                int h = Math.Abs(ey - oy);
                 if (w >= 4 || h >= 4)
                     selRect = new Rectangle(x0, y0, Math.Max(4, w), Math.Max(4, h));
             }
@@ -1248,6 +1267,9 @@ public sealed class SnipOverlayFormV2 : Form
         {
             CommitPendingDragUndoOnce();
             PointF local = ClientToImageLocal(e.Location);
+            // Always from the shape at the start of the drag, so a side pulled past the opposite one flips the shape.
+            engine.GetAt(selectedItemIdx).Start = handleDragStart;
+            engine.GetAt(selectedItemIdx).End = handleDragEnd;
             engine.ApplyItemHandleDrag(selectedItemIdx, draggingItemHandle, local, shiftDown);
             Invalidate();
             return;
@@ -1257,8 +1279,8 @@ public sealed class SnipOverlayFormV2 : Form
         {
             int oldL = selRect.Left, oldT = selRect.Top;
             int l = oldL, t = oldT, r = selRect.Right, b = selRect.Bottom;
-            int ex = Math.Max(0, Math.Min(Width, e.X));
-            int ey = Math.Max(0, Math.Min(Height, e.Y));
+            int ex = Math.Max(0, ReachEdge(e.X, Width));
+            int ey = Math.Max(0, ReachEdge(e.Y, Height));
             if (resizeHandle == 0 || resizeHandle == 6 || resizeHandle == 7) l = Math.Min(r - 16, ex);
             if (resizeHandle == 2 || resizeHandle == 3 || resizeHandle == 4) r = Math.Max(l + 16, ex);
             if (resizeHandle == 0 || resizeHandle == 1 || resizeHandle == 2) t = Math.Min(b - 16, ey);
@@ -1284,6 +1306,7 @@ public sealed class SnipOverlayFormV2 : Form
             if (nextR != selRect)
             {
                 CommitPendingDragUndoOnce();
+                engine.OffsetAll(selRect.X - nx, selRect.Y - ny); // what is hidden must stay hidden
                 selRect = nextR;
                 Invalidate();
             }
@@ -1416,8 +1439,17 @@ public sealed class SnipOverlayFormV2 : Form
         float dpi = GetActiveDpiForClientPoint(e.Location);
         PointF local = ClientToImageLocal(e.Location);
         int hit = engine.HitTestWithDpi(local, dpi);
+        if (draftItem != null && draftItem.Kind == SnipAnnotationKind.StepNumber && hit > 0 && hit == engine.Count - 1
+            && engine.GetAt(hit).Kind == SnipAnnotationKind.StepNumber)
+        {
+            // The first click of the pair has just put a number on top of the text being opened.
+            int under = hit - 1;
+            while (under >= 0 && !(engine.GetAt(under).IsTextKind() && SnipAnnotationEngineV2.GetItemBounds(engine.GetAt(under)).Contains(local))) under--;
+            if (under >= 0) { engine.Undo(ref selRect); hit = under; }
+        }
         if (hit >= 0 && engine.GetAt(hit).IsTextKind())
         {
+            draftItem = null; // started by the second press when a drawing tool is active
             StartInlineText(e.Location, local, hit);
             base.OnMouseDoubleClick(e);
             return;
@@ -1461,11 +1493,12 @@ public sealed class SnipOverlayFormV2 : Form
         {
             Color px = SamplePixelAtClient(mousePos);
             string hex = string.Format(CultureInfo.InvariantCulture, "#{0:X2}{1:X2}{2:X2}", px.R, px.G, px.B);
+            string toast = SnipUiStrings.ForLang(toolbarState.LangId).CopiedToast + " " + hex;
             if (!SuppressCloseForTest)
             {
-                try { Clipboard.SetText(hex); } catch (Exception) { }
+                try { Clipboard.SetText(hex); } catch (Exception) { toast = ClipboardText.Busy(toolbarState.LangId); }
             }
-            ShowToast(SnipUiStrings.ForLang(toolbarState.LangId).CopiedToast + " " + hex);
+            ShowToast(toast);
             e.Handled = true;
             return;
         }
@@ -1580,6 +1613,13 @@ public sealed class SnipOverlayFormV2 : Form
             Invalidate();
             return;
         }
+        if (standaloneEditMode)
+        {
+            // The picture may exist only here (a scrolling capture): a stray right-click must not discard it.
+            selectedItemIdx = -1;
+            Invalidate();
+            return;
+        }
         CloseOverlaySafely();
     }
 
@@ -1622,6 +1662,7 @@ public sealed class SnipOverlayFormV2 : Form
             if (nx != selRect.X || ny != selRect.Y)
             {
                 engine.PushUndoSnapshot(selRect);
+                engine.OffsetAll(selRect.X - nx, selRect.Y - ny);
                 selRect = new Rectangle(nx, ny, selRect.Width, selRect.Height);
                 Invalidate();
             }
