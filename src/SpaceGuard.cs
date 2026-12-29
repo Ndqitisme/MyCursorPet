@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -16,17 +17,26 @@ sealed class SpaceGuard
     readonly object gate = new object();
     PointF offset, parked;
     PointF? found;
+    Rectangle drawn; // everywhere the pet has been painted since the last look
     Point anchor, last;
     double textFor, arrowFor, stillSince, sampledAt = -10, typingUntil;
     bool yielding, selecting, wantSample = true;
     volatile bool sampling;
     int generation;
-    int keys;       // pressed since the page was last looked at
-    int arrivals;   // looks in a row that found fresh typing at the pet
-    int[] page;     // the page at the previous look, in cells of pageArea
-    Rectangle pageArea;
+    PointF lastPet;
+    double petStillSince;
+    volatile bool stale;      // the page has been scrolled or left: what the looks remember no longer holds
+
+    // Used by the look in progress only, and there is never more than one.
+    Sheet sheet;
+    double nextMove;          // the earliest time text may send the pet away again
+    int covered;              // looks in a row that found the page showing something under the pet
+    Rectangle mark;           // the text cursor at the previous look
+    float lower;              // where to stand once typed text reached the place below the pointer; 0 until then
 
     public bool Selecting { get { return selecting; } }
+
+    const double LookEvery = .5;
 
     // Typing has begun but the place for it is still being picked: the keyboard stays away until it is known.
     public bool Choosing { get; private set; }
@@ -50,24 +60,25 @@ sealed class SpaceGuard
 
     void Forget()
     {
-        lock (gate) { generation++; found = null; }
+        lock (gate) { generation++; found = null; lower = 0; }
+        stale = true;
         wantSample = true;
     }
 
     // A null kind means the pointer is hidden, which many editors do while the user types.
-    public PointF Step(double now, double dt, Point cursor, PointerKind? kind, bool pressed, bool held, bool scrolled, bool typed, bool seated,
-        PointF pet, bool petInCapture, float unit, float dpi, bool avoidText, bool findSpace)
+    public PointF Step(double now, double dt, Point cursor, PointerKind? kind, bool pressed, bool held, bool scrolled, bool typed,
+        PointF pet, Rectangle petDrawn, IntPtr[] ownWindows, float unit, float dpi, bool avoidText, bool findSpace)
     {
+        lock (gate) drawn = drawn.IsEmpty ? petDrawn : Rectangle.Union(drawn, petDrawn);
         double slack = now < typingUntil ? Kitten.PointerSlack * dpi : 3;
         bool pointerMoved = Distance(cursor, last) > slack;
         if (pointerMoved || pressed || scrolled) { typingUntil = 0; Choosing = false; }
         else if (typed)
         {
-            if (now >= typingUntil) { Choosing = findSpace && (wantSample || sampling); page = null; }
-            keys++;
+            if (now >= typingUntil) Choosing = findSpace && (wantSample || sampling);
             typingUntil = now + Kitten.KeyboardHold;
         }
-        // Once seated the pet keeps its place, and only the user's own text arriving there makes it move.
+        // While the user types the pet keeps its place, and only text arriving there makes it move.
         bool typing = now < typingUntil;
 
         // A pointer that is not being moved says nothing new, whatever shape the program gives it meanwhile.
@@ -98,7 +109,12 @@ sealed class SpaceGuard
             if (scrolled || Distance(cursor, anchor) > 48 * dpi) Forget();
         }
 
+        if (Distance(pet, lastPet) > 1) { lastPet = pet; petStillSince = now; }
+
         PointF? spot = null;
+        float under;
+        lock (gate) under = lower;
+        bool watch = (avoidText || findSpace) && !held && !sampling && now - stillSince > .55 && now - petStillSince > .25 && now - sampledAt > LookEvery;
         if (findSpace)
         {
             Point from;
@@ -106,21 +122,25 @@ sealed class SpaceGuard
             if (wantSample && !held && !sampling && (Choosing || !typing && now - stillSince > .55 && now - sampledAt > 1.0))
             {
                 sampledAt = now; wantSample = false;
-                Sample(cursor, pet, petInCapture, unit, dpi, avoidText && yielding, 0);
+                Sample(cursor, pet, ownWindows, unit, dpi, avoidText && yielding);
             }
             else if (Choosing) Choosing = sampling;
-            else if (typing && seated && keys > 0 && !petInCapture && !sampling && now - sampledAt > .6)
+            else if (watch && !wantSample)
             {
                 sampledAt = now;
-                Sample(cursor, pet, false, unit, dpi, false, keys);
-                keys = 0;
+                Watch(now, cursor, pet, ownWindows, unit, dpi, true, typing);
             }
             if (spot.HasValue) spot = new PointF(spot.Value.X - from.X, spot.Value.Y - from.Y);
         }
-        else Choosing = false;
+        else
+        {
+            Choosing = false;
+            if (watch) { sampledAt = now; Watch(now, cursor, pet, ownWindows, unit, dpi, false, typing); }
+        }
 
         PointF goal = PointF.Empty;
         if (spot.HasValue) goal = spot.Value;
+        else if (avoidText && under > 0) goal = new PointF(0, under - cursor.Y);
         else if (avoidText && yielding) goal = Aside(cursor, unit, dpi, Screen.FromPoint(cursor).WorkingArea);
 
         float gx = goal.X - offset.X, gy = goal.Y - offset.Y;
@@ -143,62 +163,218 @@ sealed class SpaceGuard
         return Math.Sqrt(x * x + y * y);
     }
 
-    // Reading the desktop waits for the compositor, so it never runs on the render thread. Nothing is kept or sent.
-    void Sample(Point cursor, PointF pet, bool petInCapture, float unit, float dpi, bool overText, int typedKeys)
+    // The pointer's surroundings and the pet's own place, which may lie outside them.
+    static Rectangle Surroundings(Point cursor, PointF pet, float unit, float dpi)
     {
-        bool writing = typedKeys > 0, room = Choosing;
+        // A small pet needs less room, but the gaps in a page are no closer for it.
+        int across = (int)Math.Max(300 * unit, 420 * dpi), down = (int)Math.Max(230 * unit, 300 * dpi);
+        var near = Rectangle.FromLTRB(cursor.X - across, cursor.Y - down, cursor.X + across, cursor.Y + down);
+        var own = Rectangle.FromLTRB((int)(pet.X - HalfWidth * 1.5f * unit), (int)(pet.Y - Above * 1.2f * unit), (int)(pet.X + HalfWidth * 1.5f * unit), (int)(pet.Y + Below * 1.5f * unit));
+        var work = Screen.FromPoint(cursor).WorkingArea;
+        var area = Rectangle.Intersect(work, own.IntersectsWith(work) ? Rectangle.Union(near, own) : near);
+        // On a fixed grid, so that a place keeps its cells when the pointer trembles.
+        Func<int, int> grid = v => (int)Math.Ceiling(v / (double)Cell) * Cell;
+        return Rectangle.FromLTRB(grid(area.Left), grid(area.Top), Math.Max(grid(area.Left), grid(area.Right - Cell + 1)), Math.Max(grid(area.Top), grid(area.Bottom - Cell + 1)));
+    }
+
+    // Reading the desktop waits for the compositor, so it never runs on the render thread. Nothing is kept or sent.
+    void Sample(Point cursor, PointF pet, IntPtr[] ownWindows, float unit, float dpi, bool overText)
+    {
+        bool room = Choosing;
         int ticket;
-        lock (gate) { ticket = generation; if (!writing) anchor = cursor; }
+        lock (gate) { ticket = generation; anchor = cursor; }
         sampling = true;
         bool away = !offset.IsEmpty;
-        var area = Rectangle.Intersect(Screen.FromPoint(cursor).WorkingArea,
-            Rectangle.FromLTRB(cursor.X - (int)(300 * unit), cursor.Y - (int)(230 * unit), cursor.X + (int)(300 * unit), cursor.Y + (int)(230 * unit)));
+        var area = Surroundings(cursor, pet, unit, dpi);
         ThreadPool.QueueUserWorkItem(delegate
         {
             PointF? spot = null;
             try
             {
-                int[] pixels = Grab(area);
-                if (pixels != null)
-                    spot = writing ? Escape(pixels, area, cursor, pet, unit, dpi, typedKeys) : Choose(pixels, area, cursor, pet, petInCapture, away, unit, dpi, overText, room);
+                if (Look(area, ownWindows))
+                    spot = Choose(sheet, cursor, pet, away, unit, dpi, overText, room, DesktopSense.ReadTextCursor());
             }
             catch (OutOfMemoryException) { }
             finally
             {
                 lock (gate)
-                    if (ticket == generation && (spot.HasValue || !writing))
-                    {
-                        found = spot; anchor = cursor;
-                    }
+                    if (ticket == generation) { found = spot; anchor = cursor; }
                 sampling = false;
             }
         });
     }
 
-    // Text the user types shows up as a small patch that fits the keys pressed since the last look. Anything larger is
-    // the page scrolling or a program printing, which is no reason to leave. Two looks in a row rule out a coincidence.
-    PointF? Escape(int[] pixels, Rectangle area, Point cursor, PointF pet, float unit, float dpi, int typedKeys)
+    // Looks at the place the pet already has, because the page changes there without the pointer being touched.
+    void Watch(double time, Point cursor, PointF pet, IntPtr[] ownWindows, float unit, float dpi, bool readScreen, bool typing)
     {
-        int cols = area.Width / Cell, rows = area.Height / Cell;
-        if (cols < 4 || rows < 4) return null;
-        int[] before = pageArea == area ? page : null, now = Detail(pixels, area, cols, rows);
-        page = now; pageArea = area;
-        if (before == null) { arrivals = 0; return null; }
-        float half = HalfWidth * unit, near = 20 * dpi;
-        int fresh = 0, atPet = 0;
-        for (int r = 0; r < rows; r++)
-            for (int c = 0; c < cols; c++)
+        int ticket;
+        lock (gate) ticket = generation;
+        sampling = true;
+        var area = Surroundings(cursor, pet, unit, dpi);
+        var work = Screen.FromPoint(cursor).WorkingArea;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            try
             {
-                if (now[r * cols + c] == 0 || before[r * cols + c] != 0) continue;
-                fresh++;
-                float x = area.X + (c + .5f) * Cell, y = area.Y + (r + .5f) * Cell;
-                if (x > pet.X - half - near && x < pet.X + half && y > pet.Y - Above * unit && y < pet.Y + Below * unit) atPet++;
+                bool seen = readScreen && Look(area, ownWindows);
+                Rectangle textCursor = DesktopSense.ReadTextCursor();
+                bool live = typing || !mark.IsEmpty && textCursor != mark;
+                mark = textCursor;
+                if (!live) textCursor = Rectangle.Empty;
+                PointF? spot = seen ? Notice(time, cursor, pet, unit, dpi, textCursor) : null;
+                lock (gate)
+                {
+                    if (ticket != generation) return;
+                    if (spot.HasValue) { found = spot; anchor = cursor; }
+                    else if (!readScreen && Meets(Body(pet.X, pet.Y, unit), Ahead(textCursor, dpi)))
+                    {
+                        float clear = Later(textCursor, dpi).Bottom + 4 * dpi + Above * unit;
+                        if (clear + Below * unit <= work.Bottom) lower = clear;
+                    }
+                }
             }
-        const double Letter = 5; // cells one character may touch at 96 dpi, generously
-        if (atPet == 0 || fresh > (typedKeys + 3) * Letter * dpi * dpi) { arrivals = 0; return null; }
-        if (++arrivals < 2) return null;
-        arrivals = 0; page = null;
-        return Choose(pixels, area, cursor, pet, false, true, unit, dpi, false, true);
+            catch (OutOfMemoryException) { }
+            finally { sampling = false; }
+        });
+    }
+
+    // The typed line is reason enough to leave at once; anything else has to be there twice, so that a passing tooltip
+    // does not chase the pet. Null keeps the place.
+    PointF? Notice(double time, Point cursor, PointF pet, float unit, float dpi, Rectangle textCursor)
+    {
+        double here = Busy(Totals(sheet.now, sheet.cols, sheet.rows), sheet.cols, sheet.rows, pet.X - sheet.area.X, pet.Y - sheet.area.Y, HalfWidth * unit, Above * unit, Below * unit);
+        covered = here > Blank ? covered + 1 : 0;
+        bool reached = Meets(Body(pet.X, pet.Y, unit), Ahead(textCursor, dpi));
+        if (time < nextMove || !reached && covered < 2) return null;
+        // First a place that has stayed clear; one that is clear just now will do when the page has come to rest.
+        PointF? spot = Choose(sheet, cursor, pet, true, unit, dpi, false, true, textCursor);
+        if ((!spot.HasValue || Distance(spot.Value, pet) <= Cell) && sheet.calm >= 2)
+        {
+            sheet.trail = sheet.now;
+            spot = Choose(sheet, cursor, pet, true, unit, dpi, false, true, textCursor);
+        }
+        if (!spot.HasValue || Distance(spot.Value, pet) <= Cell) return null;
+        nextMove = time + 1.2;
+        covered = 0;
+        return spot;
+    }
+
+    // What is known about the page, in cells of a fixed grid.
+    sealed class Sheet
+    {
+        public Rectangle area;
+        public int cols, rows, looks;
+        public int[] now;   // detail in each cell
+        public int[] trail; // the same, fading slowly: in a page that scrolls every gap closes again
+        public int calm;    // looks in a row that found the page unchanged
+    }
+
+    bool Look(Rectangle area, IntPtr[] ownWindows)
+    {
+        if (stale) { stale = false; sheet = null; covered = 0; }
+        if (area.Width < 4 * Cell || area.Height < 4 * Cell) return false;
+        var own = new List<Rectangle>();
+        DesktopSense.AddCaptured(ownWindows, own);
+        int[] pixels = Grab(area);
+        if (pixels == null) return false;
+        DesktopSense.AddCaptured(ownWindows, own); // they may have moved while the compositor was busy
+        // The pet's window comes first and is mostly empty: only what is painted in it hides the page.
+        Rectangle pet;
+        lock (gate) { pet = drawn; drawn = Rectangle.Empty; }
+        if (ownWindows.Length > 0 && DesktopSense.IsCaptured(ownWindows[0])) own.Add(Rectangle.Inflate(pet, 4, 4));
+        sheet = Read(pixels, area, own, sheet);
+        return true;
+    }
+
+    const int Unknown = 2; // counts as text when a place is wanted, so one that is known to be clear comes first
+
+    // The app's own windows are part of the picture, because Windows 10 does not leave windows of this kind out. Behind them
+    // the page is taken to be what it was before they came, until the text beside them changes and shows on both sides.
+    static Sheet Read(int[] pixels, Rectangle area, List<Rectangle> own, Sheet page)
+    {
+        var s = new Sheet { area = area, cols = area.Width / Cell, rows = area.Height / Cell, looks = page == null ? 0 : page.looks + 1 };
+        s.now = Detail(pixels, area, s.cols, s.rows);
+        var hidden = new bool[s.now.Length];
+        foreach (Rectangle w in own)
+        {
+            int c0 = Clamp((int)Math.Floor((w.Left - 2 - area.X) / (double)Cell), s.cols), c1 = Clamp((int)Math.Ceiling((w.Right - area.X) / (double)Cell), s.cols);
+            int r0 = Clamp((int)Math.Floor((w.Top - 2 - area.Y) / (double)Cell), s.rows), r1 = Clamp((int)Math.Ceiling((w.Bottom - area.Y) / (double)Cell), s.rows);
+            for (int r = r0; r < r1; r++)
+                for (int c = c0; c < c1; c++) hidden[r * s.cols + c] = true;
+        }
+        int dc = page == null ? 0 : (area.X - page.area.X) / Cell, dr = page == null ? 0 : (area.Y - page.area.Y) / Cell;
+        Func<int, int, int> old = (r, c) =>
+        {
+            r += dr; c += dc;
+            return page == null || r < 0 || c < 0 || r >= page.rows || c >= page.cols ? -1 : r * page.cols + c;
+        };
+        const int Beside = 4;
+        for (int r = 0; r < s.rows; r++)
+            for (int c = 0; c < s.cols; c++)
+            {
+                if (!hidden[r * s.cols + c]) continue;
+                int end = c;
+                while (end < s.cols && hidden[r * s.cols + end]) end++;
+                int left = 0, right = 0, count = 0, changed = 0;
+                bool fromLeft = false, fromRight = false;
+                for (int i = 1; i <= Beside * 2; i++)
+                {
+                    bool before = i <= Beside;
+                    int q = before ? c - i : end + i - Beside - 1;
+                    if (q < 0 || q >= s.cols || hidden[r * s.cols + q]) continue;
+                    int v = s.now[r * s.cols + q], o = old(r, q);
+                    if (before) left += v; else right += v;
+                    count++;
+                    if (o < 0 || v > 0 == page.now[o] > 0) continue;
+                    changed++;
+                    if (v == 0 || (i - 1) % Beside > 1) continue;
+                    if (before) fromLeft = true; else fromRight = true;
+                }
+                for (int first = c; c < end; c++)
+                {
+                    int o = old(r, c);
+                    // Text that has just come right up to one side is taken to go on behind, half of the way.
+                    bool arrived = fromLeft && c - first <= (end - first) / 2 || fromRight && end - 1 - c <= (end - first) / 2;
+                    s.now[r * s.cols + c] = arrived ? Math.Max(1, (left + right) / count)
+                        : o >= 0 && changed < 3 ? page.now[o]
+                        : left > 0 && right > 0 ? Math.Max(1, (left + right) / count)
+                        : left + right == 0 ? 0 : o >= 0 ? page.now[o] : Unknown;
+                }
+            }
+        s.trail = (int[])s.now.Clone();
+        int moved = 0;
+        for (int r = 0; r < s.rows; r++)
+            for (int c = 0; c < s.cols; c++)
+            {
+                int o = old(r, c);
+                if (o < 0) continue;
+                if (s.now[r * s.cols + c] > 0 != page.now[o] > 0) moved++;
+                s.trail[r * s.cols + c] = Math.Max(s.trail[r * s.cols + c], page.trail[o] - (s.looks % 4 == 0 ? 1 : 0));
+            }
+        s.calm = page != null && moved * 50 < s.now.Length ? page.calm + 1 : 0;
+        return s;
+    }
+
+    static RectangleF Body(float x, float y, float unit)
+    {
+        return RectangleF.FromLTRB(x - HalfWidth * unit, y - Above * unit, x + HalfWidth * unit, y + Below * unit);
+    }
+
+    // An unknown text cursor gives an empty zone, which must not count as the corner of the screen.
+    static bool Meets(RectangleF body, RectangleF zone) { return !zone.IsEmpty && body.IntersectsWith(zone); }
+
+    // Where the next words will appear on the line being typed.
+    static RectangleF Ahead(Rectangle textCursor, float dpi)
+    {
+        if (textCursor.IsEmpty) return RectangleF.Empty;
+        return RectangleF.FromLTRB(textCursor.Left - 12 * dpi, textCursor.Top - 2 * dpi, textCursor.Right + 60 * dpi, textCursor.Bottom + textCursor.Height * .5f);
+    }
+
+    // Where the text will be after the next few lines.
+    static RectangleF Later(Rectangle textCursor, float dpi)
+    {
+        if (textCursor.IsEmpty) return RectangleF.Empty;
+        return RectangleF.FromLTRB(textCursor.Left - 320 * dpi, textCursor.Top - 2 * dpi, textCursor.Right + 320 * dpi, textCursor.Bottom + textCursor.Height * 5);
     }
 
     const double Blank = .010;
@@ -229,51 +405,43 @@ sealed class SpaceGuard
     }
 
     // Finds the emptiest standing place near the pointer. Null leaves the pet where it would stand anyway.
-    internal static PointF? Choose(int[] pixels, Rectangle area, Point cursor, PointF pet, bool petInCapture, bool away, float unit, float dpi, bool overText, bool writing)
+    static PointF? Choose(Sheet page, Point cursor, PointF pet, bool away, float unit, float dpi, bool overText, bool writing, Rectangle textCursor)
     {
-        int cols = area.Width / Cell, rows = area.Height / Cell;
-        if (cols < 4 || rows < 4) return null;
-        int[] cells = Detail(pixels, area, cols, rows);
-
+        Rectangle area = page.area;
+        int cols = page.cols, rows = page.rows;
         float left = HalfWidth * unit, top = Above * unit, bottom = Below * unit;
-        if (petInCapture)
-        {
-            // The pet hides what is behind it: assume the page continues from both sides.
-            int c0 = Clamp((int)((pet.X - area.X - left * 1.3f) / Cell), cols), c1 = Clamp((int)((pet.X - area.X + left * 1.3f) / Cell) + 1, cols);
-            int r0 = Clamp((int)((pet.Y - area.Y - top * 1.2f) / Cell), rows), r1 = Clamp((int)((pet.Y - area.Y + bottom * 1.5f) / Cell) + 1, rows);
-            for (int r = r0; r < r1; r++)
-            {
-                int before = cells[r * cols + Math.Max(0, c0 - 1)], after = cells[r * cols + Math.Min(cols - 1, c1)];
-                for (int c = c0; c < c1; c++) cells[r * cols + c] = (before + after) / 2;
-            }
-        }
-
-        int[] sum = Totals(cells, cols, rows);
+        RectangleF ahead = Ahead(textCursor, dpi), later = Later(textCursor, dpi);
+        int[] sum = Totals(page.now, cols, rows);
 
         float cx = cursor.X - area.X, cy = cursor.Y - area.Y, keep = 16 * dpi;
         float px = pet.X - area.X, py = pet.Y - area.Y;
         double here = Busy(sum, cols, rows, px, py, left, top, bottom);
-        if (here <= Blank)
+        bool typedOn = Meets(Body(pet.X, pet.Y, unit), ahead);
+        if (here <= Blank && !typedOn)
         {
             // Already clear: stay put, whether beside the pointer or in a place found earlier.
             if (!away && !overText) return null;
             if (away && !Touches(px, py, left, top, bottom, cx, cy, keep)) return pet;
         }
 
+        sum = Totals(page.trail, cols, rows);
         PointF best = PointF.Empty;
         double bestCost = double.MaxValue, bestBusy = 1;
         for (float y = top; y + bottom <= area.Height; y += Cell * 2)
             for (float x = left; x + left <= area.Width; x += Cell * 2)
             {
-                if (Touches(x, y, left, top, bottom, cx, cy, keep)) continue;
+                RectangleF body = Body(area.X + x, area.Y + y, unit);
+                if (Touches(x, y, left, top, bottom, cx, cy, keep) || Meets(body, ahead)) continue;
                 double busy = Busy(sum, cols, rows, x, y, left, top, bottom);
-                double far = Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / (300 * unit);
+                double far = Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / Math.Max(300 * unit, 300 * dpi);
                 double cost = busy + .06 * far;
+                if (busy > Blank) cost += .1; // a longer walk is better than standing on text
                 // Writing runs on to the right and down: leave it room, or the pet would be moving again a line later.
                 if (writing) cost += .1 * Math.Min(1, Busy(sum, cols, rows, x - left, y, left * 2, top * 2, bottom) / Blank);
+                if (writing && Meets(body, later)) cost += .1;
                 if (cost < bestCost) { bestCost = cost; bestBusy = busy; best = new PointF(area.X + x, area.Y + y); }
             }
-        bool worthIt = bestCost < double.MaxValue && (bestBusy <= Blank || bestBusy < here * .4);
+        bool worthIt = bestCost < double.MaxValue && (typedOn || bestBusy <= Blank || bestBusy < here * .4);
         if (worthIt) return best;
         // Nowhere better: stay rather than walk back beside the pointer.
         return away && !Touches(px, py, left, top, bottom, cx, cy, keep) ? (PointF?)pet : null;
@@ -299,15 +467,18 @@ sealed class SpaceGuard
 
     static int Edges(int[] px, int w, int h, int x0, int y0, int cell)
     {
-        int n = 0;
+        int across = 0, down = 0, any = 0;
         for (int y = y0; y < y0 + cell; y += 2)
             for (int x = x0; x < x0 + cell; x += 2)
             {
                 int c = Light(px[y * w + x]);
-                int right = Light(px[y * w + Math.Min(w - 1, x + 2)]), down = Light(px[Math.Min(h - 1, y + 2) * w + x]);
-                if (Math.Abs(c - right) > 22 || Math.Abs(c - down) > 22) n++;
+                bool right = Math.Abs(c - Light(px[y * w + Math.Min(w - 1, x + 2)])) > 22, below = Math.Abs(c - Light(px[Math.Min(h - 1, y + 2) * w + x])) > 22;
+                if (right) across++;
+                if (below) down++;
+                if (right || below) any++;
             }
-        return n;
+        // Letters change in both directions. A change in one only is a table rule or the side of a panel, which may be covered.
+        return across == 0 || down == 0 ? any / 4 : any;
     }
 
     static int Light(int argb) { return (((argb >> 16) & 255) * 77 + ((argb >> 8) & 255) * 150 + (argb & 255) * 29) >> 8; }
@@ -337,45 +508,103 @@ sealed class SpaceGuard
         finally { ReleaseDC(IntPtr.Zero, screen); }
     }
 
+    static Sheet Read(int[] pixels, Rectangle area) { return Read(pixels, area, new List<Rectangle>(), null); }
+
     public static void RunSelfTest()
     {
         const int W = 640, H = 480;
-        var area = new Rectangle(100, 50, W, H);
-        var cursor = new Point(100 + 250, 50 + 150);
+        var area = new Rectangle(104, 48, W, H);
+        var cursor = new Point(104 + 250, 48 + 150);
         var beside = new PointF(cursor.X + 30, cursor.Y + 16);
-        var page = new int[W * H];
-        for (int i = 0; i < page.Length; i++) page[i] = 0xFFFFFF;
-        if (Choose(page, area, cursor, beside, false, false, 1f, 1f, false, false) != null)
+        var clean = new int[W * H];
+        for (int i = 0; i < clean.Length; i++) clean[i] = 0xFFFFFF;
+        if (Choose(Read(clean, area), cursor, beside, false, 1f, 1f, false, false, Rectangle.Empty) != null)
             throw new InvalidOperationException("SpaceGuard moved the pet off an empty page");
         // Lines of text everywhere except the right-hand margin.
+        var page = (int[])clean.Clone();
         for (int y = 0; y < H; y++)
             for (int x = 0; x < 420; x++)
                 if (y % 18 < 9 && x % 6 < 2) page[y * W + x] = 0;
-        PointF? spot = Choose(page, area, cursor, beside, false, false, 1f, 1f, false, false);
-        if (spot == null || spot.Value.X - HalfWidth < 100 + 420 - 8)
+        float margin = area.X + 420 - Cell;
+        PointF? spot = Choose(Read(page, area), cursor, beside, false, 1f, 1f, false, false, Rectangle.Empty);
+        if (spot == null || spot.Value.X - HalfWidth < margin)
             throw new InvalidOperationException("SpaceGuard ignored the empty margin: " + spot);
-        if (Choose(page, area, cursor, spot.Value, false, true, 1f, 1f, false, false) != spot)
+        if (Choose(Read(page, area), cursor, spot.Value, true, 1f, 1f, false, false, Rectangle.Empty) != spot)
             throw new InvalidOperationException("SpaceGuard left a clear place it had already found");
 
-        // Over text the pet stands clear of the line; a selection holds it still; leaving the text brings it back.
+        // Text that comes to a pet at rest: one look may be a coincidence, two make it leave for a place that is clear.
+        // The pet is in the picture throughout, and must not take itself for text.
         var guard = new SpaceGuard();
+        var seat = new PointF(cursor.X + 90, cursor.Y + 160);
+        var self = new List<Rectangle> { new Rectangle((int)seat.X - 80, (int)seat.Y - 120, 160, 160) };
+        Action<int[]> look = view =>
+        {
+            var shot = (int[])view.Clone();
+            for (int y = -90; y < 10; y++)
+                for (int x = -40; x < 40; x++)
+                    if ((x / 3 + y / 3) % 2 == 0) shot[((int)seat.Y - area.Y + y) * W + (int)seat.X - area.X + x] = 0x802000;
+            guard.sheet = Read(shot, area, self, guard.sheet);
+        };
+        double at = 10;
+        for (int i = 0; i < 6; i++)
+        {
+            look(clean);
+            if (guard.Notice(at += .5, cursor, seat, 1f, 1f, Rectangle.Empty) != null)
+                throw new InvalidOperationException("SpaceGuard left a place nothing had reached");
+        }
+        var wide = (int[])clean.Clone();
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+                if (y > 200 && y % 18 < 9 && x % 6 < 2) wide[y * W + x] = 0;
+        look(wide);
+        if (guard.Notice(at += .5, cursor, seat, 1f, 1f, Rectangle.Empty) != null)
+            throw new InvalidOperationException("SpaceGuard ran from a single look");
+        look(wide);
+        spot = guard.Notice(at += .5, cursor, seat, 1f, 1f, Rectangle.Empty);
+        if (spot == null || spot.Value.Y + Below > area.Y + 200 + Cell)
+            throw new InvalidOperationException("SpaceGuard sat still while text ran under the pet: " + spot);
+        // An unknown text cursor is not the corner of the screen; a known one announces the line before it gets there.
+        guard = new SpaceGuard { sheet = Read(clean, new Rectangle(0, 0, W, H)) };
+        if (guard.Notice(at += .5, cursor, new PointF(20, 40), 1f, 1f, Rectangle.Empty) != null)
+            throw new InvalidOperationException("SpaceGuard took an unknown text cursor for the corner of the screen");
+        guard = new SpaceGuard { sheet = Read(clean, area) };
+        var typedAt = new Rectangle((int)seat.X - 100, (int)seat.Y - 40, 1, 18);
+        spot = guard.Notice(at, cursor, seat, 1f, 1f, typedAt);
+        if (spot == null || Body(spot.Value.X, spot.Value.Y, 1f).IntersectsWith(Later(typedAt, 1f)))
+            throw new InvalidOperationException("SpaceGuard ignored the text cursor: " + spot);
+        // Lines that keep changing place leave no gap worth walking to.
+        guard = new SpaceGuard();
+        int walks = 0;
+        for (int i = 0; i < 40; i++)
+        {
+            var log = new int[W * H];
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++) log[y * W + x] = (y / 18 + i) % 7 < 4 && y % 18 < 9 && x % 6 < 2 ? 0 : 0xFFFFFF;
+            guard.sheet = Read(log, area, new List<Rectangle>(), guard.sheet);
+            PointF? walk = guard.Notice(at += .5, cursor, seat, 1f, 1f, Rectangle.Empty);
+            if (walk.HasValue) { walks++; seat = walk.Value; }
+        }
+        if (walks > 2) throw new InvalidOperationException("SpaceGuard paced up and down in a scrolling page: " + walks);
+
+        // Over text the pet stands clear of the line; a selection holds it still; leaving the text brings it back.
+        guard = new SpaceGuard();
         var work = Screen.PrimaryScreen.WorkingArea;
         var p = new Point(work.X + work.Width / 2, work.Y + work.Height / 3);
         double t = 1;
         PointF o = PointF.Empty;
-        for (int i = 0; i < 60; i++) o = guard.Step(t += .016, .016, p, PointerKind.Text, false, false, false, false, false, p, false, 1f, 1f, true, false);
+        for (int i = 0; i < 60; i++) o = guard.Step(t += .016, .016, p, PointerKind.Text, false, false, false, false, p, Rectangle.Empty, new IntPtr[0], 1f, 1f, true, false);
         if (o.Y - Above < 20) throw new InvalidOperationException("SpaceGuard covers the line under the pointer: " + o);
         float stand = p.X + o.X;
-        guard.Step(t += .016, .016, p, PointerKind.Text, true, true, false, false, false, p, false, 1f, 1f, true, false);
-        for (int i = 0; i < 40; i++) { p.X += 5; o = guard.Step(t += .016, .016, p, PointerKind.Text, false, true, false, false, false, p, false, 1f, 1f, true, false); }
+        guard.Step(t += .016, .016, p, PointerKind.Text, true, true, false, false, p, Rectangle.Empty, new IntPtr[0], 1f, 1f, true, false);
+        for (int i = 0; i < 40; i++) { p.X += 5; o = guard.Step(t += .016, .016, p, PointerKind.Text, false, true, false, false, p, Rectangle.Empty, new IntPtr[0], 1f, 1f, true, false); }
         if (!guard.Selecting || Math.Abs(p.X + o.X - stand) > .5f) throw new InvalidOperationException("SpaceGuard followed a text selection");
         // Typing holds the pet in place even though the editor changes or hides the pointer.
-        for (int i = 0; i < 60; i++) o = guard.Step(t += .016, .016, p, PointerKind.Text, false, false, false, false, false, p, false, 1f, 1f, true, false);
+        for (int i = 0; i < 60; i++) o = guard.Step(t += .016, .016, p, PointerKind.Text, false, false, false, false, p, Rectangle.Empty, new IntPtr[0], 1f, 1f, true, false);
         PointF held = o;
-        for (int i = 0; i < 90; i++) o = guard.Step(t += .016, .016, p, i < 45 ? PointerKind.Arrow : (PointerKind?)null, false, false, false, i % 9 == 0, false, p, false, 1f, 1f, true, false);
+        for (int i = 0; i < 90; i++) o = guard.Step(t += .016, .016, p, i < 45 ? PointerKind.Arrow : (PointerKind?)null, false, false, false, i % 9 == 0, p, Rectangle.Empty, new IntPtr[0], 1f, 1f, true, false);
         if (Distance(o, held) > .5) throw new InvalidOperationException("SpaceGuard moved the pet while typing: " + o);
         t += Kitten.KeyboardHold;
-        for (int i = 0; i < 90; i++) o = guard.Step(t += .016, .016, i < 40 ? new Point(p.X += 4, p.Y) : p, PointerKind.Arrow, false, false, false, false, false, p, false, 1f, 1f, true, false);
+        for (int i = 0; i < 90; i++) o = guard.Step(t += .016, .016, i < 40 ? new Point(p.X += 4, p.Y) : p, PointerKind.Arrow, false, false, false, false, p, Rectangle.Empty, new IntPtr[0], 1f, 1f, true, false);
         if (guard.Selecting || !o.IsEmpty) throw new InvalidOperationException("SpaceGuard did not release the pet: " + o);
     }
 

@@ -65,6 +65,10 @@ static class DesktopSense
     [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
     [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, ref System.Drawing.Point p);
+    [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr hwnd, out uint affinity);
+    [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr hwnd);
+    [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint id, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object found);
     [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
@@ -631,6 +635,56 @@ static class DesktopSense
     {
         var gt = new GUITHREADINFO { cbSize = Marshal.SizeOf(typeof(GUITHREADINFO)) };
         return GetGUIThreadInfo(0, ref gt) && (gt.flags & 0x14) != 0;
+    }
+
+    // Whether a window shows in a screen capture. Asking to be left out is not enough: Windows 10 refuses it for windows
+    // drawn with UpdateLayeredWindow.
+    public static bool IsCaptured(IntPtr window)
+    {
+        uint affinity;
+        return IsWindowVisible(window) && !(GetWindowDisplayAffinity(window, out affinity) && affinity == 0x11);
+    }
+
+    // Adds the places of the captured overlays, leaving out the first one, the pet itself.
+    public static void AddCaptured(IntPtr[] overlays, System.Collections.Generic.List<System.Drawing.Rectangle> places)
+    {
+        RECT r;
+        for (int i = 1; i < overlays.Length; i++)
+            if (IsCaptured(overlays[i]) && GetWindowRect(overlays[i], out r))
+                places.Add(System.Drawing.Rectangle.FromLTRB(r.l, r.t, r.r, r.b));
+    }
+
+    // Where the user's next character will appear, in screen pixels; empty when the program does not say. Classic programs
+    // answer at once. Browsers and editors built on them draw their own and report it through accessibility, which waits
+    // for the program: never call this on the render thread. Asks for the position only, never for the text.
+    public static System.Drawing.Rectangle ReadTextCursor()
+    {
+        var gt = new GUITHREADINFO { cbSize = Marshal.SizeOf(typeof(GUITHREADINFO)) };
+        if (!GetGUIThreadInfo(0, ref gt)) return System.Drawing.Rectangle.Empty;
+        var box = System.Drawing.Rectangle.Empty;
+        if (gt.hwndCaret != IntPtr.Zero)
+        {
+            var at = new System.Drawing.Point(gt.rcCaret.l, gt.rcCaret.t);
+            if (ClientToScreen(gt.hwndCaret, ref at))
+                box = new System.Drawing.Rectangle(at.X, at.Y, Math.Max(1, gt.rcCaret.r - gt.rcCaret.l), gt.rcCaret.b - gt.rcCaret.t);
+        }
+        else if (gt.hwndFocus != IntPtr.Zero && !IsHungAppWindow(gt.hwndFocus))
+        {
+            object found = null;
+            try
+            {
+                var id = typeof(Accessibility.IAccessible).GUID;
+                if (AccessibleObjectFromWindow(gt.hwndFocus, 0xFFFFFFF8, ref id, out found) != 0) return box;
+                var caret = found as Accessibility.IAccessible;
+                if (caret == null) return box;
+                int x, y, w, h;
+                caret.accLocation(out x, out y, out w, out h, 0);
+                box = new System.Drawing.Rectangle(x, y, Math.Max(1, w), h);
+            }
+            catch (Exception) { return System.Drawing.Rectangle.Empty; } // foreign code: any program may answer badly
+            finally { if (found != null && Marshal.IsComObject(found)) Marshal.ReleaseComObject(found); }
+        }
+        return box.Height > 4 && SystemInformation.VirtualScreen.IntersectsWith(box) ? box : System.Drawing.Rectangle.Empty;
     }
 
     static int fullscreenPolling;

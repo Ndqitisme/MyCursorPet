@@ -1843,7 +1843,7 @@ partial class DesktopCat : Form
         Bitmap bitmap = null;
         Graphics bmpGraphics = null;
         int side = 0;
-        Rectangle prevDirty = Rectangle.Empty;
+        Rectangle prevDirty = Rectangle.Empty, petDrawn = Rectangle.Empty;
         IntPtr monitor = IntPtr.Zero;
         float dpi = 1f;
         Rectangle area = SystemInformation.VirtualScreen;
@@ -1919,7 +1919,6 @@ partial class DesktopCat : Form
                 double lastTime = 0, raiseAt = 0, senseAt = 0, audioSenseAt = 0, ctxSenseAt = 0, lastVolKey = -1, lastTypingAt = -100, fireworkUntil = -1;
                 int priorButtons = 0, priorVol = 0, frameCount = 0, highCpuStreak = 0;
                 var guard = new SpaceGuard();
-                bool seated = false;
                 Point dragAnchor = Point.Empty, prevStatsPt = Point.Empty;
                 bool dragging = false, ideActive = false, lowBattOrHot = false;
                 float lastRawPeak = 0f, musicPeakSmooth = 0f;
@@ -2342,8 +2341,8 @@ partial class DesktopCat : Form
                         if (input.pointer == cursor.pos && ready && !studioVisibleFlag && !trayMenuVisibleFlag && (avoidText || findSpace))
                         {
                             input.aside = guard.Step(now, dt, cursor.pos, curVis ? SpaceGuard.Classify(cursor.cursor) : (PointerKind?)null,
-                                (edge & 1) != 0, (buttons & 1) != 0, frameVWheel != 0 || frameHWheel != 0, typedThisFrame, seated,
-                                new PointF((float)stage.PetScreenX, (float)stage.PetScreenY), !hideFromCapture || tempExposeForCapture,
+                                (edge & 1) != 0, (buttons & 1) != 0, frameVWheel != 0 || frameHWheel != 0, typedThisFrame,
+                                new PointF((float)stage.PetScreenX, (float)stage.PetScreenY), petDrawn, petOverlayHandles,
                                 sizeScales[Math.Max(0, Math.Min(sizeScales.Length - 1, selected))] * dpi, dpi, avoidText, findSpace);
                             if (guard.Selecting) input.grab = false;
                             if (guard.Choosing) input.typed = false;
@@ -2401,9 +2400,9 @@ partial class DesktopCat : Form
                     prevDirty = stage.RenderFrame(
                         dibPixels, side, bmpGraphics, area, scale, dpi, (float)menuShrink,
                         coat, showBones, allowSleep, test, idleToyMode, lang, studioTheme, input, out pose);
+                    petDrawn = new Rectangle(pose.origin.X + prevDirty.X, pose.origin.Y + prevDirty.Y, prevDirty.Width, prevDirty.Height);
                     bmpGraphics.Flush(FlushIntention.Sync);
                     DesktopSense.FlushGdi();
-                    seated = pose.state == "bongoPaws";
 
                     if (!fullscreenNow)
                         effects.Step(pose.state, input.time, Characters.Get(coat).VoiceCue, pose.hit, pose.voice);
