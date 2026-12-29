@@ -24,12 +24,16 @@ public sealed class ScrollCapturePipeline : IDisposable
     readonly int maxHeight;
     Bitmap stitched;
     Bitmap lastObserved;
+    Bitmap lastAccepted;
     ScrollCaptureMode mode;
     ScrollCapturePhase phase;
     int frameCount;
     int consecutiveStaticAutoSteps;
     int lastOverlapPx;
     int lastDeltaPx;
+    int largestDeltaPx;
+    int contentHeight;
+    int wheelNotches = 1;
     bool hitBottomOrLimit;
     string errorMessage;
     bool disposed;
@@ -93,15 +97,33 @@ public sealed class ScrollCapturePipeline : IDisposable
         phase = ScrollCapturePhase.Completed;
     }
 
+    // Wheel travel for the next automatic step. One notch moves a different distance in every program, so the
+    // first step is a single notch; later steps grow to three as long as over half of the content stays in view.
+    public int NextWheelDelta()
+    {
+        if (largestDeltaPx > 0)
+        {
+            int perNotch = Math.Max(1, (largestDeltaPx + wheelNotches - 1) / wheelNotches);
+            int fits = Math.Max(1, Math.Min(3, contentHeight * 45 / 100 / perNotch));
+            if (fits != wheelNotches)
+            {
+                largestDeltaPx = perNotch * fits;
+                wheelNotches = fits;
+            }
+        }
+        return -120 * wheelNotches;
+    }
+
     public bool FeedInitialFrame(Bitmap frame)
     {
         if (disposed || frame == null || frame.Width < 8 || frame.Height < 8) return false;
         ReplaceBitmap(ref stitched, CloneArgb32(frame));
         ReplaceBitmap(ref lastObserved, CloneArgb32(frame));
+        ReplaceBitmap(ref lastAccepted, CloneArgb32(frame));
         frameCount = 1;
         consecutiveStaticAutoSteps = 0;
         lastOverlapPx = 0;
-        lastDeltaPx = frame.Height;
+        lastDeltaPx = 0;
         hitBottomOrLimit = (stitched.Height >= maxHeight || frameCount >= maxFrames);
         phase = (mode == ScrollCaptureMode.ManualScroll)
             ? ScrollCapturePhase.WaitingForManualScroll
@@ -121,8 +143,7 @@ public sealed class ScrollCapturePipeline : IDisposable
             return false;
         }
 
-        bool identicalToStitchedTail = ScrollCaptureEngineV2.FramesIdenticalInContentBand(stitched, frame);
-        if (identicalToStitchedTail)
+        if (ScrollCaptureEngineV2.FramesIdenticalInContentBand(lastAccepted, frame))
         {
             ReplaceBitmap(ref lastObserved, CloneArgb32(frame));
             if (mode == ScrollCaptureMode.AutoScroll)
@@ -146,44 +167,32 @@ public sealed class ScrollCapturePipeline : IDisposable
             return false;
         }
 
-        int overlap = ScrollCaptureEngineV2.FindVerticalOverlap(stitched, frame);
+        ScrollCaptureEngineV2.ScrollShift shift = ScrollCaptureEngineV2.FindScrollShift(lastAccepted, frame, lastDeltaPx);
+        // Repeating content can also line up downwards after the user scrolls back up.
+        if (shift.Delta > 0 && mode == ScrollCaptureMode.ManualScroll
+            && ScrollCaptureEngineV2.FindScrollShift(frame, lastAccepted, 0).Score > shift.Score)
+            shift.Delta = 0;
         ReplaceBitmap(ref lastObserved, CloneArgb32(frame));
 
-        if (overlap <= 0 || overlap >= frame.Height - 2)
+        if (shift.Delta <= 0)
         {
-            if (mode == ScrollCaptureMode.AutoScroll)
+            if (mode == ScrollCaptureMode.AutoScroll && ++consecutiveStaticAutoSteps >= 3)
             {
-                consecutiveStaticAutoSteps++;
-                int threshold = overlap >= frame.Height - 2 ? 2 : 3;
-                if (consecutiveStaticAutoSteps >= threshold)
-                {
-                    mode = ScrollCaptureMode.ManualScroll;
-                    phase = ScrollCapturePhase.WaitingForManualScroll;
-                    consecutiveStaticAutoSteps = 0;
-                }
+                mode = ScrollCaptureMode.ManualScroll;
+                phase = ScrollCapturePhase.WaitingForManualScroll;
+                consecutiveStaticAutoSteps = 0;
             }
             return false;
         }
 
-        int addH = frame.Height - overlap;
-        if (stitched.Height + addH > maxHeight)
-        {
-            int allowedAdd = maxHeight - stitched.Height;
-            if (allowedAdd <= 2)
-            {
-                hitBottomOrLimit = true;
-                return false;
-            }
-            overlap = frame.Height - allowedAdd;
-            addH = allowedAdd;
-        }
-
-        Bitmap nextStitched = ScrollCaptureEngineV2.StitchVertical(stitched, frame, overlap);
-        ReplaceBitmap(ref stitched, nextStitched);
+        ReplaceBitmap(ref stitched, ScrollCaptureEngineV2.StitchVertical(stitched, frame, shift, maxHeight));
+        ReplaceBitmap(ref lastAccepted, CloneArgb32(frame));
         frameCount++;
         consecutiveStaticAutoSteps = 0;
-        lastOverlapPx = overlap;
-        lastDeltaPx = addH;
+        lastOverlapPx = frame.Height - shift.Delta;
+        lastDeltaPx = shift.Delta;
+        largestDeltaPx = Math.Max(largestDeltaPx, shift.Delta);
+        contentHeight = frame.Height - shift.Header - shift.Footer;
 
         if (frameCount >= maxFrames || stitched.Height >= maxHeight)
             hitBottomOrLimit = true;
@@ -294,6 +303,7 @@ public sealed class ScrollCapturePipeline : IDisposable
         disposed = true;
         if (stitched != null) { stitched.Dispose(); stitched = null; }
         if (lastObserved != null) { lastObserved.Dispose(); lastObserved = null; }
+        if (lastAccepted != null) { lastAccepted.Dispose(); lastAccepted = null; }
     }
 }
 
@@ -405,14 +415,6 @@ public static class ScrollCaptureEngineV2
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
     [DllImport("user32.dll")] static extern uint GetGuiResources(IntPtr hProcess, uint uiFlags);
 
-    struct OverlapEval
-    {
-        public double Score;
-        public double MeanErr;
-        public double MeanHorizContrast;
-        public double MeanVertContrast;
-    }
-
     public static Bitmap GrabRegion(Rectangle region)
     {
         int w = Math.Max(1, region.Width);
@@ -506,7 +508,7 @@ public static class ScrollCaptureEngineV2
                 while (pipeline.FrameCount < MaxFrames && pipeline.StitchedHeight < MaxStitchedHeight)
                 {
                     if ((GetAsyncKeyState((int)Keys.Escape) & 0x8000) != 0) break;
-                    EmitWheelDown(-360);
+                    EmitWheelDown(pipeline.NextWheelDelta());
                     using (Bitmap settled = CaptureSettledFrame(region, waitCancel, 140, 80, 4))
                     {
                         if (settled == null) break;
@@ -558,8 +560,8 @@ public static class ScrollCaptureEngineV2
             int yHi = Math.Min(bh1, bandBot - yOffset2);
             if (yHi <= yLo) { yLo = 0; yHi = bh1; }
 
-            int stepX = Math.Max(1, (x1 - x0) / 48);
-            int stepY = Math.Max(1, (yHi - yLo) / 28);
+            int stepX = Math.Max(1, (x1 - x0) / 400);
+            int stepY = Math.Max(1, (yHi - yLo) / 300);
             long diffSum = 0;
             int changedPts = 0;
             int samples = 0;
@@ -582,7 +584,8 @@ public static class ScrollCaptureEngineV2
             if (samples == 0) return true;
             double meanDiff = (double)diffSum / samples;
             double changedRatio = (double)changedPts / samples;
-            return meanDiff < 2.2 && changedRatio < 0.035;
+            // A page with a few short lines changes very few pixels when it scrolls.
+            return meanDiff < 2.2 && changedRatio < 0.001;
         }
         finally
         {
@@ -591,274 +594,303 @@ public static class ScrollCaptureEngineV2
         }
     }
 
-    // Sticky-header (top 22%) AND sticky-footer (bottom 12%) resistant overlap detector:
-    // enforces valid interior bands on BOTH frames, requires real horizontal luma contrast,
-    // runs a coarse 2px multi-candidate scan followed by an exact 1px refinement pass.
-    public static unsafe int FindVerticalOverlap(Bitmap top, Bitmap next)
+    // How far the content moved up between two frames of the same region.
+    public struct ScrollShift
     {
-        if (top == null || next == null) return 0;
-        int w = Math.Min(top.Width, next.Width);
-        int h1 = top.Height;
-        int h2 = next.Height;
-        if (w < 16 || h1 < 16 || h2 < 16) return 0;
+        public int Delta;   // 0 when no trustworthy position exists
+        public int Header;  // rows at the top that did not move
+        public int Footer;  // rows at the bottom that did not move
+        public double Score;
+    }
 
-        int marginL = w > 80 ? Math.Min(w / 10, 24) : Math.Max(0, w / 12);
-        int marginR = w > 80 ? Math.Min(w / 8, 28) : Math.Max(0, w / 10);
-        int x0 = marginL;
-        int x1 = Math.Max(x0 + 8, w - marginR);
-        int stepX = Math.Max(1, (x1 - x0) / 64);
+    const int InkContrast = 20;
+    const int PixelTolerance = 28;
+    const int MinInkRows = 10;
 
-        int topSkip = (int)(h2 * TopStickyIgnoreRatio);
-        int botSkip = (int)(h2 * BottomStickyIgnoreRatio);
-        int bh1 = Math.Min(h1, h2);
-        int maxOverlap = Math.Min(bh1, h2 - 2);
+    // A row counts as evidence only when it holds ink; blank rows line up at any offset.
+    // The position must agree on nearly every inked row, or clearly beat every other position
+    // (a hovered row or a moving picture spoils some rows). Repeating rows that differ only in a
+    // few digits fail both tests when the real position is out of reach, so they are refused, not guessed.
+    public static unsafe ScrollShift FindScrollShift(Bitmap prev, Bitmap next, int expectedDelta)
+    {
+        var result = new ScrollShift();
+        if (prev == null || next == null || prev.Width != next.Width || prev.Height != next.Height) return result;
+        int w = prev.Width, h = prev.Height;
+        if (w < 16 || h < 16) return result;
 
-        int usableBand = Math.Max(8, h2 - topSkip - botSkip);
-        int minCompareRows = Math.Max(8, Math.Min(22, usableBand / 5));
-        int minOverlap = topSkip + botSkip + minCompareRows;
-        if (minOverlap >= maxOverlap)
-            minOverlap = Math.Max(4, maxOverlap / 2);
+        int marginL = w > 80 ? Math.Min(w / 10, 24) : w / 12;
+        int marginR = w > 80 ? Math.Min(w / 8, 28) : w / 10;
+        int cols = w - marginL - marginR;
+        byte[] a = ReadLuma(prev, marginL, cols);
+        byte[] b = ReadLuma(next, marginL, cols);
 
-        BitmapData bd1 = top.LockBits(new Rectangle(0, h1 - bh1, w, bh1), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-        BitmapData bd2 = next.LockBits(new Rectangle(0, 0, w, h2), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        // Columns that stayed put (a side menu) say nothing about the scroll.
+        const int Block = 16;
+        int blocks = (cols + Block - 1) / Block;
+        var moving = new bool[blocks];
+        bool anyMoving = false;
+        for (int c = 0; c < blocks; c++)
+        {
+            int from = c * Block, to = Math.Min(cols, from + Block);
+            int changed = 0;
+            for (int y = 0; y < h && changed < 3; y++)
+                for (int x = from; x < to; x++)
+                    if (Math.Abs(a[y * cols + x] - b[y * cols + x]) > PixelTolerance) { changed++; break; }
+            moving[c] = changed >= 3;
+            anyMoving |= moving[c];
+        }
+        if (!anyMoving) return result;
+        int kept = 0;
+        for (int x = 0; x < cols; x++) if (moving[x / Block]) kept++;
+        a = KeepColumns(a, cols, h, moving, Block, kept);
+        b = KeepColumns(b, cols, h, moving, Block, kept);
+        cols = kept;
+
+        bool[] inkA = FindInkRows(a, cols, h);
+        bool[] inkB = FindInkRows(b, cols, h);
+        int tolerated = Math.Max(1, cols / 600);
+
+        int header = 0;
+        for (int y = 0; y < h && RowsMatch(a, y, b, y, cols, tolerated); y++) if (inkB[y]) header = y + 1;
+        int footer = 0;
+        for (int y = h - 1; y > header && RowsMatch(a, y, b, y, cols, tolerated); y--) if (inkB[y]) footer = h - y;
+        result.Header = header;
+        result.Footer = footer;
+
+        const int Buckets = 48;
+        byte[] sa = RowSignatures(a, cols, h, Buckets);
+        byte[] sb = RowSignatures(b, cols, h, Buckets);
+
+        int maxDelta = h - header - footer - MinInkRows;
+        if (maxDelta < 1) return result;
+        var rough = new double[maxDelta + 1];
+        int rowStep = h > 900 ? 2 : 1;
+        fixed (byte* pa = sa, pb = sb)
+        {
+            for (int d = 1; d <= maxDelta; d++)
+            {
+                int ink = 0, same = 0;
+                for (int y = header; y < h - footer - d; y += rowStep)
+                {
+                    if (!inkB[y] && !inkA[y + d]) continue;
+                    ink++;
+                    byte* ra = pa + (y + d) * Buckets;
+                    byte* rb = pb + y * Buckets;
+                    int c = 0;
+                    while (c < Buckets && ra[c] - rb[c] <= 4 && rb[c] - ra[c] <= 4) c++;
+                    if (c == Buckets) same++;
+                }
+                rough[d] = ink * rowStep >= MinInkRows ? (double)same / ink : 0.0;
+            }
+        }
+
+        // Exact check of the most promising positions, against every pixel.
+        const int Candidates = 24;
+        var tried = new int[Candidates];
+        var scores = new double[Candidates];
+        int count = 0;
+        for (; count < Candidates; count++)
+        {
+            int pick = 0;
+            for (int d = 1; d <= maxDelta; d++) if (rough[d] > rough[pick]) pick = d;
+            if (rough[pick] <= 0.0) break;
+            rough[pick] = 0.0;
+            int ink = 0, same = 0;
+            for (int y = header; y < h - footer - pick; y++)
+            {
+                if (!inkB[y] && !inkA[y + pick]) continue;
+                ink++;
+                if (RowsMatch(a, y + pick, b, y, cols, tolerated)) same++;
+            }
+            tried[count] = pick;
+            scores[count] = ink >= MinInkRows ? (double)same / ink : 0.0;
+        }
+
+        int best = -1;
+        for (int i = 0; i < count; i++)
+        {
+            if (best < 0 || scores[i] > scores[best] + 0.01) { best = i; continue; }
+            if (scores[i] < scores[best] - 0.01) continue;
+            // Identical content repeats: keep the position nearest to the previous step.
+            if (Math.Abs(tried[i] - expectedDelta) < Math.Abs(tried[best] - expectedDelta)) best = i;
+        }
+        if (best < 0) return result;
+
+        double runnerUp = 0.0;
+        for (int i = 0; i < count; i++)
+            if (Math.Abs(tried[i] - tried[best]) > 3) runnerUp = Math.Max(runnerUp, scores[i]);
+        result.Score = scores[best];
+        if (scores[best] >= 0.9 || (scores[best] >= 0.5 && scores[best] - runnerUp >= 0.25))
+            result.Delta = tried[best];
+        else
+            result.Delta = FindShiftAroundMovingPicture(a, b, cols, h, header, footer, tried, count, Block);
+        return result;
+    }
+
+    // An advert or a video keeps changing in place and spoils every row it covers. Leave out the half of the
+    // columns that disagrees most; only a position that then stands alone is believed.
+    static int FindShiftAroundMovingPicture(byte[] a, byte[] b, int cols, int h, int header, int footer,
+        int[] tried, int count, int block)
+    {
+        const int MinRows = 60;
+        int blocks = (cols + block - 1) / block;
+        int best = -1;
+        var scores = new double[count];
+        for (int i = 0; i < count; i++)
+        {
+            int d = tried[i], rows = h - footer - d - header;
+            if (rows < MinRows) continue;
+            var off = new bool[rows * blocks];
+            var inked = new bool[rows * blocks];
+            var offByBlock = new int[blocks];
+            for (int r = 0; r < rows; r++)
+            {
+                int ra = (header + r + d) * cols, rb = (header + r) * cols;
+                for (int c = 0; c < blocks; c++)
+                {
+                    int to = Math.Min(cols, (c + 1) * block);
+                    for (int x = c * block + 1; x < to && !inked[r * blocks + c]; x++)
+                        inked[r * blocks + c] = Math.Abs(a[ra + x] - a[ra + x - 1]) > InkContrast || Math.Abs(b[rb + x] - b[rb + x - 1]) > InkContrast;
+                    for (int x = c * block; x < to; x++)
+                        if (Math.Abs(a[ra + x] - b[rb + x]) > PixelTolerance) { off[r * blocks + c] = true; offByBlock[c]++; break; }
+                }
+            }
+            var order = new int[blocks];
+            for (int c = 0; c < blocks; c++) order[c] = c;
+            Array.Sort((int[])offByBlock.Clone(), order);
+            int trusted = blocks - blocks / 2;
+            int ink = 0, same = 0;
+            for (int r = 0; r < rows; r++)
+            {
+                bool hasInk = false, agrees = true;
+                for (int k = 0; k < trusted; k++)
+                {
+                    hasInk |= inked[r * blocks + order[k]];
+                    agrees &= !off[r * blocks + order[k]];
+                }
+                if (!hasInk && agrees) continue;
+                ink++;
+                if (agrees) same++;
+            }
+            if (ink < MinRows) continue;
+            scores[i] = (double)same / ink;
+            if (best < 0 || scores[i] > scores[best]) best = i;
+        }
+        if (best < 0 || scores[best] < 0.9) return 0;
+        for (int i = 0; i < count; i++)
+            if (Math.Abs(tried[i] - tried[best]) > 3 && scores[best] - scores[i] < 0.25) return 0;
+        return tried[best];
+    }
+
+    static unsafe byte[] ReadLuma(Bitmap bmp, int left, int cols)
+    {
+        int h = bmp.Height;
+        var luma = new byte[cols * h];
+        BitmapData bd = bmp.LockBits(new Rectangle(0, 0, bmp.Width, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         try
         {
-            byte* p1 = (byte*)bd1.Scan0;
-            byte* p2 = (byte*)bd2.Scan0;
-            int s1 = bd1.Stride;
-            int s2 = bd2.Stride;
-
-            Func<int, bool, OverlapEval> evalOverlap = delegate(int ov, bool coarse)
+            fixed (byte* dst = luma)
             {
-                // Keep row r in next strictly inside [topSkip, h2 - botSkip)
-                // AND matched row y1 = bh1 - ov + r in top strictly inside [0, bh1 - botSkip).
-                int rStart = topSkip;
-                int rEnd = Math.Min(ov - botSkip, h2 - botSkip);
-                if (rEnd - rStart < 6)
+                byte* q = dst;
+                for (int y = 0; y < h; y++)
                 {
-                    rStart = Math.Min(topSkip, Math.Max(0, ov - 8));
-                    rEnd = Math.Min(ov, h2);
-                }
-
-                int rowSpan = rEnd - rStart;
-                if (rowSpan <= 0) return new OverlapEval { Score = double.MaxValue };
-
-                int rowStep = coarse
-                    ? Math.Max(1, rowSpan / 32)
-                    : Math.Max(1, rowSpan / 88);
-
-                long errSum = 0;
-                long horizContrastSum = 0;
-                long vertContrastSum = 0;
-                int samples = 0;
-                int horizPairs = 0;
-                int vertPairs = 0;
-                int prevRowMeanLuma = -1;
-
-                for (int r = rStart; r < rEnd; r += rowStep)
-                {
-                    int y1 = bh1 - ov + r;
-                    if (y1 < 0 || y1 >= bh1) continue;
-                    byte* r1 = p1 + y1 * s1;
-                    byte* r2 = p2 + r * s2;
-
-                    // In coarse 2px scan, apply a 3-row [1,2,1]/4 vertical low-pass kernel so odd-pixel
-                    // overlaps create a sharp local minimum on neighboring even offsets (anti-aliasing).
-                    bool smooth3 = coarse && y1 > 0 && y1 + 1 < bh1 && r > 0 && r + 1 < h2;
-                    byte* r1Prev = smooth3 ? (r1 - s1) : r1;
-                    byte* r1Next = smooth3 ? (r1 + s1) : r1;
-                    byte* r2Prev = smooth3 ? (r2 - s2) : r2;
-                    byte* r2Next = smooth3 ? (r2 + s2) : r2;
-
-                    int prevLuma1 = -1;
-                    int prevLuma2 = -1;
-                    long rowLumaSum = 0;
-                    int rowPts = 0;
-
-                    for (int x = x0; x < x1; x += stepX)
-                    {
-                        int off = x * 4;
-                        int b1, g1, red1, b2, g2, red2;
-                        if (smooth3)
-                        {
-                            b1 = (r1Prev[off] + (r1[off] << 1) + r1Next[off]) >> 2;
-                            g1 = (r1Prev[off + 1] + (r1[off + 1] << 1) + r1Next[off + 1]) >> 2;
-                            red1 = (r1Prev[off + 2] + (r1[off + 2] << 1) + r1Next[off + 2]) >> 2;
-                            b2 = (r2Prev[off] + (r2[off] << 1) + r2Next[off]) >> 2;
-                            g2 = (r2Prev[off + 1] + (r2[off + 1] << 1) + r2Next[off + 1]) >> 2;
-                            red2 = (r2Prev[off + 2] + (r2[off + 2] << 1) + r2Next[off + 2]) >> 2;
-                        }
-                        else
-                        {
-                            b1 = r1[off]; g1 = r1[off + 1]; red1 = r1[off + 2];
-                            b2 = r2[off]; g2 = r2[off + 1]; red2 = r2[off + 2];
-                        }
-                        errSum += Math.Abs(b1 - b2) + Math.Abs(g1 - g2) + Math.Abs(red1 - red2);
-
-                        int luma1 = (77 * red1 + 150 * g1 + 29 * b1) >> 8;
-                        int luma2 = (77 * red2 + 150 * g2 + 29 * b2) >> 8;
-                        if (prevLuma2 >= 0)
-                        {
-                            horizContrastSum += Math.Abs(luma1 - prevLuma1) + Math.Abs(luma2 - prevLuma2);
-                            horizPairs += 2;
-                        }
-                        prevLuma1 = luma1;
-                        prevLuma2 = luma2;
-                        rowLumaSum += luma2;
-                        rowPts++;
-                        samples++;
-                    }
-
-                    if (rowPts > 0)
-                    {
-                        int rowMean = (int)(rowLumaSum / rowPts);
-                        if (prevRowMeanLuma >= 0)
-                        {
-                            vertContrastSum += Math.Abs(rowMean - prevRowMeanLuma);
-                            vertPairs++;
-                        }
-                        prevRowMeanLuma = rowMean;
-                    }
-                }
-
-                if (samples == 0) return new OverlapEval { Score = double.MaxValue };
-
-                double meanErr = (double)errSum / samples;
-                double meanHoriz = horizPairs > 0 ? (double)horizContrastSum / horizPairs : 0.0;
-                double meanVert = vertPairs > 0 ? (double)vertContrastSum / vertPairs : 0.0;
-
-                // Penalize flat low-contrast bands so solid backgrounds never beat textured alignment.
-                double penalty = 0.0;
-                if (meanHoriz < 1.8) penalty += (1.8 - meanHoriz) * 10.0;
-                if (meanVert < 0.6) penalty += (0.6 - meanVert) * 8.0;
-
-                return new OverlapEval
-                {
-                    Score = meanErr + penalty,
-                    MeanErr = meanErr,
-                    MeanHorizContrast = meanHoriz,
-                    MeanVertContrast = meanVert
-                };
-            };
-
-            // Coarse 2px scan retaining top-6 separated local minima to avoid 2px parity aliasing.
-            const int MaxCandidates = 6;
-            int[] candOv = new int[MaxCandidates];
-            double[] candScore = new double[MaxCandidates];
-            for (int i = 0; i < MaxCandidates; i++) candScore[i] = double.MaxValue;
-
-            for (int ov = maxOverlap; ov >= minOverlap; ov -= 2)
-            {
-                OverlapEval ev = evalOverlap(ov, true);
-                double sc = ev.Score;
-
-                int mergeIdx = -1;
-                for (int i = 0; i < MaxCandidates; i++)
-                {
-                    if (candScore[i] < double.MaxValue && Math.Abs(candOv[i] - ov) <= 4)
-                    {
-                        mergeIdx = i;
-                        break;
-                    }
-                }
-                if (mergeIdx >= 0)
-                {
-                    if (sc < candScore[mergeIdx])
-                    {
-                        candScore[mergeIdx] = sc;
-                        candOv[mergeIdx] = ov;
-                    }
-                }
-                else
-                {
-                    int worstIdx = 0;
-                    for (int i = 1; i < MaxCandidates; i++)
-                        if (candScore[i] > candScore[worstIdx]) worstIdx = i;
-                    if (sc < candScore[worstIdx])
-                    {
-                        candScore[worstIdx] = sc;
-                        candOv[worstIdx] = ov;
-                    }
+                    byte* p = (byte*)bd.Scan0 + y * bd.Stride + left * 4;
+                    for (int x = 0; x < cols; x++, p += 4)
+                        *q++ = (byte)((29 * p[0] + 150 * p[1] + 77 * p[2]) >> 8);
                 }
             }
-
-            // Exact 1px refinement around every top coarse candidate.
-            int bestOverlap = 0;
-            OverlapEval bestEval = new OverlapEval { Score = double.MaxValue };
-            for (int c = 0; c < MaxCandidates; c++)
-            {
-                if (candScore[c] == double.MaxValue) continue;
-                int lo = Math.Max(minOverlap, candOv[c] - 3);
-                int hi = Math.Min(maxOverlap, candOv[c] + 3);
-                for (int ov = lo; ov <= hi; ov++)
-                {
-                    OverlapEval ev = evalOverlap(ov, false);
-                    if (ev.Score < bestEval.Score)
-                    {
-                        bestEval = ev;
-                        bestOverlap = ov;
-                    }
-                }
-            }
-
-            if (bestOverlap <= 0) return 0;
-            if (bestEval.MeanErr > 22.0) return 0;
-            if (bestEval.MeanHorizContrast < 0.8) return 0;
-            return bestOverlap;
         }
-        finally
-        {
-            top.UnlockBits(bd1);
-            next.UnlockBits(bd2);
-        }
+        finally { bmp.UnlockBits(bd); }
+        return luma;
     }
 
-    // Splices vertically above the sticky-footer guard band so sticky footers stay only at the bottom
-    // and never bake duplicate horizontal bars into the stitched document interior.
-    public static Bitmap StitchVertical(Bitmap top, Bitmap next, int overlap)
+    static byte[] KeepColumns(byte[] luma, int cols, int h, bool[] moving, int block, int kept)
     {
-        if (top == null) throw new ArgumentNullException("top");
-        if (next == null) throw new ArgumentNullException("next");
+        if (kept == cols) return luma;
+        var packed = new byte[kept * h];
+        int q = 0;
+        for (int y = 0; y < h; y++)
+            for (int c = 0; c < moving.Length; c++)
+            {
+                if (!moving[c]) continue;
+                int from = c * block, n = Math.Min(block, cols - from);
+                Buffer.BlockCopy(luma, y * cols + from, packed, q, n);
+                q += n;
+            }
+        return packed;
+    }
 
-        overlap = Math.Max(0, Math.Min(next.Height - 1, overlap));
-        int addH = next.Height - overlap;
-        int outW = top.Width;
-        int outH = top.Height + addH;
-
-        int topSkip = (int)(next.Height * TopStickyIgnoreRatio);
-        int botSkip = (int)(next.Height * BottomStickyIgnoreRatio);
-        int footKeep = 0;
-        if (overlap > topSkip)
+    static bool[] FindInkRows(byte[] luma, int cols, int h)
+    {
+        var ink = new bool[h];
+        for (int y = 0; y < h; y++)
         {
-            footKeep = Math.Min(botSkip, overlap - topSkip);
-            footKeep = Math.Min(footKeep, Math.Max(0, top.Height - topSkip));
+            int row = y * cols;
+            for (int x = 1; x < cols; x++)
+                if (Math.Abs(luma[row + x] - luma[row + x - 1]) > InkContrast) { ink[y] = true; break; }
+            if (ink[y] || y == 0) continue;
+            // The edge of a full-width band has no contrast along the row, only against the row above.
+            int changed = 0;
+            for (int x = 0; x < cols; x += 4)
+                if (Math.Abs(luma[row + x] - luma[row + x - cols]) > InkContrast) changed++;
+            ink[y] = changed * 8 > cols / 4;
         }
+        return ink;
+    }
+
+    static byte[] RowSignatures(byte[] luma, int cols, int h, int buckets)
+    {
+        var sig = new byte[h * buckets];
+        for (int y = 0; y < h; y++)
+            for (int c = 0; c < buckets; c++)
+            {
+                int from = c * cols / buckets, to = Math.Max(from + 1, (c + 1) * cols / buckets);
+                int sum = 0;
+                for (int x = from; x < to; x++) sum += luma[y * cols + x];
+                sig[y * buckets + c] = (byte)(sum / (to - from));
+            }
+        return sig;
+    }
+
+    static unsafe bool RowsMatch(byte[] a, int ya, byte[] b, int yb, int cols, int tolerated)
+    {
+        int off = 0;
+        fixed (byte* pa = a, pb = b)
+        {
+            byte* ra = pa + ya * cols;
+            byte* rb = pb + yb * cols;
+            for (int x = 0; x < cols; x++)
+            {
+                int d = ra[x] - rb[x];
+                if ((d > PixelTolerance || d < -PixelTolerance) && ++off > tolerated) return false;
+            }
+        }
+        return true;
+    }
+
+    // Places the new rows under the old ones. The join sits above anything pinned to the bottom of the
+    // region, so a sticky footer appears once, at the end. Rows past maxHeight are dropped from the end.
+    public static Bitmap StitchVertical(Bitmap top, Bitmap next, ScrollShift shift, int maxHeight)
+    {
+        int overlap = next.Height - shift.Delta;
+        int guard = Math.Max(shift.Footer + 12, (int)(next.Height * BottomStickyIgnoreRatio));
+        int footKeep = Math.Max(shift.Footer, Math.Min(guard, overlap - shift.Header - 12));
 
         int keepTopH = top.Height - footKeep;
         int nextSrcY = overlap - footKeep;
         int nextCopyH = next.Height - nextSrcY;
 
-        var outBmp = new Bitmap(outW, outH, PixelFormat.Format32bppArgb);
+        var outBmp = new Bitmap(top.Width, Math.Min(maxHeight, top.Height + shift.Delta), PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(outBmp))
         {
             g.CompositingMode = CompositingMode.SourceCopy;
-            if (keepTopH > 0)
-            {
-                g.DrawImage(
-                    top,
-                    new Rectangle(0, 0, outW, keepTopH),
-                    new Rectangle(0, 0, outW, keepTopH),
-                    GraphicsUnit.Pixel);
-            }
-            int copyW = Math.Min(outW, next.Width);
-            if (nextCopyH > 0 && copyW > 0)
-            {
-                g.DrawImage(
-                    next,
-                    new Rectangle(0, keepTopH, copyW, nextCopyH),
-                    new Rectangle(0, nextSrcY, copyW, nextCopyH),
-                    GraphicsUnit.Pixel);
-            }
+            var kept = new Rectangle(0, 0, top.Width, keepTopH);
+            g.DrawImage(top, kept, kept, GraphicsUnit.Pixel);
+            g.DrawImage(
+                next,
+                new Rectangle(0, keepTopH, next.Width, nextCopyH),
+                new Rectangle(0, nextSrcY, next.Width, nextCopyH),
+                GraphicsUnit.Pixel);
         }
         return outBmp;
     }
@@ -881,9 +913,9 @@ public static class ScrollCaptureEngineV2
         {
             using (var ga = Graphics.FromImage(flatA)) ga.Clear(Color.White);
             using (var gb = Graphics.FromImage(flatB)) gb.Clear(Color.White);
-            int ov = FindVerticalOverlap(flatA, flatB);
-            if (ov != 0)
-                throw new InvalidDataException("Flat blank images should return overlap 0, got " + ov);
+            int delta = FindScrollShift(flatA, flatB, 0).Delta;
+            if (delta != 0)
+                throw new InvalidDataException("Flat blank images should not match, got " + delta);
         }
 
         // Verify pipeline enforces configured max height and max frame caps cleanly.
@@ -1776,8 +1808,8 @@ public sealed class ScrollCaptureSessionForm : Form
 
                     if (pipeline.Mode == ScrollCaptureMode.AutoScroll)
                     {
-                        // Do not fight the user's mouse if they moved over our preview panel to click a button.
-                        if (IsCursorOverPanel())
+                        // The wheel goes to whatever is under the pointer: wait while it is over the panel or another window.
+                        if (cursorMovedForAuto && !captureRegion.Contains(Cursor.Position) || IsCursorOverPanel())
                         {
                             WaitCancelableOrModeChange(80);
                             continue;
@@ -1789,7 +1821,7 @@ public sealed class ScrollCaptureSessionForm : Form
                             if (WaitCancelableOrModeChange(60)) continue;
                         }
 
-                        ScrollCaptureEngineV2.EmitWheelDown(-360);
+                        ScrollCaptureEngineV2.EmitWheelDown(pipeline.NextWheelDelta());
                         ScrollCaptureMode prevMode = pipeline.Mode;
                         using (Bitmap settled = ScrollCaptureEngineV2.CaptureSettledFrame(
                             GrabRegionSafely,
