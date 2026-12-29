@@ -16,7 +16,7 @@ sealed class Locale
     public string TrayQuickSnip, TrayQuickPin, TrayQuickOcr, TrayQuickNote;
     public string CoatSection, RandomCoat, SizeSection, VolumeSection, SoundToggleLabel, OpacitySection, LanguageSection;
     public string PowerSection, IdleToySection, ThemeSection;
-    public string ActionTabBasic, ActionTabAdvanced, ActionTabTriggers, BongoOnTypeLabel;
+    public string ActionTabBasic, ActionTabAdvanced, ActionTabTriggers, BongoOnTypeLabel, BlockedByTyping, BlockedByHiddenPet;
     public string LookFurLabel, LookEyeLabel, LookResetBtn, ReactionsResetBtn, ShowcaseBtn;
     public string SafeClearanceLabel, MarkerStyleLabel, ToggleHotkeyLabel, HotkeyRecordPrompt, HotkeyConflictMsg, DropPackOverlay;
     public string SettingsPageGeneral, SettingsPageHotkeys, HotkeyZoomLabel;
@@ -90,7 +90,8 @@ sealed class Locale
             ActionTabBasic = "Cơ bản (16)",
             ActionTabAdvanced = "Nâng cao 3D (12)",
             ActionTabTriggers = "Phản ứng (8)",
-            BongoOnTypeLabel = "Thú cưng gõ bàn phím theo bạn (thay cho ẩn mờ)",
+            BongoOnTypeLabel = "Gõ bàn phím theo bạn",
+            BlockedByTyping = "Tắt vì đang bật gõ bàn phím", BlockedByHiddenPet = "Đang ẩn thú cưng",
             LookFurLabel = "Màu lông",
             LookEyeLabel = "Mắt",
             LookResetBtn = "Gốc",
@@ -267,7 +268,8 @@ sealed class Locale
             ActionTabBasic = "Classic (16)",
             ActionTabAdvanced = "Advanced 3D (12)",
             ActionTabTriggers = "Triggers (8)",
-            BongoOnTypeLabel = "Pet types along on its keyboard (no fading)",
+            BongoOnTypeLabel = "Pet types along with you",
+            BlockedByTyping = "Off while the pet types along", BlockedByHiddenPet = "Pet is hidden",
             LookFurLabel = "Fur",
             LookEyeLabel = "Eyes",
             LookResetBtn = "Reset",
@@ -444,7 +446,8 @@ sealed class Locale
             ActionTabBasic = "基础动作 (16)",
             ActionTabAdvanced = "进阶 3D (12)",
             ActionTabTriggers = "触发开关 (8)",
-            BongoOnTypeLabel = "宠物随您敲键盘（不再淡出）",
+            BongoOnTypeLabel = "宠物随您敲键盘",
+            BlockedByTyping = "开启宠物敲键盘时不可用", BlockedByHiddenPet = "宠物已隐藏",
             LookFurLabel = "毛色",
             LookEyeLabel = "眼色",
             LookResetBtn = "还原",
@@ -621,7 +624,8 @@ sealed class Locale
             ActionTabBasic = "基礎動作 (16)",
             ActionTabAdvanced = "進階 3D (12)",
             ActionTabTriggers = "觸發開關 (8)",
-            BongoOnTypeLabel = "寵物隨您敲鍵盤（不再淡出）",
+            BongoOnTypeLabel = "寵物隨您敲鍵盤",
+            BlockedByTyping = "開啟寵物敲鍵盤時無法使用", BlockedByHiddenPet = "寵物已隱藏",
             LookFurLabel = "毛色",
             LookEyeLabel = "眼色",
             LookResetBtn = "還原",
@@ -798,7 +802,8 @@ sealed class Locale
             ActionTabBasic = "基本 (16)",
             ActionTabAdvanced = "上級 3D (12)",
             ActionTabTriggers = "反応設定 (8)",
-            BongoOnTypeLabel = "入力に合わせてキーボードを打つ（薄くしない）",
+            BongoOnTypeLabel = "入力に合わせてキーを打つ",
+            BlockedByTyping = "キーを打つ設定がオンのため無効", BlockedByHiddenPet = "ペット非表示中",
             LookFurLabel = "毛色",
             LookEyeLabel = "瞳",
             LookResetBtn = "戻す",
@@ -975,7 +980,8 @@ sealed class Locale
             ActionTabBasic = "기본 (16)",
             ActionTabAdvanced = "고급 3D (12)",
             ActionTabTriggers = "반응 설정 (8)",
-            BongoOnTypeLabel = "입력에 맞춰 키보드 치기 (흐려지지 않음)",
+            BongoOnTypeLabel = "입력에 맞춰 키보드 치기",
+            BlockedByTyping = "키보드 치기를 켜면 사용 불가", BlockedByHiddenPet = "펫 숨김 중",
             LookFurLabel = "털색",
             LookEyeLabel = "눈색",
             LookResetBtn = "초기화",
@@ -1401,7 +1407,7 @@ sealed class Locale
                 loc.CursorEditorClearRole, loc.CursorEditorResetAll, loc.CursorEditorHotspotAuto,
                 loc.CursorEditorHotspotHint, loc.CursorEditorApply, loc.CursorEditorCancel,
                 loc.CursorEditorAutoDesc, loc.CursorEditorErrSize, loc.CursorEditorErrDecode,
-                loc.ActionTabBasic, loc.ActionTabAdvanced, loc.ActionTabTriggers, loc.BongoOnTypeLabel,
+                loc.ActionTabBasic, loc.ActionTabAdvanced, loc.ActionTabTriggers, loc.BongoOnTypeLabel, loc.BlockedByTyping, loc.BlockedByHiddenPet,
                 loc.LookFurLabel, loc.LookEyeLabel, loc.LookResetBtn, loc.ReactionsResetBtn, loc.ShowcaseBtn,
                 loc.SafeClearanceLabel, loc.MarkerStyleLabel, loc.ToggleHotkeyLabel, loc.HotkeyRecordPrompt,
                 loc.HotkeyConflictMsg, loc.DropPackOverlay, loc.SettingsPageGeneral, loc.SettingsPageHotkeys, loc.HotkeyZoomLabel

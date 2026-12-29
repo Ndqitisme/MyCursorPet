@@ -27,6 +27,7 @@ sealed class StudioWindow : Form
 
     const float LogicalW = 820f, LogicalH = 656f;
     const float TitleH = 54f, LeftW = 288f;
+    const int BlockedAlpha = 95;
     const int WM_DPICHANGED = 0x02E0;
 
     public sealed class State
@@ -918,14 +919,38 @@ sealed class StudioWindow : Form
         }
     }
 
-    void DrawToggleTile(Graphics g, RectangleF r, string label, bool on, bool hov, Color bgFill, Color hovFill, Color border, Color accent, Color ink)
+    // Why a switch has no effect at the moment, or null when it works. Such a switch shows as off and cannot be pressed;
+    // its own setting is kept and comes back with it.
+    static string BlockedReason(State s, string tag)
     {
+        switch (tag)
+        {
+            case "hideTyping":
+                if (s.HidePet) goto case "bongoType";
+                return s.BongoOnType ? Locale.Get(s.Lang).BlockedByTyping : null;
+            case "bongoType": case "shrinkMenu": case "allowSleep": case "avoidText": case "findSpace": case "reactSystem": case "yarn":
+            case "toyReaction": case "safeClearance": case "toolMusic": case "toolContext":
+                return s.HidePet ? Locale.Get(s.Lang).BlockedByHiddenPet : null;
+        }
+        return null;
+    }
+
+    void DrawToggleTile(Graphics g, RectangleF r, string label, bool on, string tag, Color bgFill, Color hovFill, Color border, Color accent, Color ink)
+    {
+        string blocked = BlockedReason(current, tag);
+        bool hov = IsHover(tag, 0);
+        if (blocked != null)
+        {
+            if (hov) label = blocked;
+            on = hov = false;
+            ink = Color.FromArgb(BlockedAlpha, ink);
+        }
         FillRound(g, r, 10f, hov ? hovFill : bgFill, on || hov ? accent : border, on ? 1.25f : 1f);
         using (var tb = new SolidBrush(ink))
             g.DrawString(label, tinyFont, tb, new RectangleF(r.X + 10, r.Y, r.Width - 48, r.Height), fmtL);
         var tr = new RectangleF(r.Right - 38, r.Y + (r.Height - 18) * 0.5f, 30, 18);
         FillRound(g, tr, 9f, on ? accent : border, Color.Transparent, 0);
-        using (var kb = new SolidBrush(Color.White))
+        using (var kb = new SolidBrush(blocked != null ? Color.FromArgb(BlockedAlpha, Color.White) : Color.White))
             g.FillEllipse(kb, on ? tr.Right - 15 : tr.X + 3, tr.Y + 3, 12, 12);
     }
 
@@ -1774,13 +1799,13 @@ sealed class StudioWindow : Form
                 for (int i = 0; i < 3; i++)
                 {
                     var tr = new RectangleF(rx + i * (tw + 9f), sy, tw, 42f);
-                    DrawToggleTile(g, tr, tLabels[i], tVals[i], IsHover(tTags[i], 0), card, cardHover, border, i == 2 ? teal : accent, ink);
+                    DrawToggleTile(g, tr, tLabels[i], tVals[i], tTags[i], card, cardHover, border, i == 2 ? teal : accent, ink);
                     if (recordZones) AddZone(tr, tTags[i], 0);
                 }
             }
             else if (activeTab == 2)
             {
-                // Tab 2: Idle Toy Card (90px) + Bongo Paws Toggle (38px) + 3-Page Category Pill (34px) + Classic (16) / Advanced 3D (12) / Triggers (8)
+                // Tab 2: Idle Toy Card (90px) + 3-Page Category Pill (34px) + Classic (16) / Advanced 3D (12) / Triggers (8)
                 var toyCard = new RectangleF(rx, contentY, rw, 90f);
                 FillRound(g, toyCard, 13f, card, border, 1.05f);
                 g.DrawString(loc.IdleToySection, secFont, mutedB, new RectangleF(toyCard.X + 12, toyCard.Y + 5, rw - 24, 16), fmtL);
@@ -1796,22 +1821,8 @@ sealed class StudioWindow : Form
                     if (recordZones) AddZone(tr, "idleToy", i);
                 }
 
-                // Privacy-Safe Bongo Paws Typing Toggle Row (y = 216..254)
-                var bongoCard = new RectangleF(rx, toyCard.Bottom + 8f, rw, 38f);
-                bool bHov = IsHover("bongoType", 0);
-                FillRound(g, bongoCard, 11f, current.BongoOnType ? accentSoft : bHov ? cardHover : card,
-                    current.BongoOnType || bHov ? accent : border, current.BongoOnType ? 1.5f : 1.05f);
-                using (var bb = new SolidBrush(current.BongoOnType ? (darkMode ? Color.White : accentText) : ink))
-                    g.DrawString(loc.BongoOnTypeLabel, chipFont, bb, new RectangleF(bongoCard.X + 14, bongoCard.Y, bongoCard.Width - 68, bongoCard.Height), fmtL);
-                var bTog = new RectangleF(bongoCard.Right - 48, bongoCard.Y + 8, 36, 22);
-                FillRound(g, bTog, 11f, current.BongoOnType ? accent : border, Color.Transparent, 0);
-                float bKnob = current.BongoOnType ? bTog.Right - 19 : bTog.X + 3;
-                using (var kb = new SolidBrush(Color.White))
-                    g.FillEllipse(kb, bKnob, bTog.Y + 3, 16, 16);
-                if (recordZones) AddZone(bongoCard, "bongoType", 0);
-
-                // 3-Page Category Pill Bar (y = 262..296): Classic (16) | Advanced 3D (12) | Triggers (8)
-                var actPageBar = new RectangleF(rx, bongoCard.Bottom + 8f, rw, 34f);
+                // 3-Page Category Pill Bar: Classic (16) | Advanced 3D (12) | Triggers (8)
+                var actPageBar = new RectangleF(rx, toyCard.Bottom + 8f, rw, 34f);
                 FillRound(g, actPageBar, 11f, stagePane, border, 1f);
                 string[] pageLabels = { loc.ActionTabBasic, loc.ActionTabAdvanced, loc.ActionTabTriggers };
                 float pgW = (rw - 8f) / 3f;
@@ -1828,9 +1839,9 @@ sealed class StudioWindow : Form
 
                 if (activeActionPage == 2)
                 {
-                    // Page 2: 2x4 Granular Reaction Triggers (304..560) + Bottom Enable All / Showcase bar (572..614)
+                    // Page 2: 2x4 Granular Reaction Triggers + Bottom Enable All / Showcase bar
                     float ay = actPageBar.Bottom + 8f, cGap = 10f, rGap = 8f;
-                    float aw = (rw - cGap) / 2f, ah = 58f;
+                    float aw = (rw - cGap) / 2f, ah = 69f;
                     for (int rIdx = 0; rIdx < 8; rIdx++)
                     {
                         int bit = 1 << rIdx;
@@ -1869,12 +1880,12 @@ sealed class StudioWindow : Form
                 }
                 else
                 {
-                    // Page 0 = Classic 2x8 (ends 635), Page 1 = Advanced 3D 2x6 (ends 627)
+                    // Page 0 = Classic 2x8, Page 1 = Advanced 3D 2x6
                     bool advPage = activeActionPage == 1;
                     int startIdx = advPage ? 16 : 0;
                     int count = advPage ? 12 : 16;
                     float ay = actPageBar.Bottom + 8f, cGap = 10f, rGap = advPage ? 7f : 5f;
-                    float aw = (rw - cGap) / 2f, ah = advPage ? 48f : 37f;
+                    float aw = (rw - cGap) / 2f, ah = advPage ? 55.5f : 42.5f;
                     for (int localIdx = 0; localIdx < count; localIdx++)
                     {
                         int globalIdx = startIdx + localIdx;
@@ -1992,49 +2003,55 @@ sealed class StudioWindow : Form
                     if (recordZones) AddZone(tr, "theme", i);
                 }
 
-                // 2x5 Smart Switches
+                // Smart Switches, two to a row; the last one takes a row of its own
                 string[] sLabels =
                 {
                     loc.YarnLabel, loc.CaptureHideLabel,
-                    loc.HideTypingLabel, loc.HideFullscreenLabel,
-                    loc.ShrinkMenuLabel, loc.AllowSleepLabel,
+                    loc.BongoOnTypeLabel, loc.HideTypingLabel,
+                    loc.HideFullscreenLabel, loc.ShrinkMenuLabel,
                     loc.AvoidTextLabel, loc.FindSpaceLabel,
-                    loc.ReactSystemLabel, loc.StartLoginLabel
+                    loc.ReactSystemLabel, loc.AllowSleepLabel,
+                    loc.StartLoginLabel
                 };
                 string[] sTags =
                 {
                     "yarn", "captureHide",
-                    "hideTyping", "hideFullscreen",
-                    "shrinkMenu", "allowSleep",
+                    "bongoType", "hideTyping",
+                    "hideFullscreen", "shrinkMenu",
                     "avoidText", "findSpace",
-                    "reactSystem", "startLogin"
+                    "reactSystem", "allowSleep",
+                    "startLogin"
                 };
                 bool[] sVals =
                 {
                     current.Yarn, current.HideFromCapture,
-                    current.HideWhileTyping, current.HideOnFullscreen,
-                    current.ShrinkOnMenu, current.AllowSleep,
+                    current.BongoOnType, current.HideWhileTyping,
+                    current.HideOnFullscreen, current.ShrinkOnMenu,
                     current.AvoidText, current.FindSpace,
-                    current.ReactSystem, current.StartAtLogin
+                    current.ReactSystem, current.AllowSleep,
+                    current.StartAtLogin
                 };
-                float sy0 = thCard.Bottom + 7, sColGap = 10f, sRowGap = 6f;
-                float sw2 = (rw - sColGap) / 2f, sh2 = 34f;
+                float sy0 = thCard.Bottom + 7, sColGap = 10f, sRowGap = 5f;
+                float sw2 = (rw - sColGap) / 2f, sh2 = 29f;
+                int sRows = (sTags.Length + 1) / 2;
                 for (int i = 0; i < sTags.Length; i++)
                 {
                     int col = i % 2, row = i / 2;
-                    var sr = new RectangleF(rx + col * (sw2 + sColGap), sy0 + row * (sh2 + sRowGap), sw2, sh2);
-                    bool hov = IsHover(sTags[i], 0);
+                    var sr = new RectangleF(rx + col * (sw2 + sColGap), sy0 + row * (sh2 + sRowGap), i == sTags.Length - 1 ? rw : sw2, sh2);
+                    string blocked = BlockedReason(current, sTags[i]);
+                    bool on = sVals[i] && blocked == null, over = IsHover(sTags[i], 0), hov = over && blocked == null;
                     FillRound(g, sr, 10f, hov ? cardHover : card, hov ? accent : border, 1.05f);
-                    g.DrawString(sLabels[i], chipFont, inkB, new RectangleF(sr.X + 11, sr.Y, sr.Width - 52, sr.Height), fmtL);
-                    var tog = new RectangleF(sr.Right - 42, sr.Y + 7, 34, 20);
-                    FillRound(g, tog, 10f, sVals[i] ? accent : border, Color.Transparent, 0);
-                    float kx = sVals[i] ? tog.Right - 17 : tog.X + 3;
-                    using (var kb = new SolidBrush(Color.White))
+                    using (var tb = new SolidBrush(blocked != null ? Color.FromArgb(BlockedAlpha, ink) : ink))
+                        g.DrawString(over && blocked != null ? blocked : sLabels[i], chipFont, tb, new RectangleF(sr.X + 11, sr.Y, sr.Width - 52, sr.Height), fmtL);
+                    var tog = new RectangleF(sr.Right - 42, sr.Y + (sh2 - 20f) / 2f, 34, 20);
+                    FillRound(g, tog, 10f, on ? accent : border, Color.Transparent, 0);
+                    float kx = on ? tog.Right - 17 : tog.X + 3;
+                    using (var kb = new SolidBrush(blocked != null ? Color.FromArgb(BlockedAlpha, Color.White) : Color.White))
                         g.FillEllipse(kb, kx, tog.Y + 3, 14, 14);
                     if (recordZones) AddZone(sr, sTags[i], 0);
                 }
 
-                float langY = sy0 + 5 * sh2 + 4 * sRowGap + 7;
+                float langY = sy0 + sRows * sh2 + (sRows - 1) * sRowGap + 7;
                 var langCard = new RectangleF(rx, langY, rw, 80);
                 FillRound(g, langCard, 12f, card, border, 1.05f);
                 g.DrawString(loc.LanguageSection, secFont, mutedB, new RectangleF(langCard.X + 14, langCard.Y + 6, 220, 16), fmtL);
@@ -2075,7 +2092,7 @@ sealed class StudioWindow : Form
                 }
                 float hw = (rw - 24 - 8) / 2f;
                 var capPetR = new RectangleF(rx + 12, cy + 78, hw, 42);
-                DrawToggleTile(g, capPetR, loc.ToolCaptureWithPet, current.CaptureWithPet, IsHover("toolCapPet", 0), stagePane, cardHover, border, accent, ink);
+                DrawToggleTile(g, capPetR, loc.ToolCaptureWithPet, current.CaptureWithPet, "toolCapPet", stagePane, cardHover, border, accent, ink);
                 if (recordZones) AddZone(capPetR, "toolCapPet", 0);
                 var shelfR = new RectangleF(rx + 12 + hw + 8, cy + 78, hw, 42);
                 bool sHov = IsHover("toolShelf", 0);
@@ -2161,7 +2178,7 @@ sealed class StudioWindow : Form
                 {
                     int col = i % 2, row = i / 2;
                     var tr = new RectangleF(rx + 12 + col * (hw + 8), cy + 76 + row * 40, hw, 34);
-                    DrawToggleTile(g, tr, tgLbls[i], tgVals[i], IsHover(tgTags[i], 0), stagePane, cardHover, border, accent, ink);
+                    DrawToggleTile(g, tr, tgLbls[i], tgVals[i], tgTags[i], stagePane, cardHover, border, accent, ink);
                     if (recordZones) AddZone(tr, tgTags[i], 0);
                 }
 
@@ -2293,7 +2310,7 @@ sealed class StudioWindow : Form
             // CRITICAL: when a custom toy/signature cursor is active, NEVER switch to Cursors.Hand on buttons!
             // That way the user sees their newly selected custom cursor IMMEDIATELY right under the pointer!
             if (tag == "stage") Cursor = Cursors.SizeWE;
-            else if (tag != "" && !ShouldKeepSystemArrowCursor()) Cursor = Cursors.Hand;
+            else if (tag != "" && BlockedReason(current, tag) == null && !ShouldKeepSystemArrowCursor()) Cursor = Cursors.Hand;
             else Cursor = Cursors.Default;
             MarkStaticDirty();
         }
@@ -2373,7 +2390,7 @@ sealed class StudioWindow : Form
         }
 
         string tag; int idx;
-        if (!FindZone(e.Location, out tag, out idx)) return;
+        if (!FindZone(e.Location, out tag, out idx) || BlockedReason(current, tag) != null) return;
 
         if (tag == "hide") { HidePanel(); return; }
         if (tag == "pause") { if (PauseToggled != null) PauseToggled(); return; }
