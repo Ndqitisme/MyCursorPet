@@ -55,12 +55,6 @@ partial class DesktopCat : Form
     struct CursorState { public int size, flags; public IntPtr cursor; public Point pos; }
 
     [StructLayout(LayoutKind.Sequential)]
-    struct Header { public int size, width, height; public short planes, depth; public int format, length, x, y, used, important; }
-
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    struct Blend { public byte op, flags, opacity, alpha; }
-
-    [StructLayout(LayoutKind.Sequential)]
     struct Device { public ushort page, usage; public uint flags; public IntPtr target; }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -70,20 +64,8 @@ partial class DesktopCat : Form
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CursorState c);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out Point pt);
-    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
-    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point pt, int mode);
-    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr m, int type, out uint x, out uint y);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref Header info, uint usage, out IntPtr pixels, IntPtr file, int offset);
-    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr window, IntPtr target, ref Point topLeft, ref Size size, IntPtr dc, ref Point source, uint key, ref Blend blend, uint mode);
-    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr z, int x, int y, int w, int h, uint flags);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int cmd);
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
-    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
     [DllImport("user32.dll")] static extern bool RegisterRawInputDevices(Device[] dev, uint n, uint size);
     [DllImport("user32.dll")] static extern uint GetRawInputData(IntPtr h, uint command, byte[] data, ref uint size, uint header);
     [DllImport("user32.dll")] static extern bool PeekMessage(out NativeMsg msg, IntPtr h, uint a, uint b, uint remove);
@@ -307,8 +289,8 @@ partial class DesktopCat : Form
         try
         {
             uint dx, dy;
-            IntPtr mon = MonitorFromPoint(pt, 2);
-            if (GetDpiForMonitor(mon, 0, out dx, out dy) == 0 && dx > 0) return dx / 96f;
+            IntPtr mon = Native.MonitorFromPoint(pt, 2);
+            if (Native.GetDpiForMonitor(mon, 0, out dx, out dy) == 0 && dx > 0) return dx / 96f;
         }
         catch (Exception) { }
         return 1f;
@@ -755,7 +737,7 @@ partial class DesktopCat : Form
         IntPtr prev = IntPtr.Zero;
         if (petVisible && petHwnd != IntPtr.Zero)
         {
-            SetWindowPos(petHwnd, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+            Native.SetWindowPos(petHwnd, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
             prev = petHwnd;
         }
         if (powerOverlay != null && powerOverlay.Active && powerOverlay.Handle != IntPtr.Zero)
@@ -1619,11 +1601,6 @@ partial class DesktopCat : Form
                     if (done != null) done(tr ?? doc);
                 }, this);
             },
-            RequestOpenOcrFolder = delegate { OpenOcrFolderLive(); },
-            RequestRescanOcrPack = delegate { return RescanOcrPackLive(); },
-            QueryOcrPackStatus = delegate { return GetOcrPackStatusLive(); },
-            GetTranslationConfig = delegate { return GetEffectiveTranslateConfig(); },
-            SaveTranslationConfig = delegate(OcrTranslationConfig cfg) { ApplyAndSaveTranslateConfig(cfg); },
             RequestQrShare = delegate(Bitmap bmp, string fname) { LaunchQrShare(bmp, fname); },
             RequestGifRecord = delegate(Rectangle rect) { LaunchGifRecorder(rect); },
             RequestScrollCapture = delegate(Rectangle rect) { LaunchScrollingCapture(rect); },
@@ -1637,7 +1614,6 @@ partial class DesktopCat : Form
                 }
                 finally { bmp.Dispose(); }
             },
-            RequestPinStickyNote = delegate(string noteText) { StickyNoteManager.CreateNewNote(noteText, lang); },
             RequestToggleIncludePet = delegate
             {
                 captureWithPet = !captureWithPet;
@@ -1881,8 +1857,10 @@ partial class DesktopCat : Form
         if (region.Width < 16 || region.Height < 16) return;
         var rec = new GifRecorderForm(region, lang, savedPath =>
         {
-            ShowCompanionBubble(lang == 0 ? "Đã lưu GIF!" : "GIF saved!", 3.5);
-            try { Clipboard.SetText(savedPath); } catch (Exception) { }
+            string saved = lang == 0 ? "Đã lưu GIF!" : "GIF saved!";
+            try { Clipboard.SetText(savedPath); }
+            catch (ExternalException) { saved = lang == 0 ? "Đã lưu GIF, chưa sao chép được đường dẫn" : "GIF saved, path not copied"; }
+            ShowCompanionBubble(saved, 3.5);
         });
         TrackToolWindow(rec);
         rec.Show();
@@ -2207,7 +2185,7 @@ partial class DesktopCat : Form
         return renderThreadJoined;
     }
 
-    static bool Down(int button) { return GetAsyncKeyState(button) < 0; }
+    static bool Down(int button) { return Native.GetAsyncKeyState(button) < 0; }
 
     static unsafe void ClearDibRect(IntPtr bits, int side, Rectangle dirty)
     {
@@ -2271,7 +2249,7 @@ partial class DesktopCat : Form
         {
             if (bmpGraphics != null) { bmpGraphics.Dispose(); bmpGraphics = null; }
             if (bitmap != null) { bitmap.Dispose(); bitmap = null; }
-            if (dc != IntPtr.Zero) { SelectObject(dc, prevObj); DeleteObject(dib); DeleteDC(dc); dc = IntPtr.Zero; }
+            if (dc != IntPtr.Zero) { Native.SelectObject(dc, prevObj); Native.DeleteObject(dib); Native.DeleteDC(dc); dc = IntPtr.Zero; }
             dib = IntPtr.Zero; prevObj = IntPtr.Zero; dibPixels = IntPtr.Zero;
             side = 0;
             prevDirty = Rectangle.Empty;
@@ -2362,7 +2340,7 @@ partial class DesktopCat : Form
                     bool hideForCaptureNow = !test && (Thread.VolatileRead(ref captureHideRefCount) > 0);
                     if (paused || hideForCaptureNow)
                     {
-                        if (visible) { ShowWindow(win.Handle, 0); visible = false; }
+                        if (visible) { Native.ShowWindow(win.Handle, 0); visible = false; }
                         squad1.HideOverlay();
                         squad2.HideOverlay();
                         if (paused && yarnBall.Present)
@@ -2423,7 +2401,7 @@ partial class DesktopCat : Form
 
                     if (!test && hidePet)
                     {
-                        if (visible && win.Handle != IntPtr.Zero) { ShowWindow(win.Handle, 0); visible = false; }
+                        if (visible && win.Handle != IntPtr.Zero) { Native.ShowWindow(win.Handle, 0); visible = false; }
                         if (yarnBall.Present)
                         {
                             yarnBall.Remove();
@@ -2481,7 +2459,7 @@ partial class DesktopCat : Form
 
                     if (!test && !gotPos)
                     {
-                        if (visible && win.Handle != IntPtr.Zero) { ShowWindow(win.Handle, 0); visible = false; }
+                        if (visible && win.Handle != IntPtr.Zero) { Native.ShowWindow(win.Handle, 0); visible = false; }
                         laserOverlay.HideOverlay();
                         scrollOverlay.HideOverlay();
                         powerOverlay.HideOverlay();
@@ -2532,7 +2510,7 @@ partial class DesktopCat : Form
 
                     if (!test && hearing == HearingLevel.Elsewhere)
                     {
-                        if (visible) { ShowWindow(win.Handle, 0); visible = false; }
+                        if (visible) { Native.ShowWindow(win.Handle, 0); visible = false; }
                         laserOverlay.HideOverlay();
                         scrollOverlay.HideOverlay();
                         powerOverlay.HideOverlay();
@@ -2590,7 +2568,7 @@ partial class DesktopCat : Form
 
                     if (!test && fullscreenNow && fadeAlpha < 0.005)
                     {
-                        if (visible) { ShowWindow(win.Handle, 0); visible = false; }
+                        if (visible) { Native.ShowWindow(win.Handle, 0); visible = false; }
                         laserOverlay.HideOverlay();
                         scrollOverlay.HideOverlay();
                         powerOverlay.HideOverlay();
@@ -2700,13 +2678,13 @@ partial class DesktopCat : Form
                         input.pointerPrecise = ptrKind == PointerKind.Precise;
 
                         // Refresh monitor & DPI BEFORE SpaceGuard / FilterPress / drag threshold / YarnBall so monitor switches scale accurately!
-                        IntPtr earlyMon = MonitorFromPoint(input.pointer, 2);
+                        IntPtr earlyMon = Native.MonitorFromPoint(input.pointer, 2);
                         if (!ready || earlyMon != monitor || frameCount % 100 == 0)
                         {
                             monitor = earlyMon;
                             area = SystemInformation.VirtualScreen;
                             uint dxM, dyM;
-                            dpi = !test && GetDpiForMonitor(earlyMon, 0, out dxM, out dyM) == 0 ? dxM / 96f : 1f;
+                            dpi = !test && Native.GetDpiForMonitor(earlyMon, 0, out dxM, out dyM) == 0 ? dxM / 96f : 1f;
                         }
 
                         bool altMidToggle = (edge & 4) != 0 && Down(0x12);
@@ -2770,7 +2748,7 @@ partial class DesktopCat : Form
                                 input.aside = guard.Step(now, dt, cursor.pos, ptrKind,
                                     (effEdge & 1) != 0, effLeftHeld, scrolledThisFrame, typedThisFrame,
                                     new PointF((float)stage.PetScreenX, (float)stage.PetScreenY),
-                                    sizeScales[Math.Max(0, Math.Min(sizeScales.Length - 1, selected))] * dpi, dpi, avoidText, findSpace);
+                                    sizeScales[Math.Max(0, Math.Min(sizeScales.Length - 1, selected))] * dpi, dpi, avoidText, findSpace, bongoOnType);
                                 if (guard.Choosing) input.typed = false;
                             }
                             else
@@ -2843,7 +2821,7 @@ partial class DesktopCat : Form
                         }
                     }
 
-                    IntPtr mon = MonitorFromPoint(input.pointer, 2);
+                    IntPtr mon = Native.MonitorFromPoint(input.pointer, 2);
                     // BUG-02 fix: do NOT reset pet on monitor crossing! Smoothly update DPI and let Kitten rescale!
                     input.reset |= !ready;
                     int szIdx = Math.Max(0, Math.Min(sizeScales.Length - 1, selected));
@@ -2853,18 +2831,18 @@ partial class DesktopCat : Form
                         monitor = mon;
                         area = SystemInformation.VirtualScreen;
                         uint dxM, dyM;
-                        dpi = !test && GetDpiForMonitor(mon, 0, out dxM, out dyM) == 0 ? dxM / 96f : 1f;
+                        dpi = !test && Native.GetDpiForMonitor(mon, 0, out dxM, out dyM) == 0 ? dxM / 96f : 1f;
                     }
                     int wantSide = Math.Max(140, Math.Min(1280, (int)Math.Ceiling(232 * scale * dpi)));
                     if (wantSide != side || dc == IntPtr.Zero)
                     {
                         releaseSurface();
                         side = wantSide;
-                        dc = CreateCompatibleDC(IntPtr.Zero);
-                        var hdr = new Header { size = 40, width = side, height = -side, planes = 1, depth = 32 };
-                        dib = CreateDIBSection(dc, ref hdr, 0, out dibPixels, IntPtr.Zero, 0);
+                        dc = Native.CreateCompatibleDC(IntPtr.Zero);
+                        var hdr = new Native.Header { size = 40, width = side, height = -side, planes = 1, depth = 32 };
+                        dib = Native.CreateDIBSection(dc, ref hdr, 0, out dibPixels, IntPtr.Zero, 0);
                         if (dib == IntPtr.Zero) throw new Win32Exception();
-                        prevObj = SelectObject(dc, dib);
+                        prevObj = Native.SelectObject(dc, dib);
                         bitmap = new Bitmap(side, side, side * 4, PixelFormat.Format32bppPArgb, dibPixels);
                         bmpGraphics = Graphics.FromImage(bitmap);
                         bmpGraphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -2921,12 +2899,6 @@ partial class DesktopCat : Form
                         if (sqCnt >= 3)
                             squad2.StepAndRender(now, dt, MultiPetSquad.PickCompanionCoat(coat, 2), side, area, scale, dpi, (float)menuShrink, fadeAlpha, showBones, allowSleep, idleToyMode, lang, studioTheme, effCaptureHide, stage.PetScreenX, stage.PetScreenY, pose.state, cursor.pos, win.Handle, false, squadLook, sqCnt);
                         else squad2.Deactivate();
-
-                        string echo1 = (sqCnt >= 2) ? squad1.ConsumeLeadEcho() : null;
-                        string echo2 = (sqCnt >= 3) ? squad2.ConsumeLeadEcho() : null;
-                        string echo = !string.IsNullOrEmpty(echo1) ? echo1 : echo2;
-                        if (!string.IsNullOrEmpty(echo) && (pose.state == "idle" || pose.state == "sit") && string.IsNullOrEmpty(queuedDemo))
-                            queuedDemo = echo;
                     }
 
                     bool laserActive = !test && !paused && curVis && cursorToy == CursorToys.Laser && laserTrail && !fullscreenNow;
@@ -2940,12 +2912,12 @@ partial class DesktopCat : Form
                     var sz = new Size(side, side);
                     var srcPt = Point.Empty;
                     byte op = (byte)(test ? 0 : Math.Round(255.0 * Math.Max(0.0, Math.Min(1.0, fadeAlpha))));
-                    var blend = new Blend { opacity = op, alpha = 1 };
-                    if (!UpdateLayeredWindow(win.Handle, IntPtr.Zero, ref pose.origin, ref sz, dc, ref srcPt, 0, ref blend, 2))
+                    var blend = new Native.Blend { opacity = op, alpha = 1 };
+                    if (!Native.UpdateLayeredWindow(win.Handle, IntPtr.Zero, ref pose.origin, ref sz, dc, ref srcPt, 0, ref blend, 2))
                     {
                         // Hide stale HWND cleanly on transient UAC/desktop-switch failure so an empty square never sticks!
                         if (test) throw new Win32Exception(Marshal.GetLastWin32Error());
-                        if (visible) { ShowWindow(win.Handle, 0); visible = false; }
+                        if (visible) { Native.ShowWindow(win.Handle, 0); visible = false; }
                         clearPublishedOverlays();
                         overlayRaiseEvent.WaitOne(60);
                         lastTime = clock.Elapsed.TotalSeconds;
@@ -2954,7 +2926,7 @@ partial class DesktopCat : Form
                     bool justBecameVisible = false;
                     if (!visible)
                     {
-                        ShowWindow(win.Handle, 8);
+                        Native.ShowWindow(win.Handle, 8);
                         visible = true;
                         justBecameVisible = true;
                         DesktopSense.HardenLayeredHwnd(win.Handle);
@@ -2963,8 +2935,8 @@ partial class DesktopCat : Form
                     {
                         lastCapHide = effCaptureHide;
                         affinitySynced = true;
-                        if (SetWindowDisplayAffinity(win.Handle, effCaptureHide ? 0x11u : 0x00u))
-                            UpdateLayeredWindow(win.Handle, IntPtr.Zero, ref pose.origin, ref sz, dc, ref srcPt, 0, ref blend, 2);
+                        if (Native.SetWindowDisplayAffinity(win.Handle, effCaptureHide ? 0x11u : 0x00u))
+                            Native.UpdateLayeredWindow(win.Handle, IntPtr.Zero, ref pose.origin, ref sz, dc, ref srcPt, 0, ref blend, 2);
                         laserOverlay.SetCaptureHide(effCaptureHide);
                         scrollOverlay.SetCaptureHide(effCaptureHide);
                         powerOverlay.SetCaptureHide(effCaptureHide);
@@ -3805,11 +3777,11 @@ partial class DesktopCat : Form
         using (var zPow = new OverlayHostWindow())
         using (var zPanel = new ZTestPanelWindow())
         {
-            SetWindowPos(zPet.Handle, new IntPtr(-1), -24000, -24000, 1, 1, 0x0010);
-            SetWindowPos(zPow.Handle, zPet.Handle, -24000, -24000, 1, 1, 0x0010);
-            ShowWindow(zPet.Handle, 8);
-            ShowWindow(zPow.Handle, 8);
-            ShowWindow(zPanel.Handle, 8);
+            Native.SetWindowPos(zPet.Handle, new IntPtr(-1), -24000, -24000, 1, 1, 0x0010);
+            Native.SetWindowPos(zPow.Handle, zPet.Handle, -24000, -24000, 1, 1, 0x0010);
+            Native.ShowWindow(zPet.Handle, 8);
+            Native.ShowWindow(zPow.Handle, 8);
+            Native.ShowWindow(zPanel.Handle, 8);
 
             IntPtr[] overlaySet = new[] { zPet.Handle, zPow.Handle };
             bool raiseFired = false;
@@ -3818,8 +3790,8 @@ partial class DesktopCat : Form
             zPanel.OnRaise = delegate { raiseFired = true; };
 
             // Assert Pet -> PowerOverlay -> Panel stacking
-            SetWindowPos(zPet.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
-            SetWindowPos(zPow.Handle, zPet.Handle, 0, 0, 0, 0, 0x041B);
+            Native.SetWindowPos(zPet.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+            Native.SetWindowPos(zPow.Handle, zPet.Handle, 0, 0, 0, 0, 0x041B);
 
             long petEx = DesktopSense.GetWindowExStyle(zPet.Handle);
             long powEx = DesktopSense.GetWindowExStyle(zPow.Handle);
@@ -3831,18 +3803,18 @@ partial class DesktopCat : Form
             for (int iter = 0; iter < 2; iter++)
             {
                 raiseFired = false;
-                SetWindowPos(zPanel.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0013);
+                Native.SetWindowPos(zPanel.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0013);
                 if (raiseFired)
                 {
-                    SetWindowPos(zPet.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
-                    SetWindowPos(zPow.Handle, zPet.Handle, 0, 0, 0, 0, 0x041B);
+                    Native.SetWindowPos(zPet.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+                    Native.SetWindowPos(zPow.Handle, zPet.Handle, 0, 0, 0, 0, 0x041B);
                 }
                 if (!DesktopSense.IsAboveInZOrder(zPet.Handle, zPow.Handle) ||
                     !DesktopSense.IsAboveInZOrder(zPow.Handle, zPanel.Handle) ||
                     !DesktopSense.IsAboveInZOrder(zPet.Handle, zPanel.Handle))
                     throw new InvalidDataException("Win32 Z-Order invariant violated at iter " + iter + ": Pet must be strictly above PowerOverlay and both strictly above Panel!");
-                SetWindowPos(zPet.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
-                SetWindowPos(zPow.Handle, zPet.Handle, 0, 0, 0, 0, 0x041B);
+                Native.SetWindowPos(zPet.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+                Native.SetWindowPos(zPow.Handle, zPet.Handle, 0, 0, 0, 0, 0x041B);
             }
         }
     }

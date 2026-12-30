@@ -57,7 +57,7 @@ internal sealed partial class Kitten
     Posture body,previous;
     V watch; // from the standing place back to the real pointer, so the eyes stay on it
     V restAnchor,centerOfPlay,jumpFrom,jumpTo,jumpSlideVel,driftSlideVel,spinSlideVel;
-    double rest,age,blend,stride,fast,slow,look,blink,pause,lookX,lookY;
+    double rest,age,blend,stride,slow,look,blink,pause,lookX,lookY;
     double busyAge,hold,heldTime,releaseTime,quietWheel,rollSpeed,rollPhase,scrollEnergy,step;
     double swatTime,tapDelay,calling=-1,queued,volume,stillTime;
     double earSpring,earVel,prevSpeed,peakCursorSpeed,gaitMix;
@@ -98,7 +98,7 @@ internal sealed partial class Kitten
         feet.Reset();
         action=state="idle";
         manual="";
-        rest=age=stride=fast=slow=look=blink=pause=lookX=lookY=0;
+        rest=age=stride=slow=look=blink=pause=lookX=lookY=0;
         busyAge=hold=heldTime=releaseTime=quietWheel=rollSpeed=rollPhase=scrollEnergy=step=0;
         swatTime=tapDelay=queued=volume=duration=stillTime=0;calling=-1;
         earSpring=earVel=prevSpeed=peakCursorSpeed=gaitMix=0;

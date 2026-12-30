@@ -414,9 +414,7 @@ sealed class ColorPickerOverlay : Form
         if (e.Button == MouseButtons.Left)
         {
             Color c = Sample();
-            ColorHistoryStore.Push(c);
-            try { Clipboard.SetText(string.Format("#{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B)); } catch (Exception) { }
-            Close();
+            CopyAndClose(c, string.Format("#{0:X2}{1:X2}{2:X2}", c.R, c.G, c.B));
         }
     }
 
@@ -424,8 +422,14 @@ sealed class ColorPickerOverlay : Form
     {
         if (e.KeyCode == Keys.Escape) { Close(); return; }
         Color c = Sample();
-        if (e.KeyCode == Keys.R) { ColorHistoryStore.Push(c); try { Clipboard.SetText(string.Format("rgb({0}, {1}, {2})", c.R, c.G, c.B)); } catch (Exception) { } Close(); }
-        else if (e.KeyCode == Keys.H) { ColorHistoryStore.Push(c); try { Clipboard.SetText(ColorHistoryStore.ToHslString(c)); } catch (Exception) { } Close(); }
+        if (e.KeyCode == Keys.R) CopyAndClose(c, string.Format("rgb({0}, {1}, {2})", c.R, c.G, c.B));
+        else if (e.KeyCode == Keys.H) CopyAndClose(c, ColorHistoryStore.ToHslString(c));
+    }
+
+    void CopyAndClose(Color c, string text)
+    {
+        ColorHistoryStore.Push(c);
+        if (ClipboardText.TryCopy(this, text, langId)) Close();
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -642,8 +646,7 @@ sealed class PixelRulerOverlay : Form
             Rectangle r = (dragging || hasDragResult)
                 ? Rectangle.FromLTRB(Math.Min(dragStart.X, dragEnd.X), Math.Min(dragStart.Y, dragEnd.Y), Math.Max(dragStart.X, dragEnd.X), Math.Max(dragStart.Y, dragEnd.Y))
                 : DetectAutoSpanFast(argbPixels, bmpW, bmpH, mousePos, 28);
-            try { Clipboard.SetText(string.Format("{0} x {1} px", r.Width, r.Height)); } catch (Exception) { }
-            Close();
+            if (ClipboardText.TryCopy(this, string.Format("{0} x {1} px", r.Width, r.Height), langId)) Close();
         }
     }
 
@@ -728,7 +731,6 @@ sealed class ClipEntry
     public byte[] PngBytes;  // Compressed PNG (~30-100x smaller than raw 4K Bitmap, 0 idle GDI handles!)
     public byte[] ThumbPng;  // Tiny aspect-preserving PNG thumb
     public bool Pinned;
-    public DateTime CapturedAt;
 }
 
 sealed class ClipboardHistoryMonitor : NativeWindow, IDisposable
@@ -819,7 +821,7 @@ sealed class ClipboardHistoryMonitor : NativeWindow, IDisposable
                             AddEntry(new ClipEntry
                             {
                                 IsImage = true, PngBytes = fullPng, ThumbPng = thumbPng,
-                                Text = string.Format("[IMG {0}×{1}]", img.Width, img.Height), CapturedAt = DateTime.Now
+                                Text = string.Format("[IMG {0}×{1}]", img.Width, img.Height)
                             });
                         }
                     }
@@ -877,13 +879,12 @@ sealed class ClipboardHistoryMonitor : NativeWindow, IDisposable
             if (!entries[i].IsImage && entries[i].Text == text)
             {
                 ClipEntry e = entries[i];
-                e.CapturedAt = DateTime.Now;
                 entries.RemoveAt(i);
                 InsertSorted(e);
                 return;
             }
         }
-        AddEntry(new ClipEntry { IsImage = false, Text = text, CapturedAt = DateTime.Now });
+        AddEntry(new ClipEntry { IsImage = false, Text = text });
     }
 
     void AddEntry(ClipEntry entry)
@@ -975,7 +976,6 @@ sealed class ClipboardPopupForm : Form
     struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr dwExtraInfo; }
 
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
-    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
 
     readonly ClipboardHistoryMonitor monitor;
     readonly int langId;
@@ -1187,7 +1187,7 @@ sealed class ClipboardPopupForm : Form
             try
             {
                 var seq = new List<INPUT>(6);
-                if ((GetAsyncKeyState(0x12) & 0x8000) != 0) seq.Add(MakeKey(0x12, true)); // Release Alt if still held
+                if ((Native.GetAsyncKeyState(0x12) & 0x8000) != 0) seq.Add(MakeKey(0x12, true)); // Release Alt if still held
                 seq.Add(MakeKey(0x11, false)); // Ctrl down
                 seq.Add(MakeKey(0x56, false)); // V down
                 seq.Add(MakeKey(0x56, true));  // V up

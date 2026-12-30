@@ -51,7 +51,6 @@ static class DesktopSense
     }
 
     [DllImport("dwmapi.dll")] public static extern int DwmFlush();
-    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int val, int size);
     [DllImport("gdi32.dll")] static extern bool GdiFlush();
     [DllImport("user32.dll")] static extern bool ValidateRect(IntPtr hwnd, IntPtr rect);
@@ -203,12 +202,12 @@ static class DesktopSense
         try
         {
             int v1 = 1;
-            DwmSetWindowAttribute(hwnd, 2, ref v1, 4);   // DWMWA_NCRENDERING_POLICY = DWMNCRP_DISABLED
-            DwmSetWindowAttribute(hwnd, 3, ref v1, 4);   // DWMWA_TRANSITIONS_FORCEDISABLED = TRUE
-            DwmSetWindowAttribute(hwnd, 12, ref v1, 4);  // DWMWA_EXCLUDED_FROM_PEEK = TRUE
-            DwmSetWindowAttribute(hwnd, 33, ref v1, 4);  // Win11: DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND
+            Native.DwmSetWindowAttribute(hwnd, 2, ref v1, 4);   // DWMWA_NCRENDERING_POLICY = DWMNCRP_DISABLED
+            Native.DwmSetWindowAttribute(hwnd, 3, ref v1, 4);   // DWMWA_TRANSITIONS_FORCEDISABLED = TRUE
+            Native.DwmSetWindowAttribute(hwnd, 12, ref v1, 4);  // DWMWA_EXCLUDED_FROM_PEEK = TRUE
+            Native.DwmSetWindowAttribute(hwnd, 33, ref v1, 4);  // Win11: DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND
             int none = unchecked((int)0xFFFFFFFE);
-            DwmSetWindowAttribute(hwnd, 34, ref none, 4); // Win11: DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE
+            Native.DwmSetWindowAttribute(hwnd, 34, ref none, 4); // Win11: DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE
         }
         catch (Exception) { }
     }
@@ -275,11 +274,6 @@ static class DesktopSense
     }
 
     // Returns true iff no foreign visible, uncloaked, non-empty window sits above anchor.
-    public static bool IsOverlayAnchorAtTop(IntPtr anchor, IntPtr[] ourOverlays)
-    {
-        return IsOverlayAnchorAtTop(anchor, ourOverlays, IntPtr.Zero);
-    }
-
     public static bool IsOverlayAnchorAtTop(IntPtr anchor, IntPtr[] ourOverlays, IntPtr ignoreHwnd)
     {
         if (anchor == IntPtr.Zero || !IsWindow(anchor) || !IsWindowVisible(anchor)) return false;

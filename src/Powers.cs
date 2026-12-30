@@ -2007,7 +2007,7 @@ float4 ps(VOut inp) : SV_Target {
     CreateShaderFn fnCreateVS, fnCreatePS;
     CreateBlendFn fnCreateBlend;
     CreateRastFn fnCreateRast;
-    SetCBsFn fnVSSetCBs, fnPSSetCBs;
+    SetCBsFn fnVSSetCBs;
     SetShaderFn fnVSSetShader, fnPSSetShader;
     MapFn fnMap;
     UnmapFn fnUnmap;
@@ -2080,7 +2080,6 @@ float4 ps(VOut inp) : SV_Target {
             fnVSSetShader = Bind<SetShaderFn>(ctx, 11);
             fnMap = Bind<MapFn>(ctx, 14);
             fnUnmap = Bind<UnmapFn>(ctx, 15);
-            fnPSSetCBs = Bind<SetCBsFn>(ctx, 16);
             fnDrawInstanced = Bind<DrawInstFn>(ctx, 21);
             fnIASetTopology = Bind<SetTopoFn>(ctx, 24);
             fnOMSetRtv = Bind<SetRtvFn>(ctx, 33);
@@ -2719,22 +2718,6 @@ float4 ps(VOut inp) : SV_Target {
 // Click-through tight-bbox GPU layered window for superhero elemental powers (owned by VSync STA render thread).
 internal sealed class PowerOverlay : NativeWindow, IDisposable
 {
-    [StructLayout(LayoutKind.Sequential)]
-    struct Header { public int size, width, height; public short planes, depth; public int format, length, x, y, used, important; }
-
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    struct Blend { public byte op, flags, opacity, alpha; }
-
-    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref Header info, uint usage, out IntPtr pixels, IntPtr file, int offset);
-    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref Point at, ref Size size, IntPtr src, ref Point from, uint key, ref Blend b, uint flags);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
-    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int ht, uint flags);
-    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
-
     readonly PowerEngine engine = new PowerEngine();
     IntPtr dc, dib, dibPixels, prevObj;
     Bitmap bmp;
@@ -2786,18 +2769,18 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
     {
         if (w == bufW && h == bufH && dc != IntPtr.Zero) return;
         ReleaseSurface();
-        dc = CreateCompatibleDC(IntPtr.Zero);
+        dc = Native.CreateCompatibleDC(IntPtr.Zero);
         if (dc == IntPtr.Zero) return;
-        var hdr = new Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
-        dib = CreateDIBSection(dc, ref hdr, 0, out dibPixels, IntPtr.Zero, 0);
+        var hdr = new Native.Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
+        dib = Native.CreateDIBSection(dc, ref hdr, 0, out dibPixels, IntPtr.Zero, 0);
         if (dib == IntPtr.Zero)
         {
-            DeleteDC(dc);
+            Native.DeleteDC(dc);
             dc = IntPtr.Zero;
             dibPixels = IntPtr.Zero;
             return;
         }
-        prevObj = SelectObject(dc, dib);
+        prevObj = Native.SelectObject(dc, dib);
         bufW = w; bufH = h;
     }
 
@@ -2817,9 +2800,9 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
         if (bmp != null) { bmp.Dispose(); bmp = null; }
         if (dc != IntPtr.Zero)
         {
-            SelectObject(dc, prevObj);
-            DeleteObject(dib);
-            DeleteDC(dc);
+            Native.SelectObject(dc, prevObj);
+            Native.DeleteObject(dib);
+            Native.DeleteDC(dc);
             dc = IntPtr.Zero; dib = IntPtr.Zero; dibPixels = IntPtr.Zero;
         }
         bufW = bufH = 0;
@@ -2831,15 +2814,15 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
         if (visible && Handle != IntPtr.Zero)
         {
             affinitySet = true;
-            if (SetWindowDisplayAffinity(Handle, hide ? 0x11u : 0x00u) && dc != IntPtr.Zero && lastSize.Width > 0 && lastSize.Height > 0)
+            if (Native.SetWindowDisplayAffinity(Handle, hide ? 0x11u : 0x00u) && dc != IntPtr.Zero && lastSize.Width > 0 && lastSize.Height > 0)
             {
                 var origin = lastOrigin;
                 var size = lastSize;
                 var src = Point.Empty;
-                var blend = new Blend { opacity = lastOpacity, alpha = 1 };
-                if (!UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
+                var blend = new Native.Blend { opacity = lastOpacity, alpha = 1 };
+                if (!Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
                 {
-                    ShowWindow(Handle, 0);
+                    Native.ShowWindow(Handle, 0);
                     visible = false;
                 }
             }
@@ -2850,13 +2833,13 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
     public void HideOverlay()
     {
         engine.Clear();
-        if (visible && Handle != IntPtr.Zero) { ShowWindow(Handle, 0); visible = false; }
+        if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
     }
 
     public void RaiseTopMost()
     {
         if (visible && Handle != IntPtr.Zero)
-            SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+            Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
     }
 
     public void RaiseBehind(IntPtr petHwnd)
@@ -2864,8 +2847,8 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
         if (visible && Handle != IntPtr.Zero && petHwnd != IntPtr.Zero)
         {
             if (!DesktopSense.IsWindowTopMost(Handle))
-                SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
-            SetWindowPos(Handle, petHwnd, 0, 0, 0, 0, 0x041B);
+                Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+            Native.SetWindowPos(Handle, petHwnd, 0, 0, 0, 0, 0x041B);
         }
     }
 
@@ -2879,14 +2862,14 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
         engine.Step(dt, power, spec, feetX, feetY, unit, state, hit, voice, pawX, pawY, 0f, 0f, fadeAlpha < 0.35, musicPeak);
         if (engine.Empty || fadeAlpha < 0.02)
         {
-            if (visible && Handle != IntPtr.Zero) { ShowWindow(Handle, 0); visible = false; }
+            if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
             return;
         }
 
         List<SparkGpu> sparks = engine.CollectSparks(spec, unit);
         if (sparks.Count == 0 || !D3D11SparkRenderer.Prepare())
         {
-            if (visible && Handle != IntPtr.Zero) { ShowWindow(Handle, 0); visible = false; }
+            if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
             return;
         }
 
@@ -2938,7 +2921,7 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
         DesktopSense.FlushGdi();
         if (!D3D11SparkRenderer.Shared.RenderToDib(sparks, ox, oy, dibPixels, w, h, EnsureGdiFallback))
         {
-            if (visible && Handle != IntPtr.Zero) { ShowWindow(Handle, 0); visible = false; }
+            if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
             return;
         }
         DesktopSense.FlushGdi();
@@ -2947,15 +2930,15 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
         var size = new Size(w, h);
         var src = Point.Empty;
         byte op = (byte)Math.Round(255.0 * Math.Max(0.0, Math.Min(1.0, fadeAlpha)));
-        var blend = new Blend { opacity = op, alpha = 1 };
-        if (UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
+        var blend = new Native.Blend { opacity = op, alpha = 1 };
+        if (Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
         {
             lastOrigin = origin;
             lastSize = size;
             lastOpacity = op;
             if (!visible)
             {
-                ShowWindow(Handle, 8);
+                Native.ShowWindow(Handle, 8);
                 visible = true;
                 justShown = true;
                 if (petHwnd != IntPtr.Zero) RaiseBehind(petHwnd);
@@ -2964,13 +2947,13 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
             {
                 currentHide = hideFromCapture;
                 affinitySet = true;
-                if (SetWindowDisplayAffinity(Handle, hideFromCapture ? 0x11u : 0x00u))
-                    UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2);
+                if (Native.SetWindowDisplayAffinity(Handle, hideFromCapture ? 0x11u : 0x00u))
+                    Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2);
             }
         }
         else if (visible)
         {
-            ShowWindow(Handle, 0);
+            Native.ShowWindow(Handle, 0);
             visible = false;
         }
     }

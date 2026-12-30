@@ -916,11 +916,6 @@ internal static partial class Moves
     }
 
     // 2. High-speed anime power-drift brake on sharp cursor reversal.
-    public static Posture Drift(double t)
-    {
-        return Drift(t,1);
-    }
-
     public static Posture Drift(double t,int turnSign)
     {
         t=Ease.Limit(t);

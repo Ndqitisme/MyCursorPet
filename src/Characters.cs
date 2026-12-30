@@ -270,8 +270,6 @@ internal static class Characters
     public const int PowerOverrideCount = 14;
     public const int GroupTotal = 5;
 
-    public static readonly int[] GroupStart = { 0, 8, 16, 24, 30 };
-    public static readonly int[] GroupCount = { 8, 8, 8, 12, 6 };
     public static readonly int[][] GroupMembers =
     {
         new[] { 0, 1, 2, 3, 4, 5, 6, 7 },

@@ -17,18 +17,6 @@ using System.Windows.Forms;
 // ===================== ITEM 10: LIVE SCREEN DRAW OVERLAY =====================
 sealed class LiveScreenDrawOverlay : Form
 {
-    [StructLayout(LayoutKind.Sequential)]
-    struct Header { public int size, width, height; public short planes, depth; public int format, length, x, y, used, important; }
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    struct Blend { public byte op, flags, opacity, alpha; }
-
-    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref Header info, uint usage, out IntPtr pixels, IntPtr file, int offset);
-    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref Point at, ref Size size, IntPtr src, ref Point from, uint key, ref Blend b, uint flags);
-
     static readonly Color[] Colors =
     {
         Color.FromArgb(238, 62, 62),
@@ -55,7 +43,7 @@ sealed class LiveScreenDrawOverlay : Form
     double lastRedrawMs = -100;
     bool hasShown;
 
-    IntPtr dc, dib, bits, prevObj;
+    IntPtr dc, dib, prevObj;
     Bitmap surface;
     struct Btn { public Rectangle Rect; public string Tag; public int Id; }
     readonly List<Btn> btns = new List<Btn>();
@@ -114,28 +102,28 @@ sealed class LiveScreenDrawOverlay : Form
     {
         ReleaseSurface();
         if (w <= 0 || h <= 0) return;
-        IntPtr newDc = CreateCompatibleDC(IntPtr.Zero);
+        IntPtr newDc = Native.CreateCompatibleDC(IntPtr.Zero);
         if (newDc == IntPtr.Zero) return;
-        var hdr = new Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
+        var hdr = new Native.Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
         IntPtr newBits;
-        IntPtr newDib = CreateDIBSection(newDc, ref hdr, 0, out newBits, IntPtr.Zero, 0);
+        IntPtr newDib = Native.CreateDIBSection(newDc, ref hdr, 0, out newBits, IntPtr.Zero, 0);
         if (newDib == IntPtr.Zero || newBits == IntPtr.Zero)
         {
-            if (newDib != IntPtr.Zero) DeleteObject(newDib);
-            DeleteDC(newDc);
+            if (newDib != IntPtr.Zero) Native.DeleteObject(newDib);
+            Native.DeleteDC(newDc);
             return;
         }
-        IntPtr old = SelectObject(newDc, newDib);
+        IntPtr old = Native.SelectObject(newDc, newDib);
         try
         {
             surface = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, newBits);
-            dc = newDc; dib = newDib; bits = newBits; prevObj = old;
+            dc = newDc; dib = newDib; prevObj = old;
         }
         catch (Exception)
         {
-            SelectObject(newDc, old);
-            DeleteObject(newDib);
-            DeleteDC(newDc);
+            Native.SelectObject(newDc, old);
+            Native.DeleteObject(newDib);
+            Native.DeleteDC(newDc);
         }
     }
 
@@ -144,10 +132,10 @@ sealed class LiveScreenDrawOverlay : Form
         if (surface != null) { surface.Dispose(); surface = null; }
         if (dc != IntPtr.Zero)
         {
-            SelectObject(dc, prevObj);
-            if (dib != IntPtr.Zero) DeleteObject(dib);
-            DeleteDC(dc);
-            dc = IntPtr.Zero; dib = IntPtr.Zero; bits = IntPtr.Zero; prevObj = IntPtr.Zero;
+            Native.SelectObject(dc, prevObj);
+            if (dib != IntPtr.Zero) Native.DeleteObject(dib);
+            Native.DeleteDC(dc);
+            dc = IntPtr.Zero; dib = IntPtr.Zero; prevObj = IntPtr.Zero;
         }
     }
 
@@ -232,8 +220,8 @@ sealed class LiveScreenDrawOverlay : Form
         var origin = monBounds.Location;
         var size = monBounds.Size;
         var src = Point.Empty;
-        var blend = new Blend { opacity = 255, alpha = 1 };
-        if (!UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
+        var blend = new Native.Blend { opacity = 255, alpha = 1 };
+        if (!Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
         {
             if (Visible && !IsDisposed)
             {
@@ -381,19 +369,6 @@ sealed class LiveScreenDrawOverlay : Form
 // ===================== ITEM 11A: CURSOR SPOTLIGHT OVERLAY (PARTIAL DIRTY BBOX UPDATE!) =====================
 sealed class SpotlightOverlay : NativeWindow, IDisposable
 {
-    [StructLayout(LayoutKind.Sequential)]
-    struct Header { public int size, width, height; public short planes, depth; public int format, length, x, y, used, important; }
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    struct Blend { public byte op, flags, opacity, alpha; }
-
-    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref Header info, uint usage, out IntPtr pixels, IntPtr file, int offset);
-    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref Point at, ref Size size, IntPtr src, ref Point from, uint key, ref Blend b, uint flags);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
-
     const int WM_NCDESTROY = 0x0082;
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     IntPtr dc, dib, bits, prevObj;
@@ -457,7 +432,7 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
     {
         timer.Stop();
         Active = false;
-        if (visible && Handle != IntPtr.Zero) ShowWindow(Handle, 0);
+        if (visible && Handle != IntPtr.Zero) Native.ShowWindow(Handle, 0);
         visible = false;
         ReleaseSurface();
     }
@@ -467,18 +442,18 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
         if (w <= 0 || h <= 0) return false;
         if (w == bufW && h == bufH && dc != IntPtr.Zero && bits != IntPtr.Zero) return true;
         ReleaseSurface();
-        IntPtr newDc = CreateCompatibleDC(IntPtr.Zero);
+        IntPtr newDc = Native.CreateCompatibleDC(IntPtr.Zero);
         if (newDc == IntPtr.Zero) return false;
-        var hdr = new Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
+        var hdr = new Native.Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
         IntPtr newBits;
-        IntPtr newDib = CreateDIBSection(newDc, ref hdr, 0, out newBits, IntPtr.Zero, 0);
+        IntPtr newDib = Native.CreateDIBSection(newDc, ref hdr, 0, out newBits, IntPtr.Zero, 0);
         if (newDib == IntPtr.Zero || newBits == IntPtr.Zero)
         {
-            if (newDib != IntPtr.Zero) DeleteObject(newDib);
-            DeleteDC(newDc);
+            if (newDib != IntPtr.Zero) Native.DeleteObject(newDib);
+            Native.DeleteDC(newDc);
             return false;
         }
-        prevObj = SelectObject(newDc, newDib);
+        prevObj = Native.SelectObject(newDc, newDib);
         dc = newDc; dib = newDib; bits = newBits; bufW = w; bufH = h;
         // Fill full surface dark ONCE; per-frame Step() only touches previous + new spotlight circle!
         int darkPx = (darkAlpha << 24);
@@ -493,9 +468,9 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
     {
         if (dc != IntPtr.Zero)
         {
-            SelectObject(dc, prevObj);
-            if (dib != IntPtr.Zero) DeleteObject(dib);
-            DeleteDC(dc);
+            Native.SelectObject(dc, prevObj);
+            if (dib != IntPtr.Zero) Native.DeleteObject(dib);
+            Native.DeleteDC(dc);
             dc = IntPtr.Zero; dib = IntPtr.Zero; bits = IntPtr.Zero; prevObj = IntPtr.Zero;
         }
         bufW = bufH = 0;
@@ -513,7 +488,7 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
 
         if (!EnsureSurface(mb.Width, mb.Height))
         {
-            if (visible) { ShowWindow(Handle, 0); visible = false; }
+            if (visible) { Native.ShowWindow(Handle, 0); visible = false; }
             return false;
         }
 
@@ -569,13 +544,13 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
         var origin = mb.Location;
         var size = mb.Size;
         var src = Point.Empty;
-        var blend = new Blend { opacity = 255, alpha = 1 };
-        if (UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
+        var blend = new Native.Blend { opacity = 255, alpha = 1 };
+        if (Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
         {
-            if (!visible) { ShowWindow(Handle, 8); visible = true; }
+            if (!visible) { Native.ShowWindow(Handle, 8); visible = true; }
             return true;
         }
-        if (visible) { ShowWindow(Handle, 0); visible = false; }
+        if (visible) { Native.ShowWindow(Handle, 0); visible = false; }
         return false;
     }
 
@@ -592,19 +567,6 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
 // ===================== ITEM 11B: LIVE MAGNIFIER LENS (OBS/ZOOM VISIBLE, ZERO SELF-MIRROR, CACHED GDI+) =====================
 sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
 {
-    [StructLayout(LayoutKind.Sequential)]
-    struct Header { public int size, width, height; public short planes, depth; public int format, length, x, y, used, important; }
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    struct Blend { public byte op, flags, opacity, alpha; }
-
-    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref Header info, uint usage, out IntPtr pixels, IntPtr file, int offset);
-    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref Point at, ref Size size, IntPtr src, ref Point from, uint key, ref Blend b, uint flags);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
-
     const int WM_NCDESTROY = 0x0082;
     const int LensSize = 224;
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
@@ -616,7 +578,7 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
     readonly Font pillFont = new Font("Segoe UI", 11f, FontStyle.Bold, GraphicsUnit.Pixel);
     readonly StringFormat fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
 
-    IntPtr dc, dib, bits, prevObj;
+    IntPtr dc, dib, prevObj;
     Bitmap lensBmp, grabBmp;
     int zoom = 3;
     int errBackoff;
@@ -670,7 +632,7 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
     {
         timer.Stop();
         Active = false;
-        if (visible && Handle != IntPtr.Zero) ShowWindow(Handle, 0);
+        if (visible && Handle != IntPtr.Zero) Native.ShowWindow(Handle, 0);
         visible = false;
         ReleaseSurface();
     }
@@ -679,29 +641,29 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
     {
         if (dc != IntPtr.Zero && lensBmp != null) return true;
         ReleaseSurface();
-        IntPtr newDc = CreateCompatibleDC(IntPtr.Zero);
+        IntPtr newDc = Native.CreateCompatibleDC(IntPtr.Zero);
         if (newDc == IntPtr.Zero) return false;
-        var hdr = new Header { size = 40, width = LensSize, height = -LensSize, planes = 1, depth = 32 };
+        var hdr = new Native.Header { size = 40, width = LensSize, height = -LensSize, planes = 1, depth = 32 };
         IntPtr newBits;
-        IntPtr newDib = CreateDIBSection(newDc, ref hdr, 0, out newBits, IntPtr.Zero, 0);
+        IntPtr newDib = Native.CreateDIBSection(newDc, ref hdr, 0, out newBits, IntPtr.Zero, 0);
         if (newDib == IntPtr.Zero || newBits == IntPtr.Zero)
         {
-            if (newDib != IntPtr.Zero) DeleteObject(newDib);
-            DeleteDC(newDc);
+            if (newDib != IntPtr.Zero) Native.DeleteObject(newDib);
+            Native.DeleteDC(newDc);
             return false;
         }
-        IntPtr old = SelectObject(newDc, newDib);
+        IntPtr old = Native.SelectObject(newDc, newDib);
         try
         {
             lensBmp = new Bitmap(LensSize, LensSize, LensSize * 4, PixelFormat.Format32bppPArgb, newBits);
-            dc = newDc; dib = newDib; bits = newBits; prevObj = old;
+            dc = newDc; dib = newDib; prevObj = old;
             return true;
         }
         catch (Exception)
         {
-            SelectObject(newDc, old);
-            DeleteObject(newDib);
-            DeleteDC(newDc);
+            Native.SelectObject(newDc, old);
+            Native.DeleteObject(newDib);
+            Native.DeleteDC(newDc);
             return false;
         }
     }
@@ -712,10 +674,10 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
         if (lensBmp != null) { lensBmp.Dispose(); lensBmp = null; }
         if (dc != IntPtr.Zero)
         {
-            SelectObject(dc, prevObj);
-            if (dib != IntPtr.Zero) DeleteObject(dib);
-            DeleteDC(dc);
-            dc = IntPtr.Zero; dib = IntPtr.Zero; bits = IntPtr.Zero; prevObj = IntPtr.Zero;
+            Native.SelectObject(dc, prevObj);
+            if (dib != IntPtr.Zero) Native.DeleteObject(dib);
+            Native.DeleteDC(dc);
+            dc = IntPtr.Zero; dib = IntPtr.Zero; prevObj = IntPtr.Zero;
         }
     }
 
@@ -774,18 +736,18 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
             var origin = new Point(ox, oy);
             var size = new Size(LensSize, LensSize);
             var src = Point.Empty;
-            var blend = new Blend { opacity = 255, alpha = 1 };
-            if (UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
+            var blend = new Native.Blend { opacity = 255, alpha = 1 };
+            if (Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
             {
-                if (!visible) { ShowWindow(Handle, 8); visible = true; }
+                if (!visible) { Native.ShowWindow(Handle, 8); visible = true; }
                 return true;
             }
-            if (visible) { ShowWindow(Handle, 0); visible = false; }
+            if (visible) { Native.ShowWindow(Handle, 0); visible = false; }
             return false;
         }
         catch (Exception)
         {
-            if (visible && Handle != IntPtr.Zero) { ShowWindow(Handle, 0); visible = false; }
+            if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
             errBackoff = 15; // Graceful backoff during UAC / Lock Screen (~360ms)
             return false;
         }
@@ -806,20 +768,6 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
 // ===================== ITEM 12: KEYSTROKE HUD & CLICK RIPPLES (ZERO-GC, ALTGR PASSWORD SAFE) =====================
 sealed class PresentationHudOverlay : NativeWindow, IDisposable
 {
-    [StructLayout(LayoutKind.Sequential)]
-    struct Header { public int size, width, height; public short planes, depth; public int format, length, x, y, used, important; }
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    struct Blend { public byte op, flags, opacity, alpha; }
-
-    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref Header info, uint usage, out IntPtr pixels, IntPtr file, int offset);
-    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref Point at, ref Size size, IntPtr src, ref Point from, uint key, ref Blend b, uint flags);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
-    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
-
     const int WM_NCDESTROY = 0x0082;
     static readonly int[] MouseVks = { 1, 2, 4 };
     static readonly Color[] MouseCols = { Color.FromArgb(234, 126, 54), Color.FromArgb(46, 178, 224), Color.FromArgb(240, 194, 48) };
@@ -842,7 +790,7 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
     readonly Font hudFont = new Font("Segoe UI", 18f, FontStyle.Bold, GraphicsUnit.Pixel);
     readonly StringFormat fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
 
-    IntPtr dc, dib, bits, prevObj;
+    IntPtr dc, dib, prevObj;
     Bitmap surface;
     Rectangle monBounds;
     string currentCombo = "", lastRenderedCombo = "";
@@ -899,7 +847,7 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
         Active = false;
         ripples.Clear();
         currentCombo = ""; lastRenderedCombo = ""; lastRenderedAlpha = -1;
-        if (visible && Handle != IntPtr.Zero) { ShowWindow(Handle, 0); visible = false; }
+        if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
         ReleaseSurface();
     }
 
@@ -908,30 +856,30 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
         if (mb.Width <= 0 || mb.Height <= 0) return false;
         if (mb == monBounds && surface != null && dc != IntPtr.Zero) return true;
         ReleaseSurface();
-        IntPtr newDc = CreateCompatibleDC(IntPtr.Zero);
+        IntPtr newDc = Native.CreateCompatibleDC(IntPtr.Zero);
         if (newDc == IntPtr.Zero) return false;
-        var hdr = new Header { size = 40, width = mb.Width, height = -mb.Height, planes = 1, depth = 32 };
+        var hdr = new Native.Header { size = 40, width = mb.Width, height = -mb.Height, planes = 1, depth = 32 };
         IntPtr newBits;
-        IntPtr newDib = CreateDIBSection(newDc, ref hdr, 0, out newBits, IntPtr.Zero, 0);
+        IntPtr newDib = Native.CreateDIBSection(newDc, ref hdr, 0, out newBits, IntPtr.Zero, 0);
         if (newDib == IntPtr.Zero || newBits == IntPtr.Zero)
         {
-            if (newDib != IntPtr.Zero) DeleteObject(newDib);
-            DeleteDC(newDc);
+            if (newDib != IntPtr.Zero) Native.DeleteObject(newDib);
+            Native.DeleteDC(newDc);
             return false;
         }
-        IntPtr old = SelectObject(newDc, newDib);
+        IntPtr old = Native.SelectObject(newDc, newDib);
         try
         {
             surface = new Bitmap(mb.Width, mb.Height, mb.Width * 4, PixelFormat.Format32bppPArgb, newBits);
-            dc = newDc; dib = newDib; bits = newBits; prevObj = old;
+            dc = newDc; dib = newDib; prevObj = old;
             monBounds = mb;
             return true;
         }
         catch (Exception)
         {
-            SelectObject(newDc, old);
-            DeleteObject(newDib);
-            DeleteDC(newDc);
+            Native.SelectObject(newDc, old);
+            Native.DeleteObject(newDib);
+            Native.DeleteDC(newDc);
             return false;
         }
     }
@@ -941,15 +889,15 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
         if (surface != null) { surface.Dispose(); surface = null; }
         if (dc != IntPtr.Zero)
         {
-            SelectObject(dc, prevObj);
-            if (dib != IntPtr.Zero) DeleteObject(dib);
-            DeleteDC(dc);
-            dc = IntPtr.Zero; dib = IntPtr.Zero; bits = IntPtr.Zero; prevObj = IntPtr.Zero;
+            Native.SelectObject(dc, prevObj);
+            if (dib != IntPtr.Zero) Native.DeleteObject(dib);
+            Native.DeleteDC(dc);
+            dc = IntPtr.Zero; dib = IntPtr.Zero; prevObj = IntPtr.Zero;
         }
         monBounds = Rectangle.Empty;
     }
 
-    static bool IsDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+    static bool IsDown(int vk) { return (Native.GetAsyncKeyState(vk) & 0x8000) != 0; }
 
     void PollInputs(double now)
     {
@@ -1037,7 +985,7 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
         bool hasCombo = !string.IsNullOrEmpty(currentCombo) && now < comboUntil;
         if (ripples.Count == 0 && !hasCombo)
         {
-            if (visible) { ShowWindow(Handle, 0); visible = false; lastRenderedCombo = ""; lastRenderedAlpha = -1; }
+            if (visible) { Native.ShowWindow(Handle, 0); visible = false; lastRenderedCombo = ""; lastRenderedAlpha = -1; }
             return;
         }
 
@@ -1099,14 +1047,14 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
         var origin = mb.Location;
         var size = mb.Size;
         var src = Point.Empty;
-        var blend = new Blend { opacity = 255, alpha = 1 };
-        if (UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
+        var blend = new Native.Blend { opacity = 255, alpha = 1 };
+        if (Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
         {
-            if (!visible) { ShowWindow(Handle, 8); visible = true; }
+            if (!visible) { Native.ShowWindow(Handle, 8); visible = true; }
         }
         else if (visible)
         {
-            ShowWindow(Handle, 0);
+            Native.ShowWindow(Handle, 0);
             visible = false;
         }
     }

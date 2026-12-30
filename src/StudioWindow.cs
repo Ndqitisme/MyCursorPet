@@ -20,8 +20,6 @@ sealed class StudioWindow : Form
 {
     [StructLayout(LayoutKind.Sequential)]
     struct NativeRect { public int Left, Top, Right, Bottom; }
-
-    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
@@ -537,7 +535,6 @@ sealed class StudioWindow : Form
     }
 
     internal int DebugCurrentYawBucket() { return CurrentYawBucket(); }
-    internal double DebugEffectiveStageYaw() { return EffectiveStageYaw(); }
 
     void ClearVariantThumbs()
     {
@@ -826,9 +823,9 @@ sealed class StudioWindow : Form
         try
         {
             int corner = 2; // DWMWCP_ROUND
-            DwmSetWindowAttribute(Handle, 33, ref corner, sizeof(int));
+            Native.DwmSetWindowAttribute(Handle, 33, ref corner, sizeof(int));
             int border = dark ? 0x00464050 : 0x00C8BEB4;
-            DwmSetWindowAttribute(Handle, 34, ref border, sizeof(int));
+            Native.DwmSetWindowAttribute(Handle, 34, ref border, sizeof(int));
         }
         catch (Exception) { }
     }
@@ -1121,16 +1118,6 @@ sealed class StudioWindow : Form
         Rectangle finalWork;
         openLocation = ComputeOpenLocation(chosenWorkArea, finalW, finalH, TitleH * resolvedDpi, hasSavedPos, savedX, savedY, allWorkAreas, out finalWork);
         chosenWorkArea = finalWork;
-    }
-
-    public void OpenNear(Point cursorScreen, Rectangle workArea, State s)
-    {
-        OpenPositioned(cursorScreen, workArea, s, false, 0, 0, new[] { workArea }, null);
-    }
-
-    public void OpenPositioned(Point cursorScreen, Rectangle workArea, State s, bool hasSavedPos, int savedX, int savedY, Rectangle[] allWorkAreas)
-    {
-        OpenPositioned(cursorScreen, workArea, s, hasSavedPos, savedX, savedY, allWorkAreas, null);
     }
 
     public void OpenPositioned(Point cursorScreen, Rectangle workArea, State s, bool hasSavedPos, int savedX, int savedY, Rectangle[] allWorkAreas, Func<Point, float> dpiAtPoint)

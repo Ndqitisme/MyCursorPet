@@ -110,11 +110,6 @@ internal static partial class Moves
         return p;
     }
 
-    public static Posture Stride(bool run,double phase,double distance)
-    {
-        return Locomotion(run?1:0,phase,distance);
-    }
-
     // Continuous 1D feline locomotion blendspace (gallop: 0=walk, 0.45=brisk trot/canter, 1=full gallop).
     // Drives all 4 feet and spine from one unified phase so speeding up or slowing down
     // never suffers frozen-snapshot crossfades or leg-phase tangling.

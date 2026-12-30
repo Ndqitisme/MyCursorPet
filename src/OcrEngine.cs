@@ -36,8 +36,6 @@ public sealed class OcrPreprocessedImage : IDisposable
     public int PadY { get; private set; }
     public bool InvertedDarkMode { get; private set; }
     public byte MedianBgLumaBefore { get; private set; }
-    public byte MedianBgLumaAfter { get; private set; }
-    public Color BorderColor { get; private set; }
     public float ContrastBefore { get; private set; }
     public float ContrastAfter { get; private set; }
 
@@ -54,8 +52,6 @@ public sealed class OcrPreprocessedImage : IDisposable
         int padY,
         bool invertedDarkMode,
         byte medianBgBefore,
-        byte medianBgAfter,
-        Color borderColor,
         float contrastBefore,
         float contrastAfter)
     {
@@ -69,8 +65,6 @@ public sealed class OcrPreprocessedImage : IDisposable
         PadY = padY;
         InvertedDarkMode = invertedDarkMode;
         MedianBgLumaBefore = medianBgBefore;
-        MedianBgLumaAfter = medianBgAfter;
-        BorderColor = borderColor;
         ContrastBefore = contrastBefore;
         ContrastAfter = contrastAfter;
     }
@@ -196,8 +190,6 @@ public static class OcrImagePreprocessor
                     pad,
                     invertedDark,
                     bgBefore,
-                    bgAfter,
-                    borderColor,
                     contrastBefore,
                     contrastAfter);
             }
@@ -810,11 +802,7 @@ public sealed class WinRtOcrBackend : IOcrBackend
         this.uiLangId = uiLangId;
     }
 
-    public int UiLangId
-    {
-        get { return uiLangId; }
-        set { uiLangId = value; }
-    }
+    public int UiLangId { set { uiLangId = value; } }
 
     public OcrTierKind Tier { get { return OcrTierKind.Tier1WinRt; } }
     public OcrPackBackendKind BackendKind { get { return OcrPackBackendKind.None; } }
@@ -1357,44 +1345,14 @@ public sealed class OcrCoordinator
         this.uiLangId = uiLangId;
     }
 
-    public int LatestRequestId { get { return Thread.VolatileRead(ref latestRequestId); } }
-    public IOcrBackend Tier1Backend { get { return tier1; } }
-    public IOcrPackLocator PackLocator { get { return locator; } }
-
-    public IOcrBackend Tier2Backend
-    {
-        get { lock (sync) { return tier2; } }
-    }
-
     public int UiLangId
     {
-        get { return uiLangId; }
         set
         {
             uiLangId = value;
             WinRtOcrBackend w = tier1 as WinRtOcrBackend;
             if (w != null) w.UiLangId = value;
         }
-    }
-
-    public void SetTier2Backend(IOcrBackend backend)
-    {
-        lock (sync) { tier2 = backend; }
-    }
-
-    public int NextRequestId()
-    {
-        return Interlocked.Increment(ref latestRequestId);
-    }
-
-    public bool IsCurrentRequest(int requestId)
-    {
-        return Thread.VolatileRead(ref latestRequestId) == requestId;
-    }
-
-    public void CancelPending()
-    {
-        Interlocked.Increment(ref latestRequestId);
     }
 
     public OcrPackStatus GetPackStatus()
@@ -1453,12 +1411,6 @@ public sealed class OcrCoordinator
         {
             return false;
         }
-    }
-
-    public OcrDocumentResult Recognize(Bitmap sourceImage, OcrLangMode mode)
-    {
-        int reqId = NextRequestId();
-        return Recognize(sourceImage, mode, reqId);
     }
 
     public OcrDocumentResult Recognize(Bitmap sourceImage, OcrLangMode mode, int requestId)
@@ -1618,11 +1570,6 @@ public sealed class OcrCoordinator
             if (Thread.VolatileRead(ref latestRequestId) != reqId) return;
             onCompleted(res);
         }
-    }
-
-    public static void RunSelfTest()
-    {
-        OcrCoreSelfTest.Run();
     }
 }
 
@@ -2044,9 +1991,6 @@ public static class QuickTranslateClient
             }
         }
 
-        [DllImport("dwmapi.dll")]
-        static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
-
         readonly bool isDarkTheme;
         readonly SnipThemePalette dlgPalette;
 
@@ -2224,8 +2168,8 @@ public static class QuickTranslateClient
             try
             {
                 int dark = isDarkTheme ? 1 : 0;
-                if (DwmSetWindowAttribute(Handle, 20, ref dark, 4) != 0)
-                    DwmSetWindowAttribute(Handle, 19, ref dark, 4);
+                if (Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4) != 0)
+                    Native.DwmSetWindowAttribute(Handle, 19, ref dark, 4);
             }
             catch (Exception) { }
         }

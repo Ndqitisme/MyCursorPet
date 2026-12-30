@@ -2895,23 +2895,6 @@ internal sealed partial class Cat : IDisposable
         }
     }
 
-    // Smooth continuous 28-segment fitted collar (eliminates floating bead gaps on Max, Duke, Mel & Buddy!)
-    void BuildFittedCollar(double rx, double rz, double yOff, float bandR, bool squareTag)
-    {
-        V neckBase = V.Mix(chest, head, .36);
-        for (int k = 0; k < 28; k++)
-        {
-            double ang = k * Ease.Tau / 28.0;
-            V pt = neckBase + body.Project(rx * Math.Cos(ang), yOff, rz * Math.Sin(ang));
-            Ball(pt, bandR, Acc);
-        }
-        V tagPos = neckBase + body.Project(0, yOff - bandR * 1.15, rz + 2.1);
-        if (squareTag)
-            Oval(tagPos, body, 4.2, 4.0, 2.2, Acc2); // Duke's bold gold "D" plate
-        else
-            Oval(tagPos, body, 3.6, 3.6, 2.0, Acc2); // Max/Mel/Buddy medal tag
-    }
-
     // Species-specific 3D facial geometry (protruding dog snouts, pug flat muzzle, shaggy brows, pear cheeks!)
     void BuildHeadSculpt()
     {

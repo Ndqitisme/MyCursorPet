@@ -56,7 +56,6 @@ internal static class Ease
     public static double Fraction(double t){return t-Math.Floor(t);}
     public static double Delta(double t){return Math.IEEERemainder(t,Tau);}
     public static double Follow(double rate,double dt){return 1-Math.Exp(-rate*dt);}
-    public static double Osc(double turns){return Math.Sin(turns*Tau);}
     public static double Pulse(double t,double middle,double radius)
     {
         return Smooth(1-Math.Abs(t-middle)/radius);

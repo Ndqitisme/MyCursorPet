@@ -439,9 +439,6 @@ static class Gif89aEncoder
 // Region GIF Recorder (5-30s, 10 FPS, WDA_EXCLUDEFROMCAPTURE so bar never pollutes GIF, click ripples)
 sealed class GifRecorderForm : Form
 {
-    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
-    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
-
     readonly Rectangle captureRect;
     readonly int langId;
     readonly Action<string> onSaved;
@@ -538,7 +535,7 @@ sealed class GifRecorderForm : Form
         Shown += delegate
         {
             // Exclude recorder bar itself from CopyFromScreen on Win10 2004+ so full-screen GIFs stay clean!
-            try { SetWindowDisplayAffinity(Handle, 0x11u); } catch (Exception) { }
+            try { Native.SetWindowDisplayAffinity(Handle, 0x11u); } catch (Exception) { }
             ToggleRecording();
         };
     }
@@ -585,8 +582,8 @@ sealed class GifRecorderForm : Form
         double sec = watch.Elapsed.TotalSeconds;
         lblTimer.Text = string.Format("● {0:00}:{1:00} / {2}s", (int)sec / 60, (int)sec % 60, MaxSeconds);
 
-        bool lDown = (GetAsyncKeyState(1) & 0x8000) != 0;
-        bool rDown = (GetAsyncKeyState(2) & 0x8000) != 0;
+        bool lDown = (Native.GetAsyncKeyState(1) & 0x8000) != 0;
+        bool rDown = (Native.GetAsyncKeyState(2) & 0x8000) != 0;
         if (chkRipple.Checked)
         {
             if (lDown && !prevLDown) { lastRipplePt = Cursor.Position; lastRippleAt = sec; lastRippleCol = Color.FromArgb(245, 234, 126, 54); }

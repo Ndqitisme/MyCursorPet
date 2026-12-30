@@ -11,7 +11,6 @@ internal sealed class KeySense
 {
     [StructLayout(LayoutKind.Sequential)] struct Device { public ushort page, usage; public uint flags; public IntPtr target; }
     [DllImport("user32.dll")] static extern bool RegisterRawInputDevices(Device[] dev, uint n, uint size);
-    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
     [DllImport("user32.dll")] static extern short GetKeyState(int vk);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);
@@ -35,7 +34,7 @@ internal sealed class KeySense
     bool asked;
 
     public bool Active { get; private set; }
-    public bool Held { get { return Active && lastVk != 0 && GetAsyncKeyState(lastVk) < 0; } }
+    public bool Held { get { return Active && lastVk != 0 && Native.GetAsyncKeyState(lastVk) < 0; } }
 
     // Called every frame; registers only when the option changes.
     public void Listen(IntPtr window, bool on)
@@ -52,7 +51,7 @@ internal sealed class KeySense
     public void Forget() { waiting.Clear(); lastVk = 0; }
 
     static IntPtr ForegroundLayout() { return GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero)); }
-    static bool Down(int vk) { return GetAsyncKeyState(vk) < 0; }
+    static bool Down(int vk) { return Native.GetAsyncKeyState(vk) < 0; }
 
     // body: the RAWKEYBOARD part of a WM_INPUT message.
     public void Read(byte[] raw, int body, bool injected, double now)

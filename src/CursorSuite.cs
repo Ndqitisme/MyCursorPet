@@ -170,7 +170,6 @@ internal static class AniCursorEncoder
     [DllImport("user32.dll", SetLastError = true)] static extern bool DestroyCursor(IntPtr hCursor);
     [DllImport("user32.dll")] static extern bool GetIconInfo(IntPtr hIcon, out ICONINFO piconinfo);
     [DllImport("user32.dll")] static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr icon, int w, int h, int step, IntPtr brush, int flags);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr hObject);
     [DllImport("gdi32.dll")] static extern int GetObject(IntPtr hObj, int cbBuffer, out BITMAP_INFO lpvObject);
 
     public static bool ReadNativeHotspot(IntPtr hCursor, out int hotX, out int hotY, out int width, out int height)
@@ -198,8 +197,8 @@ internal static class AniCursorEncoder
         }
         finally
         {
-            if (ii.hbmColor != IntPtr.Zero) DeleteObject(ii.hbmColor);
-            if (ii.hbmMask != IntPtr.Zero) DeleteObject(ii.hbmMask);
+            if (ii.hbmColor != IntPtr.Zero) Native.DeleteObject(ii.hbmColor);
+            if (ii.hbmMask != IntPtr.Zero) Native.DeleteObject(ii.hbmMask);
         }
     }
 
@@ -1225,23 +1224,8 @@ internal static class CursorRoleRenderer
 // Click-through layered scroll direction indicator owned strictly by DesktopCat's VSync render thread.
 internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
 {
-    [StructLayout(LayoutKind.Sequential)]
-    struct Header { public int size, width, height; public short planes, depth; public int format, length, x, y, used, important; }
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    struct Blend { public byte op, flags, opacity, alpha; }
-
-    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref Header info, uint usage, out IntPtr pixels, IntPtr file, int offset);
-    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref Point at, ref Size size, IntPtr src, ref Point from, uint key, ref Blend b, uint flags);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
-    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
-    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int ht, uint flags);
-
     const double TotalLife = 0.45;
-    IntPtr dc, dib, bits, prevObj;
+    IntPtr dc, dib, prevObj;
     Bitmap bmp;
     Graphics bmpG;
     int bufW, bufH;
@@ -1295,34 +1279,34 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
         if (w <= 0 || h <= 0) return false;
         if (w == bufW && h == bufH && dc != IntPtr.Zero && bmpG != null) return true;
         ReleaseSurface();
-        IntPtr newDc = CreateCompatibleDC(IntPtr.Zero);
+        IntPtr newDc = Native.CreateCompatibleDC(IntPtr.Zero);
         if (newDc == IntPtr.Zero) return false;
-        var hdr = new Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
+        var hdr = new Native.Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
         IntPtr newBits;
-        IntPtr newDib = CreateDIBSection(newDc, ref hdr, 0, out newBits, IntPtr.Zero, 0);
+        IntPtr newDib = Native.CreateDIBSection(newDc, ref hdr, 0, out newBits, IntPtr.Zero, 0);
         if (newDib == IntPtr.Zero || newBits == IntPtr.Zero)
         {
-            if (newDib != IntPtr.Zero) DeleteObject(newDib);
-            DeleteDC(newDc);
+            if (newDib != IntPtr.Zero) Native.DeleteObject(newDib);
+            Native.DeleteDC(newDc);
             return false;
         }
-        IntPtr old = SelectObject(newDc, newDib);
+        IntPtr old = Native.SelectObject(newDc, newDib);
         try
         {
             bmp = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, newBits);
             bmpG = Graphics.FromImage(bmp);
             bmpG.SmoothingMode = SmoothingMode.AntiAlias;
             bmpG.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            dc = newDc; dib = newDib; bits = newBits; prevObj = old; bufW = w; bufH = h;
+            dc = newDc; dib = newDib; prevObj = old; bufW = w; bufH = h;
             return true;
         }
         catch (Exception)
         {
             if (bmpG != null) { bmpG.Dispose(); bmpG = null; }
             if (bmp != null) { bmp.Dispose(); bmp = null; }
-            SelectObject(newDc, old);
-            DeleteObject(newDib);
-            DeleteDC(newDc);
+            Native.SelectObject(newDc, old);
+            Native.DeleteObject(newDib);
+            Native.DeleteDC(newDc);
             return false;
         }
     }
@@ -1333,17 +1317,17 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
         if (bmp != null) { bmp.Dispose(); bmp = null; }
         if (dc != IntPtr.Zero)
         {
-            SelectObject(dc, prevObj);
-            if (dib != IntPtr.Zero) DeleteObject(dib);
-            DeleteDC(dc);
-            dc = IntPtr.Zero; dib = IntPtr.Zero; bits = IntPtr.Zero; prevObj = IntPtr.Zero;
+            Native.SelectObject(dc, prevObj);
+            if (dib != IntPtr.Zero) Native.DeleteObject(dib);
+            Native.DeleteDC(dc);
+            dc = IntPtr.Zero; dib = IntPtr.Zero; prevObj = IntPtr.Zero;
         }
         bufW = bufH = 0;
     }
 
     public void HideOverlay()
     {
-        if (visible && Handle != IntPtr.Zero) { ShowWindow(Handle, 0); visible = false; }
+        if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
     }
 
     public void SetCaptureHide(bool hide)
@@ -1352,15 +1336,15 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
         if (visible && Handle != IntPtr.Zero)
         {
             affinitySet = true;
-            if (SetWindowDisplayAffinity(Handle, hide ? 0x11u : 0x00u) && dc != IntPtr.Zero && lastSize.Width > 0 && lastSize.Height > 0)
+            if (Native.SetWindowDisplayAffinity(Handle, hide ? 0x11u : 0x00u) && dc != IntPtr.Zero && lastSize.Width > 0 && lastSize.Height > 0)
             {
                 var origin = lastOrigin;
                 var size = lastSize;
                 var src = Point.Empty;
-                var blend = new Blend { opacity = lastOpacity, alpha = 1 };
-                if (!UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
+                var blend = new Native.Blend { opacity = lastOpacity, alpha = 1 };
+                if (!Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
                 {
-                    ShowWindow(Handle, 0);
+                    Native.ShowWindow(Handle, 0);
                     visible = false;
                 }
             }
@@ -1371,7 +1355,7 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
     public void Raise()
     {
         if (visible && Handle != IntPtr.Zero)
-            SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+            Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
     }
 
     public void RaiseBehind(IntPtr afterHwnd)
@@ -1379,8 +1363,8 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
         if (visible && Handle != IntPtr.Zero && afterHwnd != IntPtr.Zero)
         {
             if (!DesktopSense.IsWindowTopMost(Handle))
-                SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
-            SetWindowPos(Handle, afterHwnd, 0, 0, 0, 0, 0x041B);
+                Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+            Native.SetWindowPos(Handle, afterHwnd, 0, 0, 0, 0, 0x041B);
         }
     }
 
@@ -1430,24 +1414,24 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
         var origin = new Point(ox, oy);
         var size = new Size(w, h);
         var src = Point.Empty;
-        var blend = new Blend { opacity = op, alpha = 1 };
-        if (UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
+        var blend = new Native.Blend { opacity = op, alpha = 1 };
+        if (Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
         {
             lastOrigin = origin;
             lastSize = size;
             lastOpacity = op;
-            if (!visible) { ShowWindow(Handle, 8); visible = true; justShown = true; }
+            if (!visible) { Native.ShowWindow(Handle, 8); visible = true; justShown = true; }
             if (!affinitySet || currentHide != hideFromCapture)
             {
                 currentHide = hideFromCapture;
                 affinitySet = true;
-                if (SetWindowDisplayAffinity(Handle, hideFromCapture ? 0x11u : 0x00u))
-                    UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2);
+                if (Native.SetWindowDisplayAffinity(Handle, hideFromCapture ? 0x11u : 0x00u))
+                    Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2);
             }
         }
         else if (visible)
         {
-            ShowWindow(Handle, 0);
+            Native.ShowWindow(Handle, 0);
             visible = false;
         }
     }
@@ -1516,8 +1500,6 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
 // Interactive 6x Zoomed Hotspot Picker & 6-Role Custom Cursor Suite Editor Dialog (.ani / .gif / .cur / .ico / .png)
 internal sealed class CustomCursorEditorDialog : Form
 {
-    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
-
     const float LogW = 620f, LogH = 474f;
 
     readonly CustomCursorSuite working;
@@ -1781,8 +1763,8 @@ internal sealed class CustomCursorEditorDialog : Form
             try
             {
                 int v = 1;
-                if (DwmSetWindowAttribute(Handle, 20, ref v, 4) != 0)
-                    DwmSetWindowAttribute(Handle, 19, ref v, 4);
+                if (Native.DwmSetWindowAttribute(Handle, 20, ref v, 4) != 0)
+                    Native.DwmSetWindowAttribute(Handle, 19, ref v, 4);
             }
             catch (Exception) { }
         }

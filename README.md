@@ -209,6 +209,7 @@ src/
   Keyboard.cs          Bàn phím của thú cưng: vị trí phím, chân chạm phím, ký tự nổi
   KeySense.cs          Đọc phím vừa gõ trên Windows, bỏ qua ô mật khẩu
   SpaceGuard.cs        Tránh che chữ và tìm chỗ trống để đứng
+  NativeMethods.cs     Hàm Windows dùng chung cho các cửa sổ vẽ trong suốt, DPI và trạng thái phím
   Accents.cs           Bong bóng thoại, hiệu ứng cảm xúc, kính ngữ cảnh, nốt nhạc và khung xương
   Renderer.cs          Cầu nối dựng khung hình 3D vào DIBSection
   IdleToys.cs          4 đồ chơi tự chơi khi rảnh (bóng len, chuột cót, lông vũ, cá bông)

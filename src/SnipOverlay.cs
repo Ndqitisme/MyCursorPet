@@ -80,11 +80,6 @@ public static class SnipWindowSnapper
     }
 
     // Z-order accurate hit-test with optional reusable scratch list to avoid per-frame allocations
-    public static Rectangle HitTestHierarchy(List<SnipWindowEntry> zOrdered, Point pt, int depthOffset)
-    {
-        return HitTestHierarchy(zOrdered, pt, depthOffset, null);
-    }
-
     public static Rectangle HitTestHierarchy(List<SnipWindowEntry> zOrdered, Point pt, int depthOffset, List<Rectangle> scratch)
     {
         if (zOrdered != null)
@@ -116,9 +111,6 @@ public static class SnipWindowSnapper
 
 public sealed class SnipOverlayFormV2 : Form
 {
-    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point pt, uint flags);
-    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
-
     // ===================== PHASE 2 DECOUPLED HOOKS & BRIDGES =====================
 
     public Func<Graphics, SnipToolbarState, Rectangle, Rectangle, Point, bool, Bitmap, SnipToolbarLayout> ToolbarRenderer { get; set; }
@@ -127,12 +119,6 @@ public sealed class SnipOverlayFormV2 : Form
 
     // OCR overlay bridge: keeps frozen capture open cleanly when wired, or hands off via Callbacks.RequestOcrAsync
     public Action<SnipOverlayFormV2, Bitmap, bool> OnInOverlayOcrRequested { get; set; }
-    public Action<Graphics, Rectangle> CustomOverlayPainter { get; set; }
-    public Func<MouseEventArgs, Rectangle, float, bool> CustomOverlayMouseDown { get; set; }
-    public Func<MouseEventArgs, Rectangle, float, bool> CustomOverlayMouseMove { get; set; }
-    public Func<MouseEventArgs, Rectangle, float, bool> CustomOverlayMouseUp { get; set; }
-    public Func<KeyEventArgs, bool> CustomOverlayKeyDown { get; set; }
-    public bool CloseOnOcrHandoff { get; set; }
 
     // Headless self-test hooks (avoid touching real user clipboard or modal closing during tests)
     internal Action<Bitmap> TestCopyInterceptor;
@@ -203,12 +189,8 @@ public sealed class SnipOverlayFormV2 : Form
     public SnipToolbarState ToolbarState { get { return toolbarState; } }
     public SnipAnnotationEngineV2 Engine { get { return engine; } }
     public Rectangle SelectionClientRect { get { return selRect; } }
-    public float ViewScale { get { return viewScale; } }
     public bool IsSelectingRegion { get { return selecting; } }
-    public int SelectedItemIndex { get { return selectedItemIdx; } }
     public bool IsInlineTextEditing { get { return inlineTextBox != null; } }
-    public bool IsOcrScanning { get { return ocrScanning; } }
-    public OcrDocumentResult ActiveOcrResult { get { return activeOcrResult; } }
 
     public Rectangle SelectionScreenRect
     {
@@ -217,17 +199,6 @@ public sealed class SnipOverlayFormV2 : Form
             if (standaloneEditMode) return new Rectangle(0, 0, frozenScreen.Width, frozenScreen.Height);
             return new Rectangle(virtualBounds.X + selRect.X, virtualBounds.Y + selRect.Y, selRect.Width, selRect.Height);
         }
-    }
-
-    public SnipOverlayFormV2(
-        Bitmap screenFreeze,
-        Rectangle vBounds,
-        List<SnipWindowEntry> windows,
-        int langId,
-        int coatId,
-        bool editExisting)
-        : this(screenFreeze, vBounds, windows, langId, coatId, 0, false, editExisting, null)
-    {
     }
 
     public SnipOverlayFormV2(
@@ -267,7 +238,6 @@ public sealed class SnipOverlayFormV2 : Form
         toolbarState.StudioTheme = studioTheme;
         toolbarState.Dpi = currentDpi;
         toolbarState.LangId = langId;
-        toolbarState.CoatId = coatId;
         activeTextFontSize = toolbarState.ResolveTextFontSize();
 
         try { petWatcherBadge = StudioWindow.RenderRoundPortrait(coatId, 56); }
@@ -351,8 +321,8 @@ public sealed class SnipOverlayFormV2 : Form
         try
         {
             uint dx, dy;
-            IntPtr mon = MonitorFromPoint(screenPt, 2);
-            if (GetDpiForMonitor(mon, 0, out dx, out dy) == 0 && dx > 0)
+            IntPtr mon = Native.MonitorFromPoint(screenPt, 2);
+            if (Native.GetDpiForMonitor(mon, 0, out dx, out dy) == 0 && dx > 0)
             {
                 float f = dx / 96f;
                 return Math.Max(1f, Math.Min(3f, f));
@@ -393,16 +363,6 @@ public sealed class SnipOverlayFormV2 : Form
         Invalidate();
     }
 
-    public void SetOcrOverlayResult(OcrDocumentResult result)
-    {
-        ocrScanning = false;
-        activeOcrResult = result;
-        toolbarState.OcrModeActive = (result != null);
-        toolbarState.ActiveGroup = SnipPrimaryGroup.None;
-        selectedItemIdx = -1;
-        Invalidate();
-    }
-
     public void ExitOcrMode()
     {
         ocrScanning = false;
@@ -411,12 +371,6 @@ public sealed class SnipOverlayFormV2 : Form
         toolbarState.TranslateModeActive = false;
         Cursor = Cursors.Default;
         Invalidate();
-    }
-
-    public Bitmap CaptureCurrentSelectionBitmap()
-    {
-        CommitInlineText();
-        return BuildFinalCroppedBitmap();
     }
 
     float GetActiveDpiForClientPoint(Point clientPt)
@@ -490,8 +444,6 @@ public sealed class SnipOverlayFormV2 : Form
         toastMsg = msg ?? "";
         toastUntil = DateTime.UtcNow.AddMilliseconds(ms);
         if (!SuppressCloseForTest) toastTimer.Start();
-        if (Callbacks != null && Callbacks.NotifyStatus != null && !string.IsNullOrEmpty(msg))
-            Callbacks.NotifyStatus(msg);
         Invalidate();
     }
 
@@ -597,7 +549,9 @@ public sealed class SnipOverlayFormV2 : Form
                 }
             }
 
-            try { Clipboard.SetImage(outBmp); } catch (Exception) { }
+            // The file is saved by now; staying open leaves Ctrl + C to try the copy again.
+            try { Clipboard.SetImage(outBmp); }
+            catch (ExternalException) { ShowToast(ClipboardText.Busy(toolbarState.LangId), 4000); return; }
             if (Callbacks != null && Callbacks.PlayShutterSound != null) Callbacks.PlayShutterSound();
         }
         CloseOverlaySafely();
@@ -665,15 +619,6 @@ public sealed class SnipOverlayFormV2 : Form
         // Priority 2: Standard SnipCallbacks.RequestOcrAsync (+ optional RequestTranslateAsync)
         if (Callbacks != null && Callbacks.RequestOcrAsync != null)
         {
-            if (CloseOnOcrHandoff)
-            {
-                Action<Bitmap, OcrLangMode, Action<OcrDocumentResult>> ocrCb = Callbacks.RequestOcrAsync;
-                OcrLangMode mode = ocrLangMode;
-                CloseOverlaySafely();
-                ocrCb(outBmp, mode, null);
-                return;
-            }
-
             toolbarState.OcrModeActive = true;
             toolbarState.TranslateModeActive = startTranslate;
             toolbarState.ActiveGroup = SnipPrimaryGroup.None;
@@ -1031,22 +976,28 @@ public sealed class SnipOverlayFormV2 : Form
         }
         else if (!selecting && inlineTextBox == null)
         {
-            bool textTarget = toolbarState.ActiveGroup == SnipPrimaryGroup.Text
-                || (selectedItemIdx >= 0 && selectedItemIdx < engine.Count && engine.GetAt(selectedItemIdx).IsTextKind());
+            SnipAnnotationItem selIt = selectedItemIdx >= 0 && selectedItemIdx < engine.Count ? engine.GetAt(selectedItemIdx) : null;
+            if (toolbarState.ActiveGroup == SnipPrimaryGroup.None && selIt == null) return; // nothing here has a size to change
 
-            if (textTarget)
+            if (toolbarState.ActiveGroup == SnipPrimaryGroup.Text || (selIt != null && selIt.IsTextKind()))
             {
                 activeTextFontSize = Math.Max(12f, Math.Min(72f, activeTextFontSize + (e.Delta > 0 ? 2f : -2f)));
-                if (selectedItemIdx >= 0 && selectedItemIdx < engine.Count && engine.GetAt(selectedItemIdx).IsTextKind())
+                if (selIt != null && selIt.IsTextKind())
                 {
                     engine.PushUndoSnapshot(selRect);
-                    engine.GetAt(selectedItemIdx).FontSize = activeTextFontSize;
+                    selIt.FontSize = activeTextFontSize;
                 }
                 ShowToast(string.Format(CultureInfo.InvariantCulture, "{0:F0} px", activeTextFontSize));
             }
-            else if (toolbarState.ActiveGroup == SnipPrimaryGroup.Privacy)
+            else if (toolbarState.ActiveGroup == SnipPrimaryGroup.Privacy || (selIt != null && selIt.IsPrivacyKind()))
             {
                 toolbarState.StrokeStep = Math.Max(0, Math.Min(2, toolbarState.StrokeStep + (e.Delta > 0 ? 1 : -1)));
+                if (selIt != null && selIt.IsPrivacyKind())
+                {
+                    engine.PushUndoSnapshot(selRect);
+                    selIt.BrushRadius = toolbarState.ResolvePrivacyBrushRadius();
+                    engine.InvalidatePrivacyCache();
+                }
                 SnipUiStrings str = SnipUiStrings.ForLang(toolbarState.LangId);
                 string lbl = toolbarState.StrokeStep == 0 ? str.TipSizeSmall : (toolbarState.StrokeStep == 2 ? str.TipSizeLarge : str.TipSizeMedium);
                 ShowToast(lbl);
@@ -1055,10 +1006,10 @@ public sealed class SnipOverlayFormV2 : Form
             {
                 float baseW = ResolveEffectiveStrokeWidth();
                 activeStrokeOverride = Math.Max(1.5f, Math.Min(16f, baseW + (e.Delta > 0 ? 1f : -1f)));
-                if (selectedItemIdx >= 0 && selectedItemIdx < engine.Count)
+                if (selIt != null)
                 {
                     engine.PushUndoSnapshot(selRect);
-                    engine.GetAt(selectedItemIdx).StrokeWidth = activeStrokeOverride;
+                    selIt.StrokeWidth = activeStrokeOverride;
                 }
                 ShowToast(string.Format(CultureInfo.InvariantCulture, "{0:F1} px", activeStrokeOverride));
             }
@@ -1095,12 +1046,6 @@ public sealed class SnipOverlayFormV2 : Form
         }
 
         // Attached custom OCR overlay mouse interceptor
-        if (!selecting && CustomOverlayMouseDown != null && CustomOverlayMouseDown(e, selRect, viewScale))
-        {
-            Invalidate();
-            return;
-        }
-
         if (selecting)
         {
             if (selRect.Width < 8 || selRect.Height < 8)
@@ -1234,12 +1179,6 @@ public sealed class SnipOverlayFormV2 : Form
     {
         mousePos = e.Location;
 
-        if (!selecting && CustomOverlayMouseMove != null && CustomOverlayMouseMove(e, selRect, viewScale))
-        {
-            Invalidate();
-            return;
-        }
-
         if (selecting)
         {
             if (draggingSel)
@@ -1371,12 +1310,6 @@ public sealed class SnipOverlayFormV2 : Form
             return;
         }
 
-        if (!selecting && CustomOverlayMouseUp != null && CustomOverlayMouseUp(e, selRect, viewScale))
-        {
-            Invalidate();
-            return;
-        }
-
         if (selecting && draggingSel)
         {
             draggingSel = false;
@@ -1472,12 +1405,6 @@ public sealed class SnipOverlayFormV2 : Form
         if (inlineTextBox != null)
         {
             if (e.KeyCode == Keys.Escape) { CancelInlineText(); e.Handled = true; }
-            return;
-        }
-
-        if (!selecting && CustomOverlayKeyDown != null && CustomOverlayKeyDown(e))
-        {
-            Invalidate();
             return;
         }
 
@@ -2040,9 +1967,7 @@ public sealed class SnipOverlayFormV2 : Form
         // 4. Built-in / Attached OCR overlay layer
         if (!selecting)
         {
-            if (CustomOverlayPainter != null)
-                CustomOverlayPainter(g, selRect);
-            else if (toolbarState.OcrModeActive)
+            if (toolbarState.OcrModeActive)
             {
                 if (activeOcrResult != null) DrawBuiltInOcrBoxes(g, dpi);
                 else if (ocrScanning) DrawOcrScanningBadge(g, dpi);

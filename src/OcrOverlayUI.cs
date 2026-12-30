@@ -60,7 +60,6 @@ public sealed class OcrImageOverlayLayer : Control
 
     Font fPill;
 
-    public event EventHandler SelectionChanged;
     public event Action<string> CopySelectionRequested;
     public event EventHandler TranslateRequested;
 
@@ -101,7 +100,6 @@ public sealed class OcrImageOverlayLayer : Control
     }
     public bool IsScanning
     {
-        get { return isScanning; }
         set { isScanning = value; Invalidate(); }
     }
 
@@ -151,7 +149,6 @@ public sealed class OcrImageOverlayLayer : Control
         }
         UpdateLayoutMetrics(ClientRectangle);
         Invalidate();
-        RaiseSelectionChanged();
     }
 
     public void SelectWordRange(int startFlatIndex, int endFlatIndex)
@@ -161,7 +158,6 @@ public sealed class OcrImageOverlayLayer : Control
         if (flatWords.Count == 0)
         {
             Invalidate();
-            RaiseSelectionChanged();
             return;
         }
         int a = Math.Max(0, Math.Min(flatWords.Count - 1, Math.Min(startFlatIndex, endFlatIndex)));
@@ -172,7 +168,6 @@ public sealed class OcrImageOverlayLayer : Control
                 selectedOrdered.Add(flatWords[i].Word);
         }
         Invalidate();
-        RaiseSelectionChanged();
     }
 
     public void SelectAllWords()
@@ -188,7 +183,6 @@ public sealed class OcrImageOverlayLayer : Control
         selectedOrdered.Clear();
         pillVisible = false;
         Invalidate();
-        RaiseSelectionChanged();
     }
 
     public string GetSelectedText()
@@ -209,12 +203,6 @@ public sealed class OcrImageOverlayLayer : Control
         if (fPill != null) fPill.Dispose();
         string fam = (ui != null && !string.IsNullOrEmpty(ui.FontFamily)) ? ui.FontFamily : "Segoe UI";
         fPill = new Font(fam, 12f * dpi, FontStyle.Bold, GraphicsUnit.Pixel);
-    }
-
-    void RaiseSelectionChanged()
-    {
-        EventHandler h = SelectionChanged;
-        if (h != null) h(this, EventArgs.Empty);
     }
 
     void UpdateLayoutMetrics(Rectangle bounds)
@@ -251,12 +239,6 @@ public sealed class OcrImageOverlayLayer : Control
             imageViewRect.Y + imgRect.Y * viewScale,
             imgRect.Width * viewScale,
             imgRect.Height * viewScale);
-    }
-
-    public PointF ViewToImage(PointF viewPt)
-    {
-        if (viewScale <= 0f) return PointF.Empty;
-        return new PointF((viewPt.X - imageViewRect.X) / viewScale, (viewPt.Y - imageViewRect.Y) / viewScale);
     }
 
     bool HasAnyTranslation()
@@ -501,7 +483,6 @@ public sealed class OcrImageOverlayLayer : Control
             }
         }
         Invalidate();
-        RaiseSelectionChanged();
     }
 
     static RectangleF MakeRect(PointF a, PointF b)
@@ -988,7 +969,6 @@ public sealed class OcrSidePanel : Panel
     }
 
     public RichTextBox Editor { get { return rtb; } }
-    public OcrLangMode SelectedLangMode { get { return currentLangMode; } }
 
     public string GetCurrentEditorText()
     {
@@ -1031,15 +1011,6 @@ public sealed class OcrSidePanel : Panel
         RebuildFonts();
         langBar.Configure(currentLangMode, ui, palette, dpi);
         ApplyVisualTheme();
-        LayoutChildren();
-        Invalidate();
-    }
-
-    public void SetLanguageMode(OcrLangMode mode)
-    {
-        currentLangMode = mode;
-        langBar.SetSelectedMode(mode);
-        SyncBannerState();
         LayoutChildren();
         Invalidate();
     }
@@ -1763,9 +1734,6 @@ sealed class OcrRoundedButton : Control
 
 sealed class OcrPackGuideDialog : Form
 {
-    [DllImport("dwmapi.dll")]
-    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
-
     readonly Font fTitle, fBody, fMono, fBtn;
     readonly bool isDarkTheme;
 
@@ -1883,8 +1851,8 @@ sealed class OcrPackGuideDialog : Form
         try
         {
             int dark = isDarkTheme ? 1 : 0;
-            if (DwmSetWindowAttribute(Handle, 20, ref dark, 4) != 0)
-                DwmSetWindowAttribute(Handle, 19, ref dark, 4);
+            if (Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4) != 0)
+                Native.DwmSetWindowAttribute(Handle, 19, ref dark, 4);
         }
         catch (Exception) { }
     }
@@ -1935,9 +1903,6 @@ sealed class OcrPackGuideDialog : Form
 
 public sealed class OcrInteractiveForm : Form
 {
-    [DllImport("dwmapi.dll")]
-    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
-
     readonly Bitmap ownedSourceImage;
     readonly OcrImageOverlayLayer canvas;
     readonly OcrSidePanel sidePanel;
@@ -1959,7 +1924,6 @@ public sealed class OcrInteractiveForm : Form
     SnipUiStrings ui;
     int uiLangId;
     bool isDarkTheme;
-    int studioTheme;
     float dpi;
     bool translateOverlayActive;
 
@@ -1995,7 +1959,6 @@ public sealed class OcrInteractiveForm : Form
 
         this.uiLangId = uiLangId;
         this.isDarkTheme = isDarkTheme;
-        this.studioTheme = studioTheme;
         this.dpi = Math.Max(1f, Math.Min(2.5f, dpi));
         this.currentLangMode = initialLangMode;
         this.currentResult = initialResult;
@@ -2266,16 +2229,9 @@ public sealed class OcrInteractiveForm : Form
         sidePanel.ApplyDocument(result, packStatus);
     }
 
-    public void UpdatePackStatus(OcrPackStatus status)
-    {
-        packStatus = status ?? packStatus;
-        sidePanel.UpdatePackStatus(packStatus);
-    }
-
     public void ApplyTheme(bool dark, int theme)
     {
         isDarkTheme = dark;
-        studioTheme = theme;
         palette = SnipThemePalette.Create(dark, theme);
         BackColor = palette.PanelBg;
         ForeColor = palette.TextPrimary;
@@ -2296,8 +2252,8 @@ public sealed class OcrInteractiveForm : Form
         try
         {
             int dark = isDarkTheme ? 1 : 0;
-            if (DwmSetWindowAttribute(Handle, 20, ref dark, 4) != 0)
-                DwmSetWindowAttribute(Handle, 19, ref dark, 4);
+            if (Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4) != 0)
+                Native.DwmSetWindowAttribute(Handle, 19, ref dark, 4);
         }
         catch (Exception) { }
     }

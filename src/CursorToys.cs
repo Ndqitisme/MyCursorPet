@@ -74,11 +74,8 @@ internal static class CursorToys
     [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(uint uiAction, uint uiParam, IntPtr pvParam, uint fWinIni);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadImage(IntPtr hInst, string lpszName, uint uType, int cxDesired, int cyDesired, uint fuLoad);
     [DllImport("user32.dll")] static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr icon, int w, int h, int step, IntPtr brush, int flags);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr hObject);
     [DllImport("gdi32.dll")] static extern IntPtr CreateBitmap(int nWidth, int nHeight, uint cPlanes, uint cBitsPerPel, byte[] lpvBits);
     [DllImport("gdi32.dll")] static extern bool GdiFlush();
-    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point pt, int mode);
-    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr m, int type, out uint x, out uint y);
 
     static readonly object Sync = new object();
     static readonly string TempCursorDir = Path.Combine(
@@ -98,8 +95,6 @@ internal static class CursorToys
     static int currentMarkerRgb = -1;
     static int currentMarkerSizeStep = 1;
     static CustomCursorSuite currentSuite;
-
-    public static bool IsActive { get { return applied; } }
 
     internal static IntPtr LoadCursorFileRaw(string path, int size)
     {
@@ -203,8 +198,8 @@ internal static class CursorToys
         try
         {
             uint dx, dy;
-            IntPtr mon = MonitorFromPoint(Cursor.Position, 2);
-            float dpiScale = (GetDpiForMonitor(mon, 0, out dx, out dy) == 0 && dx > 0) ? dx / 96f : 1f;
+            IntPtr mon = Native.MonitorFromPoint(Cursor.Position, 2);
+            float dpiScale = (Native.GetDpiForMonitor(mon, 0, out dx, out dy) == 0 && dx > 0) ? dx / 96f : 1f;
             int scaled = (int)Math.Round(32.0 * dpiScale);
             if (scaled > baseSz) baseSz = scaled;
 
@@ -294,11 +289,6 @@ internal static class CursorToys
             if (!applied || currentId == Default) return;
             ApplyLocked(currentId, currentCoatId, currentCustomPath, currentFullPack, currentThemeId, currentSuite, currentMarkerRgb, currentMarkerSizeStep);
         }
-    }
-
-    public static bool Apply(int toyId, int coatId, string customPath, bool testMode, int markerRgb = -1, int markerSizeStep = 1)
-    {
-        return Apply(toyId, coatId, customPath, true, 0, null, testMode, markerRgb, markerSizeStep);
     }
 
     public static bool Apply(int toyId, int coatId, string customPath, bool fullPack, int themeId, CustomCursorSuite suite, bool testMode, int markerRgb = -1, int markerSizeStep = 1)
@@ -811,31 +801,6 @@ internal static class CursorToys
             throw new InvalidDataException("CursorRoleRenderer custom markerRgb tint mismatch");
     }
 
-    // Visual fingerprint of current OCR_NORMAL cursor for live verification tests!
-    public static long SystemArrowFingerprint()
-    {
-        using (var bmp = new Bitmap(48, 48, PixelFormat.Format32bppArgb))
-        {
-            using (var g = Graphics.FromImage(bmp))
-            {
-                g.Clear(Color.Transparent);
-                IntPtr hdc = g.GetHdc();
-                try
-                {
-                    IntPtr hc = LoadCursor(IntPtr.Zero, (IntPtr)OCR_NORMAL);
-                    DrawIconEx(hdc, 0, 0, hc, 48, 48, 0, IntPtr.Zero, 3);
-                    GdiFlush();
-                }
-                finally { g.ReleaseHdc(hdc); }
-            }
-            long hash = 17;
-            for (int y = 0; y < 48; y += 2)
-                for (int x = 0; x < 48; x += 2)
-                    hash = hash * 31 + bmp.GetPixel(x, y).ToArgb();
-            return hash;
-        }
-    }
-
     public static Bitmap LoadCustomBitmap(string path, int size)
     {
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
@@ -964,19 +929,9 @@ internal static class CursorToys
         }
         finally
         {
-            if (hColor != IntPtr.Zero) DeleteObject(hColor);
-            if (hMask != IntPtr.Zero) DeleteObject(hMask);
+            if (hColor != IntPtr.Zero) Native.DeleteObject(hColor);
+            if (hMask != IntPtr.Zero) Native.DeleteObject(hMask);
         }
-    }
-
-    public static PropKind ResolveProp(int toyId, int coatId)
-    {
-        if (toyId == Sword) return PropKind.Sword;
-        if (toyId == Book) return PropKind.Book;
-        if (toyId == Peach) return PropKind.Peach;
-        if (toyId == Carrot) return PropKind.Carrot;
-        if (toyId == Signature) return Characters.Get(coatId).SignatureProp;
-        return PropKind.Fish;
     }
 
     // Guarantees the click hotspot ALWAYS lands on a visible opaque pixel (never transparent empty space — fixes BUG-08!).
@@ -1158,21 +1113,6 @@ internal static class CursorToys
         ResolvePropHotspot(pk, size, out hotX, out hotY);
         SnapHotspotToOpaque(bmp, ref hotX, ref hotY);
         ApplyCursorContrastHalo(bmp);
-        return bmp;
-    }
-
-    public static Bitmap RenderPreviewIcon(int toyId, int coatId, int size, bool darkBg = false, Bitmap customThumb = null, int markerRgb = -1, int markerSizeStep = 1)
-    {
-        int sz = Math.Max(8, size);
-        var bmp = new Bitmap(sz, sz, PixelFormat.Format32bppArgb);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            g.Clear(Color.Transparent);
-            DrawToyIcon(g, new RectangleF(0, 0, sz, sz), toyId, coatId, darkBg, customThumb, false, markerRgb, markerSizeStep);
-        }
         return bmp;
     }
 
@@ -2651,22 +2591,6 @@ internal static class CursorToys
 // Thread-safe pure-NativeWindow click-through layered laser trail (owned strictly by VSync render thread!)
 internal sealed class LaserOverlay : NativeWindow, IDisposable
 {
-    [StructLayout(LayoutKind.Sequential)]
-    struct Header { public int size, width, height; public short planes, depth; public int format, length, x, y, used, important; }
-
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    struct Blend { public byte op, flags, opacity, alpha; }
-
-    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref Header info, uint usage, out IntPtr pixels, IntPtr file, int offset);
-    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr window, IntPtr target, ref Point topLeft, ref Size size, IntPtr dc, ref Point source, uint key, ref Blend blend, uint mode);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int cmd);
-    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
-    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int ht, uint flags);
-
     struct TrailPt { public float X, Y; public double Time; }
 
     const int MaxPts = 14;
@@ -2726,18 +2650,18 @@ internal sealed class LaserOverlay : NativeWindow, IDisposable
     {
         if (w == bufW && h == bufH && dc != IntPtr.Zero) return;
         ReleaseSurface();
-        dc = CreateCompatibleDC(IntPtr.Zero);
+        dc = Native.CreateCompatibleDC(IntPtr.Zero);
         if (dc == IntPtr.Zero) return;
-        var hdr = new Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
-        dib = CreateDIBSection(dc, ref hdr, 0, out dibPixels, IntPtr.Zero, 0);
+        var hdr = new Native.Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
+        dib = Native.CreateDIBSection(dc, ref hdr, 0, out dibPixels, IntPtr.Zero, 0);
         if (dib == IntPtr.Zero)
         {
-            DeleteDC(dc);
+            Native.DeleteDC(dc);
             dc = IntPtr.Zero;
             dibPixels = IntPtr.Zero;
             return;
         }
-        prevObj = SelectObject(dc, dib);
+        prevObj = Native.SelectObject(dc, dib);
         bmp = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, dibPixels);
         bmpG = Graphics.FromImage(bmp);
         bmpG.SmoothingMode = SmoothingMode.AntiAlias;
@@ -2761,9 +2685,9 @@ internal sealed class LaserOverlay : NativeWindow, IDisposable
         if (bmp != null) { bmp.Dispose(); bmp = null; }
         if (dc != IntPtr.Zero)
         {
-            SelectObject(dc, prevObj);
-            DeleteObject(dib);
-            DeleteDC(dc);
+            Native.SelectObject(dc, prevObj);
+            Native.DeleteObject(dib);
+            Native.DeleteDC(dc);
             dc = IntPtr.Zero; dib = IntPtr.Zero; dibPixels = IntPtr.Zero;
         }
         bufW = bufH = 0;
@@ -2772,7 +2696,7 @@ internal sealed class LaserOverlay : NativeWindow, IDisposable
     public void HideOverlay()
     {
         ptCount = 0;
-        if (visible && Handle != IntPtr.Zero) { ShowWindow(Handle, 0); visible = false; }
+        if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
     }
 
     public void SetCaptureHide(bool hide)
@@ -2781,15 +2705,15 @@ internal sealed class LaserOverlay : NativeWindow, IDisposable
         if (visible && Handle != IntPtr.Zero)
         {
             affinityApplied = true;
-            if (SetWindowDisplayAffinity(Handle, hide ? 0x11u : 0x00u) && dc != IntPtr.Zero && lastSize.Width > 0 && lastSize.Height > 0)
+            if (Native.SetWindowDisplayAffinity(Handle, hide ? 0x11u : 0x00u) && dc != IntPtr.Zero && lastSize.Width > 0 && lastSize.Height > 0)
             {
                 var origin = lastOrigin;
                 var size = lastSize;
                 var src = Point.Empty;
-                var blend = new Blend { opacity = 255, alpha = 1 };
-                if (!UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
+                var blend = new Native.Blend { opacity = 255, alpha = 1 };
+                if (!Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
                 {
-                    ShowWindow(Handle, 0);
+                    Native.ShowWindow(Handle, 0);
                     visible = false;
                 }
             }
@@ -2800,7 +2724,7 @@ internal sealed class LaserOverlay : NativeWindow, IDisposable
     public void Raise()
     {
         if (visible && Handle != IntPtr.Zero)
-            SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+            Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
     }
 
     public void RaiseBehind(IntPtr afterHwnd)
@@ -2808,8 +2732,8 @@ internal sealed class LaserOverlay : NativeWindow, IDisposable
         if (visible && Handle != IntPtr.Zero && afterHwnd != IntPtr.Zero)
         {
             if (!DesktopSense.IsWindowTopMost(Handle))
-                SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
-            SetWindowPos(Handle, afterHwnd, 0, 0, 0, 0, 0x041B);
+                Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+            Native.SetWindowPos(Handle, afterHwnd, 0, 0, 0, 0, 0x041B);
         }
     }
 
@@ -2915,23 +2839,23 @@ internal sealed class LaserOverlay : NativeWindow, IDisposable
         var origin = new Point(ox, oy);
         var size = new Size(w, h);
         var src = Point.Empty;
-        var blend = new Blend { opacity = 255, alpha = 1 };
-        if (UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
+        var blend = new Native.Blend { opacity = 255, alpha = 1 };
+        if (Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
         {
             lastOrigin = origin;
             lastSize = size;
-            if (!visible) { ShowWindow(Handle, 8); visible = true; justShown = true; }
+            if (!visible) { Native.ShowWindow(Handle, 8); visible = true; justShown = true; }
             if (!affinityApplied || currentHide != hideFromCapture)
             {
                 currentHide = hideFromCapture;
                 affinityApplied = true;
-                if (SetWindowDisplayAffinity(Handle, hideFromCapture ? 0x11u : 0x00u))
-                    UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2);
+                if (Native.SetWindowDisplayAffinity(Handle, hideFromCapture ? 0x11u : 0x00u))
+                    Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2);
             }
         }
         else if (visible)
         {
-            ShowWindow(Handle, 0);
+            Native.ShowWindow(Handle, 0);
             visible = false;
         }
     }

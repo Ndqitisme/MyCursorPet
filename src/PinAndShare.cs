@@ -804,7 +804,7 @@ sealed class QrShareDialog : Form
         btnCopy.FlatAppearance.BorderSize = 0;
         btnCopy.Click += delegate
         {
-            if (ok) { try { Clipboard.SetText(server.ShareUrl); } catch (Exception) { ClipboardText.ShowBusy(this, lang); } }
+            if (ok) ClipboardText.TryCopy(this, server.ShareUrl, lang);
         };
 
         lblStatus.Font = fBody;
@@ -1395,9 +1395,6 @@ sealed class PinImageForm : Form
 // Visual Capture History Gallery (Zero HWND/Font leaks, 6-language, HiDPI, Light/Dark theme, delete confirmation)
 sealed class CaptureHistoryForm : Form
 {
-    [DllImport("dwmapi.dll")]
-    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
-
     readonly int langId;
     readonly SnipUiStrings ui;
     readonly float dpi;
@@ -1531,8 +1528,8 @@ sealed class CaptureHistoryForm : Form
         try
         {
             int dark = isDarkTheme ? 1 : 0;
-            if (DwmSetWindowAttribute(Handle, 20, ref dark, 4) != 0)
-                DwmSetWindowAttribute(Handle, 19, ref dark, 4);
+            if (Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4) != 0)
+                Native.DwmSetWindowAttribute(Handle, 19, ref dark, 4);
         }
         catch (Exception) { }
     }
@@ -1841,6 +1838,13 @@ static class ClipboardText
     public static string Busy(int lang)
     {
         return BusyTable[lang >= 0 && lang < BusyTable.Length ? lang : 1];
+    }
+
+    // Says so when another program holds the clipboard. False: nothing was copied.
+    public static bool TryCopy(IWin32Window owner, string text, int lang)
+    {
+        try { Clipboard.SetText(text); return true; }
+        catch (ExternalException) { ShowBusy(owner, lang); return false; }
     }
 
     public static void ShowBusy(IWin32Window owner, int lang)

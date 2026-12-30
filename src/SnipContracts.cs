@@ -127,7 +127,6 @@ public sealed class SnipThemePalette
     public static readonly float[] PrivacyBrushRadii = { 10f, 18f, 28f };
 
     public bool IsDark;
-    public int StudioTheme;
 
     public Color SurfaceBg;
     public Color SubSurfaceBg;
@@ -152,7 +151,6 @@ public sealed class SnipThemePalette
     public Color ConfirmHoverBg;
 
     public Color Accent;
-    public Color AccentSoft;
     public Color SelectionBorder;
     public Color HandleFill;
     public Color HandleBorder;
@@ -200,7 +198,7 @@ public sealed class SnipThemePalette
     public static SnipThemePalette Create(bool isDark, int studioTheme)
     {
         int theme = (studioTheme >= 0 && studioTheme <= 2) ? studioTheme : 0;
-        var p = new SnipThemePalette { IsDark = isDark, StudioTheme = theme };
+        var p = new SnipThemePalette { IsDark = isDark };
 
         if (!isDark)
         {
@@ -225,7 +223,6 @@ public sealed class SnipThemePalette
             if (theme == 1) // Red Yarn
             {
                 p.Accent = Color.FromArgb(255, 194, 58, 84);
-                p.AccentSoft = Color.FromArgb(255, 252, 235, 237);
                 p.ActiveBg = Color.FromArgb(255, 252, 235, 237);
                 p.ActiveBorder = Color.FromArgb(255, 237, 168, 181);
                 p.ActiveIcon = Color.FromArgb(255, 166, 38, 64);
@@ -233,7 +230,6 @@ public sealed class SnipThemePalette
             else if (theme == 2) // Golden Cat
             {
                 p.Accent = Color.FromArgb(255, 212, 154, 26);
-                p.AccentSoft = Color.FromArgb(255, 253, 245, 222);
                 p.ActiveBg = Color.FromArgb(255, 253, 245, 222);
                 p.ActiveBorder = Color.FromArgb(255, 232, 202, 116);
                 p.ActiveIcon = Color.FromArgb(255, 138, 93, 0);
@@ -241,7 +237,6 @@ public sealed class SnipThemePalette
             else // Warm Amber (default)
             {
                 p.Accent = Color.FromArgb(255, 234, 126, 54);
-                p.AccentSoft = Color.FromArgb(255, 253, 238, 227);
                 p.ActiveBg = Color.FromArgb(255, 253, 238, 227);
                 p.ActiveBorder = Color.FromArgb(255, 244, 192, 149);
                 p.ActiveIcon = Color.FromArgb(255, 184, 77, 20);
@@ -298,7 +293,6 @@ public sealed class SnipThemePalette
         if (theme == 1) // Red Yarn
         {
             p.Accent = Color.FromArgb(255, 235, 107, 132);
-            p.AccentSoft = Color.FromArgb(255, 59, 32, 40);
             p.ActiveBg = Color.FromArgb(255, 59, 32, 40);
             p.ActiveBorder = Color.FromArgb(255, 140, 59, 78);
             p.ActiveIcon = Color.FromArgb(255, 246, 138, 159);
@@ -306,7 +300,6 @@ public sealed class SnipThemePalette
         else if (theme == 2) // Golden Cat
         {
             p.Accent = Color.FromArgb(255, 240, 194, 75);
-            p.AccentSoft = Color.FromArgb(255, 58, 48, 26);
             p.ActiveBg = Color.FromArgb(255, 58, 48, 26);
             p.ActiveBorder = Color.FromArgb(255, 138, 110, 38);
             p.ActiveIcon = Color.FromArgb(255, 247, 209, 106);
@@ -314,7 +307,6 @@ public sealed class SnipThemePalette
         else // Warm Amber (default)
         {
             p.Accent = Color.FromArgb(255, 240, 140, 70);
-            p.AccentSoft = Color.FromArgb(255, 58, 40, 30);
             p.ActiveBg = Color.FromArgb(255, 58, 40, 30);
             p.ActiveBorder = Color.FromArgb(255, 140, 79, 39);
             p.ActiveIcon = Color.FromArgb(255, 246, 158, 94);
@@ -393,7 +385,6 @@ public sealed class SnipToolbarState
     public int StudioTheme;
     public float Dpi;
     public int LangId;
-    public int CoatId;
 
     // When user clicks an existing annotation while ActiveGroup == None,
     // sub-toolbar can reflect that selected item's group for live color/size edits.
@@ -717,20 +708,13 @@ public sealed class SnipCallbacks
 {
     public Action<Bitmap, OcrLangMode, Action<OcrDocumentResult>> RequestOcrAsync;
     public Action<OcrDocumentResult, string, Action<OcrDocumentResult>> RequestTranslateAsync;
-    public Action RequestOpenOcrFolder;
-    public Func<OcrPackStatus> RequestRescanOcrPack;
-    public Func<OcrPackStatus> QueryOcrPackStatus;
-    public Func<OcrTranslationConfig> GetTranslationConfig;
-    public Action<OcrTranslationConfig> SaveTranslationConfig;
 
     public Action<Bitmap, string> RequestQrShare;
     public Action<Rectangle> RequestGifRecord;
     public Action<Rectangle> RequestScrollCapture;
     public Action<Bitmap, Point> RequestPinBitmap;
-    public Action<string> RequestPinStickyNote;
     public Action RequestToggleIncludePet;
     public Action PlayShutterSound;
-    public Action<string> NotifyStatus;
 }
 
 // ===================== 3. TWO-TIER OCR & TRANSLATE CONTRACTS =====================
@@ -979,18 +963,13 @@ public sealed class ScrollCaptureStatus
     public int StitchedWidth;
     public int StitchedHeight;
     public int MaxHeightLimit;
-    public int MaxFrameLimit;
-    public int LastOverlapPx;
     public bool HitBottomOrLimit;
     public string StatusMessage;
-    public string ErrorMessage;
 
     public ScrollCaptureStatus()
     {
         MaxHeightLimit = 24000;
-        MaxFrameLimit = 80;
         StatusMessage = "";
-        ErrorMessage = "";
     }
 }
 

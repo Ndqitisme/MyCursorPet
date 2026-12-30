@@ -214,7 +214,6 @@ public sealed class OcrPackLocator : IOcrPackLocator
         st.LastScannedUtc = DateTime.UtcNow;
         st.HumanGuide = BuildHumanGuide(portablePath, localAppDataPath);
         info.Status = st;
-        info.DirectoryPath = dir ?? "";
 
         if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
         {
@@ -833,7 +832,6 @@ public sealed class OcrPackLocator : IOcrPackLocator
 internal sealed class OcrPackInspection
 {
     public OcrPackStatus Status;
-    public string DirectoryPath;
 
     public string OnnxRuntimeDllPath;
     public string DetModelPath;
@@ -2019,8 +2017,6 @@ internal sealed unsafe class OnnxRuntimeCapi : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     delegate IntPtr OrtGetApiFn(uint version);
 
-    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-    delegate IntPtr OrtGetVersionStringFn();
 
     // Exact OrtApi vtable delegates verified against onnxruntime_c_api.h (indices 0..100).
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
@@ -2146,9 +2142,6 @@ internal sealed unsafe class OnnxRuntimeCapi : IDisposable
     ReleaseHandleFn fnReleaseTensorTypeAndShapeInfo;
     ReleaseHandleFn fnReleaseSessionOptions;
 
-    public string RuntimeVersion { get; private set; }
-    public uint NegotiatedApiVersion { get; private set; }
-
     public OnnxRuntimeCapi(string onnxRuntimeDllPath)
     {
         if (string.IsNullOrWhiteSpace(onnxRuntimeDllPath) || !File.Exists(onnxRuntimeDllPath))
@@ -2174,26 +2167,13 @@ internal sealed unsafe class OnnxRuntimeCapi : IDisposable
 
             IntPtr* baseTable = (IntPtr*)apiBasePtr;
             OrtGetApiFn getApi = (OrtGetApiFn)Marshal.GetDelegateForFunctionPointer(baseTable[0], typeof(OrtGetApiFn));
-            if (baseTable[1] != IntPtr.Zero)
-            {
-                OrtGetVersionStringFn getVer = (OrtGetVersionStringFn)Marshal.GetDelegateForFunctionPointer(baseTable[1], typeof(OrtGetVersionStringFn));
-                RuntimeVersion = ReadUtf8NullTerminated(getVer());
-            }
-            else
-            {
-                RuntimeVersion = "unknown";
-            }
 
             IntPtr apiPtr = IntPtr.Zero;
             uint[] probeVersions = { 20u, 19u, 18u, 17u, 16u, 15u, 14u, 13u, 12u, 11u, 10u };
             for (int i = 0; i < probeVersions.Length; i++)
             {
                 apiPtr = getApi(probeVersions[i]);
-                if (apiPtr != IntPtr.Zero)
-                {
-                    NegotiatedApiVersion = probeVersions[i];
-                    break;
-                }
+                if (apiPtr != IntPtr.Zero) break;
             }
             if (apiPtr == IntPtr.Zero)
                 throw new NotSupportedException("Unsupported onnxruntime.dll C-API version (expected ORT API >= 10).");
@@ -3816,11 +3796,6 @@ public sealed class OcrNeuralBackend : IOcrBackend, IDisposable
     int abortCount;
     const int RecognitionTimeoutMs = 180000;
 
-    public OcrNeuralBackend()
-        : this(new OcrPackLocator(), null)
-    {
-    }
-
     public OcrNeuralBackend(IOcrPackLocator packLocator)
         : this(packLocator, null)
     {
@@ -3833,11 +3808,6 @@ public sealed class OcrNeuralBackend : IOcrBackend, IDisposable
             ? ResolveCurrentExecutablePath()
             : executablePath;
         cachedStatus = locator.GetStatus();
-    }
-
-    public IOcrPackLocator Locator
-    {
-        get { return locator; }
     }
 
     public OcrTierKind Tier

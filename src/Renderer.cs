@@ -14,7 +14,6 @@ sealed class PetStageRenderer : IDisposable
     public float PawScreenX { get; private set; }
     public float PawScreenY { get; private set; }
     public double PetSpeed { get { return kitten.path.speed; } }
-    public double CalmTime { get { return kitten.CalmTime; } }
     public double StillTime { get { return kitten.StillTime; } }
 
     public Rectangle RenderFrame(

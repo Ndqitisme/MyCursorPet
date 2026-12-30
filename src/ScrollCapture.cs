@@ -47,17 +47,13 @@ public sealed class ScrollCapturePipeline : IDisposable
         errorMessage = "";
     }
 
-    public ScrollCapturePipeline() : this(DefaultMaxFrames, DefaultMaxHeight) { }
-
     public ScrollCaptureMode Mode { get { return mode; } }
     public ScrollCapturePhase Phase { get { return phase; } }
     public int FrameCount { get { return frameCount; } }
     public int StitchedWidth { get { return stitched != null ? stitched.Width : 0; } }
     public int StitchedHeight { get { return stitched != null ? stitched.Height : 0; } }
     public int LastOverlapPx { get { return lastOverlapPx; } }
-    public int LastDeltaPx { get { return lastDeltaPx; } }
     public bool HitBottomOrLimit { get { return hitBottomOrLimit; } }
-    public int ConsecutiveStaticAutoSteps { get { return consecutiveStaticAutoSteps; } }
     public bool HasImage { get { return stitched != null; } }
 
     public bool HasChangedFromLastObserved(Bitmap frame)
@@ -266,11 +262,8 @@ public sealed class ScrollCapturePipeline : IDisposable
             StitchedWidth = StitchedWidth,
             StitchedHeight = StitchedHeight,
             MaxHeightLimit = maxHeight,
-            MaxFrameLimit = maxFrames,
-            LastOverlapPx = lastOverlapPx,
             HitBottomOrLimit = hitBottomOrLimit,
-            StatusMessage = msg,
-            ErrorMessage = errorMessage
+            StatusMessage = msg
         };
     }
 
@@ -412,7 +405,6 @@ public static class ScrollCaptureEngineV2
     const uint MOUSEEVENTF_WHEEL = 0x0800;
 
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, int dx, int dy, int data, UIntPtr extra);
-    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
     [DllImport("user32.dll")] static extern uint GetGuiResources(IntPtr hProcess, uint uiFlags);
 
     public static Bitmap GrabRegion(Rectangle region)
@@ -430,12 +422,6 @@ public static class ScrollCaptureEngineV2
         int delta = wheelDelta > 0 ? -wheelDelta : wheelDelta;
         if (delta == 0) delta = -360;
         mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, UIntPtr.Zero);
-    }
-
-    // Waits until smooth-scroll animation settles so browsers/Electron apps do not blur mid-scroll.
-    public static Bitmap CaptureSettledFrame(Rectangle region, Func<int, bool> waitSliceCancelable, int initialDelayMs, int settleStepMs, int maxSettleChecks)
-    {
-        return CaptureSettledFrame(delegate { return GrabRegion(region); }, waitSliceCancelable, initialDelayMs, settleStepMs, maxSettleChecks);
     }
 
     public static Bitmap CaptureSettledFrame(Func<Bitmap> grabFrame, Func<int, bool> waitSliceCancelable, int initialDelayMs, int settleStepMs, int maxSettleChecks)
@@ -474,55 +460,6 @@ public static class ScrollCaptureEngineV2
         finally
         {
             if (prev != null) prev.Dispose();
-        }
-    }
-
-    // Headless convenience capture (auto-scroll up to 80 steps / 24,000px, smooth-scroll settling, restores cursor in finally).
-    public static Bitmap CaptureScrollingRegion(Rectangle region)
-    {
-        if (region.Width < 40 || region.Height < 40) return null;
-        Point originalCursor = Cursor.Position;
-        using (var pipeline = new ScrollCapturePipeline(MaxFrames, MaxStitchedHeight))
-        {
-            try
-            {
-                Cursor.Position = new Point(region.Left + region.Width / 2, region.Top + region.Height / 2);
-                Thread.Sleep(110);
-
-                using (Bitmap first = GrabRegion(region))
-                    pipeline.FeedInitialFrame(first);
-
-                Func<int, bool> waitCancel = delegate(int ms)
-                {
-                    int elapsed = 0;
-                    while (elapsed < ms)
-                    {
-                        if ((GetAsyncKeyState((int)Keys.Escape) & 0x8000) != 0) return true;
-                        int slice = Math.Min(25, ms - elapsed);
-                        Thread.Sleep(slice);
-                        elapsed += slice;
-                    }
-                    return (GetAsyncKeyState((int)Keys.Escape) & 0x8000) != 0;
-                };
-
-                while (pipeline.FrameCount < MaxFrames && pipeline.StitchedHeight < MaxStitchedHeight)
-                {
-                    if ((GetAsyncKeyState((int)Keys.Escape) & 0x8000) != 0) break;
-                    EmitWheelDown(pipeline.NextWheelDelta());
-                    using (Bitmap settled = CaptureSettledFrame(region, waitCancel, 140, 80, 4))
-                    {
-                        if (settled == null) break;
-                        pipeline.FeedFrame(settled);
-                        if (pipeline.Mode == ScrollCaptureMode.ManualScroll || pipeline.HitBottomOrLimit)
-                            break;
-                    }
-                }
-                return pipeline.DetachFinalBitmap();
-            }
-            finally
-            {
-                try { Cursor.Position = originalCursor; } catch (Exception) { }
-            }
         }
     }
 
@@ -1181,8 +1118,6 @@ public static class ScrollCaptureEngineV2
 // Click-through hollow border strictly outside captureRect so interior pixels remain 100% untouched.
 sealed class ScrollRegionBorderForm : Form
 {
-    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
-
     readonly Rectangle captureRect;
     readonly int borderThickness;
     Color borderColor;
@@ -1229,7 +1164,7 @@ sealed class ScrollRegionBorderForm : Form
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
-        try { SetWindowDisplayAffinity(Handle, 0x11u); } catch (Exception) { }
+        try { Native.SetWindowDisplayAffinity(Handle, 0x11u); } catch (Exception) { }
     }
 
     public void UpdateAccent(SnipThemePalette palette, ScrollCaptureMode mode, bool paused)
@@ -1279,12 +1214,6 @@ sealed class ScrollRegionBorderForm : Form
 
 public sealed class ScrollCaptureSessionForm : Form
 {
-    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
-    [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
-    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point pt, uint flags);
-    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
-    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
-
     const float LogicalPanelWidth = 288f;
     const float LogicalPanelHeight = 444f;
 
@@ -1362,20 +1291,6 @@ public sealed class ScrollCaptureSessionForm : Form
     public ScrollCaptureSessionForm(
         Rectangle captureRegion,
         ScrollCaptureCallbacks callbacks,
-        int langId)
-        : this(
-            captureRegion,
-            callbacks,
-            langId,
-            SnipThemePalette.DetectSystemDarkTheme(),
-            0,
-            DetectMonitorDpi(captureRegion))
-    {
-    }
-
-    public ScrollCaptureSessionForm(
-        Rectangle captureRegion,
-        ScrollCaptureCallbacks callbacks,
         int langId,
         bool isDarkTheme,
         int studioTheme,
@@ -1400,7 +1315,6 @@ public sealed class ScrollCaptureSessionForm : Form
             StitchedWidth = captureRegion.Width,
             StitchedHeight = captureRegion.Height,
             MaxHeightLimit = ScrollCaptureEngineV2.MaxStitchedHeight,
-            MaxFrameLimit = ScrollCaptureEngineV2.MaxFrames,
             StatusMessage = ui.ScrollAutoHint
         };
 
@@ -1556,12 +1470,12 @@ public sealed class ScrollCaptureSessionForm : Form
         try
         {
             int pref = 2; // DWMWCP_ROUND on Windows 11
-            DwmSetWindowAttribute(Handle, 33, ref pref, 4);
+            Native.DwmSetWindowAttribute(Handle, 33, ref pref, 4);
         }
         catch (Exception) { }
         try
         {
-            excludedFromCapture = SetWindowDisplayAffinity(Handle, 0x11u);
+            excludedFromCapture = Native.SetWindowDisplayAffinity(Handle, 0x11u);
         }
         catch (Exception) { excludedFromCapture = false; }
 
@@ -1571,8 +1485,8 @@ public sealed class ScrollCaptureSessionForm : Form
             borderForm.Show();
         }
 
-        enterReleasedOnce = (GetAsyncKeyState((int)Keys.Return) & 0x8000) == 0;
-        escReleasedOnce = (GetAsyncKeyState((int)Keys.Escape) & 0x8000) == 0;
+        enterReleasedOnce = (Native.GetAsyncKeyState((int)Keys.Return) & 0x8000) == 0;
+        escReleasedOnce = (Native.GetAsyncKeyState((int)Keys.Escape) & 0x8000) == 0;
         keyPollTimer.Start();
         StartCaptureWorker();
     }
@@ -1634,8 +1548,8 @@ public sealed class ScrollCaptureSessionForm : Form
     void OnKeyPollTick(object sender, EventArgs e)
     {
         if (IsDisposed || sessionEnded) return;
-        bool escDown = (GetAsyncKeyState((int)Keys.Escape) & 0x8000) != 0;
-        bool entDown = (GetAsyncKeyState((int)Keys.Return) & 0x8000) != 0;
+        bool escDown = (Native.GetAsyncKeyState((int)Keys.Escape) & 0x8000) != 0;
+        bool entDown = (Native.GetAsyncKeyState((int)Keys.Return) & 0x8000) != 0;
         if (!escDown) escReleasedOnce = true;
         else if (escReleasedOnce) { escReleasedOnce = false; RequestCancel(); return; }
 
@@ -2782,20 +2696,6 @@ public sealed class ScrollCaptureSessionForm : Form
         return gp;
     }
 
-    static float DetectMonitorDpi(Rectangle region)
-    {
-        try
-        {
-            uint dx, dy;
-            Point center = new Point(region.Left + region.Width / 2, region.Top + region.Height / 2);
-            IntPtr mon = MonitorFromPoint(center, 2);
-            if (GetDpiForMonitor(mon, 0, out dx, out dy) == 0 && dx > 0)
-                return Math.Max(1f, Math.Min(2.5f, dx / 96f));
-        }
-        catch (Exception) { }
-        return 1f;
-    }
-
     public static Bitmap RenderPreviewDemo(bool darkMode, float dpi = 1.25f)
     {
         return RenderPreviewDemo(darkMode, dpi, ScrollCaptureMode.AutoScroll, 0, 0);
@@ -2824,8 +2724,6 @@ public sealed class ScrollCaptureSessionForm : Form
             StitchedWidth = 820,
             StitchedHeight = mode == ScrollCaptureMode.ManualScroll ? 3840 : 2640,
             MaxHeightLimit = ScrollCaptureEngineV2.MaxStitchedHeight,
-            MaxFrameLimit = ScrollCaptureEngineV2.MaxFrames,
-            LastOverlapPx = 196,
             StatusMessage = mode == ScrollCaptureMode.ManualScroll ? ui.ScrollManualHint : ui.ScrollAutoHint
         };
 

@@ -15,20 +15,7 @@ using Microsoft.Win32;
 // - Screen-aware multi-monitor placement above/beside tray icon; dismisses cleanly on outside click or Esc
 sealed class TrayCatMenu : Form
 {
-    [StructLayout(LayoutKind.Sequential)]
-    struct Header { public int size, width, height; public short planes, depth; public int format, length, x, y, used, important; }
-
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    struct Blend { public byte op, flags, opacity, alpha; }
-
-    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref Header info, uint usage, out IntPtr pixels, IntPtr file, int offset);
-    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
-    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref Point at, ref Size size, IntPtr src, ref Point from, uint key, ref Blend b, uint flags);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
-    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
 
     const float LogicalW = 332f;
     const float EarUp = 22f;
@@ -182,18 +169,18 @@ sealed class TrayCatMenu : Form
     {
         if (w == surfW && h == surfH && dc != IntPtr.Zero) return;
         ReleaseSurface();
-        dc = CreateCompatibleDC(IntPtr.Zero);
+        dc = Native.CreateCompatibleDC(IntPtr.Zero);
         if (dc == IntPtr.Zero) return;
-        var hdr = new Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
-        dib = CreateDIBSection(dc, ref hdr, 0, out bits, IntPtr.Zero, 0);
+        var hdr = new Native.Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
+        dib = Native.CreateDIBSection(dc, ref hdr, 0, out bits, IntPtr.Zero, 0);
         if (dib == IntPtr.Zero)
         {
-            DeleteDC(dc);
+            Native.DeleteDC(dc);
             dc = IntPtr.Zero;
             bits = IntPtr.Zero;
             return;
         }
-        prevObj = SelectObject(dc, dib);
+        prevObj = Native.SelectObject(dc, dib);
         surfaceBmp = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, bits);
         surfW = w; surfH = h;
     }
@@ -203,9 +190,9 @@ sealed class TrayCatMenu : Form
         if (surfaceBmp != null) { surfaceBmp.Dispose(); surfaceBmp = null; }
         if (dc != IntPtr.Zero)
         {
-            SelectObject(dc, prevObj);
-            DeleteObject(dib);
-            DeleteDC(dc);
+            Native.SelectObject(dc, prevObj);
+            Native.DeleteObject(dib);
+            Native.DeleteDC(dc);
             dc = IntPtr.Zero; dib = IntPtr.Zero; bits = IntPtr.Zero;
         }
         surfW = surfH = 0;
@@ -345,7 +332,7 @@ sealed class TrayCatMenu : Form
         awaitingFocus = true;
         if (!Visible) Show();
         const uint noSize = 1, noMove = 2, noActivate = 0x10;
-        SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, noSize | noMove | noActivate); // above the taskbar and its flyout
+        Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, noSize | noMove | noActivate); // above the taskbar and its flyout
         if (RequestPetOverlayRaise != null) RequestPetOverlayRaise();
     }
 
@@ -526,8 +513,8 @@ sealed class TrayCatMenu : Form
         var at = Location;
         var sz = new Size(w, h);
         var src = Point.Empty;
-        var blend = new Blend { opacity = 255, alpha = 1 };
-        if (!UpdateLayeredWindow(Handle, IntPtr.Zero, ref at, ref sz, dc, ref src, 0, ref blend, 2))
+        var blend = new Native.Blend { opacity = 255, alpha = 1 };
+        if (!Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref at, ref sz, dc, ref src, 0, ref blend, 2))
         {
             if (Visible) CloseMenu();
             return false;
