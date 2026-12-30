@@ -469,7 +469,7 @@ sealed class LanShareServer : IDisposable
             string ip = DetectLanIpv4();
             IsLanReachable = ip != "127.0.0.1";
             LanIp = ip;
-            var l = new TcpListener(IPAddress.Any, 0);
+            var l = new TcpListener(IPAddress.Parse(ip), 0); // only the address in the link, not every network
             l.Start(8);
             listener = l;
             int port = ((IPEndPoint)l.LocalEndpoint).Port;
