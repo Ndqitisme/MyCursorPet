@@ -13,11 +13,11 @@ Bản mới nhất ở trang [Releases](https://github.com/Ndqitisme/MyCursorPet
 | `MyCursorPet-…-macos-universal.zip` | macOS 14 trở lên, Apple Silicon và Intel | Thú cưng: 42 nhân vật, đủ động tác, tránh che chữ, âm thanh, 5 kích cỡ, 20 ngôn ngữ |
 | `MyCursorPet-…-web.zip` | Trang web | Thẻ nhúng thú cưng, 26 nhân vật |
 
-- **Windows:** giải nén, sau đó mở `MyCursorPet.exe`. Nếu SmartScreen hiện cảnh báo, bấm **More info → Run anyway**.
+- **Windows:** giải nén, sau đó mở `MyCursorPet.exe`. Tệp chưa có chữ ký số nên SmartScreen có thể hiện cảnh báo: [kiểm tra tệp tải về](#an-toàn--quyền-riêng-tư) trước, sau đó bấm **More info → Run anyway**.
 - **macOS:** giải nén, kéo `MyCursorPet.app` vào **Applications**, sau đó mở ứng dụng. Ở lần mở đầu, macOS chặn vì ứng dụng chưa đăng ký với Apple: vào **System Settings → Privacy & Security**, bấm **Open Anyway**. Điều khiển thú cưng bằng biểu tượng trên thanh menu.
 - **Web:** xem [Nhúng thú cưng vào trang web](#nhúng-thú-cưng-vào-trang-web).
 
-Phần dưới mô tả bản Windows. Bản Windows viết bằng C# 5, biên dịch trực tiếp bằng `.NET Framework 4.x` (`csc.exe`) có sẵn trên Windows thành **một tệp `.exe` duy nhất (~2 MB)**, không phụ thuộc thư viện hay DLL bên ngoài và không ghi thêm khóa Registry hệ thống.
+Phần dưới mô tả bản Windows. Bản Windows viết bằng C# 5, biên dịch trực tiếp bằng `.NET Framework 4.x` (`csc.exe`) có sẵn trên Windows thành **một tệp `.exe` duy nhất (~2 MB)**, không phụ thuộc thư viện hay DLL bên ngoài và chỉ ghi Registry khi bạn bật khởi động cùng Windows.
 
 ## Tính năng
 
@@ -32,7 +32,7 @@ Phần dưới mô tả bản Windows. Bản Windows viết bằng C# 5, biên d
 
 ### Bộ con trỏ Windows 14 vai trò & Đồ chơi tương tác
 - **36 con trỏ vật phẩm đặc trưng theo nhân vật + 14 kiểu con trỏ 1 cú nhấp:** tự đổi vật phẩm theo nhân vật đang chọn hoặc chuyển nhanh sang con trỏ **Dấu chân (Paw Print)** và **Chấm tròn (Dot)** có thể tùy chỉnh màu sắc và 3 kích cỡ (`S / M / L`), cùng công tắc **Tránh che điểm bấm** giúp thú đứng lùi một khoảng an toàn quanh điểm nhấp và con trỏ văn bản.
-- **Bộ con trỏ Windows đầy đủ 14 vai trò (`OCR_*`) & Trình chỉnh Hotspot:** hỗ trợ con trỏ động `.ani` thuần C#, tự chuyển đổi `GIF → ANI`, hộp thoại tùy chỉnh nâng cao phóng đại 6× để chỉnh chính xác điểm chạm (Hotspot) theo từng vai trò (`Normal`, `AppStarting`, `Wait`, `Hand`, `IBeam`, `SizeAll`...), chỉ báo hướng cuộn chuột nhẹ nhàng và tự động khôi phục con trỏ gốc của Windows khi thoát qua tiến trình giám sát `--guard`.
+- **Bộ con trỏ Windows đầy đủ 14 vai trò (`OCR_*`) & Trình chỉnh Hotspot:** hỗ trợ con trỏ động `.ani` thuần C#, tự chuyển đổi `GIF → ANI`, hộp thoại tùy chỉnh nâng cao phóng đại 6× để chỉnh chính xác điểm chạm (Hotspot) theo từng vai trò (`Normal`, `AppStarting`, `Wait`, `Hand`, `IBeam`, `SizeAll`...), chỉ báo hướng cuộn chuột nhẹ nhàng và tự động khôi phục con trỏ gốc của Windows khi thoát, kể cả khi ứng dụng bị tắt đột ngột, qua tiến trình giám sát `--guard`.
 - **Tương tác & Chế độ chỉ giữ con trỏ:** bóng len vật lý kéo ném được trên màn hình, 4 đồ chơi tự chơi khi rảnh và chế độ **Chỉ giữ con trỏ** (ẩn thú cưng, giữ nguyên con trỏ đang chọn).
 
 ### Chụp màn hình, Chú thích Vector & OCR Đa ngôn ngữ (V2)
@@ -49,6 +49,29 @@ Phần dưới mô tả bản Windows. Bản Windows viết bằng C# 5, biên d
 - **18 công cụ màn hình & năng suất:** giỏ giữ tệp kéo-thả tạm, hút màu (`HEX`/`RGB`/`HSL` + 10 màu gần nhất), thước đo pixel tự bắt cạnh, lịch sử Clipboard (lọc trình quản lý mật khẩu, dán văn bản thuần), bảng trắng vẽ trực tiếp lên màn hình, đèn rọi Spotlight, kính lúp phóng đại trực tiếp (hiển thị được trong OBS/Zoom), và HUD phím bấm/click chuột (tắt mặc định).
 - **Đồng hành thông minh & Tùy biến:** nhún nhịp theo âm thanh hệ thống (CoreAudio WASAPI), Pomodoro tập trung, nhắc nghỉ mắt 20-20-20, nhắc uống nước, ghi chú dán kèm checklist (pháo hoa chúc mừng khi hoàn thành mục), nhận biết ngữ cảnh (IDE/Terminal, pin yếu, CPU cao) và thống kê hoạt động ngày.
 - **Cài đặt mượt mà & Gói `.petpack` v2:** Bảng cấu hình Studio lần đầu mở đúng **trung tâm màn hình** và tự **lưu/khôi phục tọa độ** sau mỗi lần di chuyển (có kẹp an toàn khi rút màn hình rời); thanh trượt âm lượng liên tục `0%–100%` nhớ mức âm lượng trước khi tắt tiếng, bộ ghi phím tắt bật/tắt toàn cục trực tiếp (tự kiểm tra xung đột), kéo-thả xuất/nhập gói `.petpack` v2 (ZIP lưu trọn diện mạo, phản ứng, màu điểm chạm và bộ con trỏ `.ani`, tương thích ngược v1), 3 chủ đề màu Sáng/Tối và **20 ngôn ngữ kèm thanh tìm kiếm tức thì** (`Tiếng Việt`, `English`, `简体中文`, `繁體中文`, `日本語`, `한국어`, `Español`, `Français`, `Deutsch`, `Português`, `Русский`, `Bahasa Indonesia`, `ไทย`, `Italiano`, `Türkçe`, `Polski`, `Nederlands`, `Українська`, `Bahasa Melayu`, `हिन्दी`).
+
+## An toàn & quyền riêng tư
+
+Bản Windows có vài chức năng mà phần mềm độc hại cũng hay dùng, lại chưa có chữ ký số, nên một số trình diệt virus có thể báo nhầm. Dưới đây là lý do của từng chức năng và nơi xem mã.
+
+| Chức năng | Dùng để làm gì | Khi nào chạy | Mã nguồn |
+|---|---|---|---|
+| Đọc phím vừa gõ | Thú cưng gõ bàn phím theo bạn. Phím chỉ nằm trong bộ nhớ lúc vẽ, không lưu, không gửi đi | Mặc định bật, tắt tại **Studio → Cài đặt → Chung** | `KeySense.cs` |
+| Theo dõi Clipboard | Lịch sử Clipboard, giữ trong bộ nhớ, bỏ qua mục từ trình quản lý mật khẩu | Từ lần đầu bạn mở lịch sử hoặc gán phím tắt cho nó | `ProductivityTools.cs` |
+| Tiến trình thứ hai `--guard` | Trả con trỏ gốc cho Windows nếu ứng dụng bị tắt đột ngột | Khi đang thay con trỏ Windows, tự thoát theo ứng dụng | `Desktop.cs` |
+| Đọc điểm ảnh, chụp màn hình | Tránh che chữ và các công cụ chụp, quay, hút màu | Tránh che chữ mặc định bật; công cụ khi bạn mở | `SpaceGuard.cs`, `SnipOverlay.cs` |
+| Ẩn khỏi ảnh chụp màn hình | Thú cưng không lọt vào ảnh chụp và cuộc gọi | Mặc định bật, tắt được trong Studio | `Desktop.cs` |
+| Khởi động cùng Windows | Ghi một mục trong khóa `Run` của riêng tài khoản bạn | Khi bạn bật | `DesktopSense.cs` |
+| Mở cổng mạng LAN | Chia sẻ ảnh qua mã QR, địa chỉ có mã ngẫu nhiên | Khi cửa sổ QR đang mở | `PinAndShare.cs` |
+| Gửi dữ liệu ra Internet | Dịch chữ, hoặc tải ảnh lên địa chỉ bạn tự nhập | Sau khi bạn đồng ý (dịch: hỏi ở lần đầu, tải ảnh: hỏi mỗi lần) | `OcrEngine.cs`, `PinAndShare.cs` |
+
+**Kiểm tra tệp tải về:** chỉ tải từ trang [Releases](https://github.com/Ndqitisme/MyCursorPet/releases). Lấy mã SHA-256 của tệp ZIP rồi so với dòng tương ứng trong `SHA256SUMS.txt` ở cùng bản phát hành:
+
+```powershell
+Get-FileHash .\MyCursorPet-*-windows-x64.zip
+```
+
+Từ bản sau 1.3.0, **Properties → Details** của `MyCursorPet.exe` ghi tên, hãng `Ndqitisme` và số phiên bản. Bản phát hành do GitHub Actions dựng từ mã nguồn công khai, và bạn có thể [tự biên dịch](#yêu-cầu--biên-dịch).
 
 ## Danh sách 42 nhân vật 3D
 
@@ -161,7 +184,7 @@ Mở `/pet/` để xem thử từng nhân vật và sao chép thẻ nhúng. Tran
 
 ## Phát hành phiên bản mới
 
-Tạo tag có ghi chú rồi đẩy lên. GitHub Actions (`.github/workflows/release.yml`) dựng cả ba bản từ đúng commit đó và đăng lên Releases; nội dung ghi chú của tag là nội dung bản phát hành.
+Tạo tag có ghi chú rồi đẩy lên. GitHub Actions (`.github/workflows/release.yml`) dựng cả ba bản từ đúng commit đó và đăng lên Releases; nội dung ghi chú của tag là nội dung bản phát hành, còn số của tag là số phiên bản ghi trong tệp `.exe`. Khi tự biên dịch, số này lấy từ `src/app.manifest`.
 
 ```powershell
 git tag -a v1.4.0 -F ghi-chu.md --cleanup=verbatim
@@ -195,6 +218,7 @@ Mọi phím tắt toàn cục đều sửa được: mở **Studio → Cài đ�
 
 ```text
 src/
+  AssemblyInfo.cs      Tên, hãng và mô tả ghi trong tệp .exe (số phiên bản do build.ps1 thêm vào)
   Desktop.cs           Điểm vào ứng dụng, luồng render VSync STA, phím tắt toàn cục, --guard và --test
   Characters.cs        Định nghĩa 42 nhân vật 3D (5 nhóm), PetLookOptions, 36 vật phẩm và giọng loài
   Cat.cs / Fur.cs      Khung xương 3D, động học ngược 4 chân, đổ bóng Soft/Flat/Velvet và tô màu bề mặt
@@ -282,7 +306,7 @@ MyCursorPet 3D được phát triển độc lập và phát hành miễn phí. 
 
 ## English
 
-**MyCursorPet 3D** is a 3D pet that follows your cursor on Windows, macOS (14+, Apple Silicon and Intel) and web pages. Get it from [Releases](https://github.com/Ndqitisme/MyCursorPet/releases/latest). The Windows edition described below also includes a full cursor pack and a screen utility suite; it is written in C# 5 and compiled into a single ~2 MB `.exe` with zero external DLLs, zero SDK installs, and zero extra Registry writes (built directly with Windows' built-in `.NET Framework 4.x` `csc.exe`).
+**MyCursorPet 3D** is a 3D pet that follows your cursor on Windows, macOS (14+, Apple Silicon and Intel) and web pages. Get it from [Releases](https://github.com/Ndqitisme/MyCursorPet/releases/latest). The Windows edition described below also includes a full cursor pack and a screen utility suite; it is written in C# 5 and compiled into a single ~2 MB `.exe` with zero external DLLs, zero SDK installs, and no Registry writes except the optional start-with-Windows entry (built directly with Windows' built-in `.NET Framework 4.x` `csc.exe`).
 
 - **42 Real-Time 3D Pets & Look Studio:** 5 character groups (Cats, Chiikawa, Secret Life of Pets, 12 Superheroes, and 6 Wild animals: Red Fox, Red Panda, Coral Crab, Golden Retriever, Zen Capybara with Yuzu, Emperor Penguin), real-time shading modes (`Soft 3D` / `Flat` / `Velvet`), 4 outline styles (`Auto` / `Sticker` / `Thin` / `Off`), **3 procedural coat pattern variants** across all 42 characters (with 3 yaw-synced rotatable mini-portraits), custom fur, mark & eye colors, Direct3D 11 HLSL GPU elemental powers (`Hardware → WARP → GDI+`), 28 procedural 3D gestures, accurate click-point paw lunge & gentle step-back, smooth double-click chaining, drag/resize click-on-release guard & 0.5s stationary hold-to-yarn gesture, a little keyboard the pet types on along with you (right key, right character, put away when the mouse moves; characters stay hidden in password boxes, nothing is stored or sent), standing clear of text & window-edge drags (also available on macOS with zero Accessibility/Input Monitoring permissions and verified Universal `arm64` + `x86_64` packaging), **9 granular Reaction toggles** (including 0-KB RAM-synthesized PCM16 **Soft Footsteps** across 5 species weight groups), Showcase loop, **Companion Squad (1–3 pets, default 1, configured in Studio → Settings → General)** with calm stationary micro-glance & double-take relay, and portable `.petpack` v2 presets.
 - **Full 14-Role Windows Cursor Pack:** 36 character signature props, customizable `Paw Print` & `Dot` markers (color + `S / M / L` sizes), pure C# `.ani` encoder & `GIF → ANI` converter, 6× interactive Hotspot Editor, non-intrusive scroll indicator, `Safe Click Spot` clearance toggle, and automatic cursor-restore watchdog (`--guard`).
@@ -294,4 +318,5 @@ MyCursorPet 3D được phát triển độc lập và phát hành miễn phí. 
   ```
 - **Shortcuts & Studio:** `Ctrl+Alt+P` Studio (opens centered on first run and remembers dragged coordinates across sessions) · `Alt+X` pause/restore · `Alt+S/C/R/L/K/N` and `Ctrl+Alt+T/O/D/M` quick tools, all editable in Studio → Settings → Hotkeys · continuous `0–100%` volume slider · UI available in **20 languages with instant search bar** (`vi`, `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR`, `ru`, `id`, `th`, `it`, `tr`, `pl`, `nl`, `uk`, `ms`, `hi`).
 - **Support / Donate:** Open **Studio → Support** (1-click copy & offline VietQR) or [web/wwwroot/donate.html](web/wwwroot/donate.html) for Wise / Remitly (VND · VietinBank · `106875866606` · `NGUYEN DUC QUI`) and SWIFT (`ICBVVNVX`) details.
+- **Antivirus warnings & privacy:** the `.exe` is not code-signed yet and has features that malware also uses, so some scanners may flag it by mistake. Key presses (for the pet's keyboard, on by default, switch in Studio → Settings → General) stay in memory while they are drawn and are never stored or sent. Clipboard history is kept in memory and records only after you first open it or give it a hotkey. `--guard` is a second process that gives Windows its cursors back if the app is killed. The LAN port is open only while the QR window is. Text (translation, asked the first time) or images (upload to an address you enter, asked each time) leave the computer only after you agree. To check a download, compare `Get-FileHash` of the ZIP with `SHA256SUMS.txt` in the same [release](https://github.com/Ndqitisme/MyCursorPet/releases).
 - **Notices:** See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Fan-tribute characters are for personal, non-commercial use only.
