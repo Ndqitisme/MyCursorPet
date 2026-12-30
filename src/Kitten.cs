@@ -298,6 +298,9 @@ internal sealed partial class Kitten
         age=0;
     }
 
+    // Still on its way: the resting clock waits, and no resting pose is taken before it arrives.
+    bool Travelling { get { return action=="walk"||action=="run"||path.curb>18; } }
+
     void TrackGait(double dt)
     {
         bool run=action=="run",walking=action=="walk";
@@ -723,7 +726,7 @@ internal sealed partial class Kitten
         bool tooCloseForSafe=!f.fastRest&&clearance&&(point-path.center).Length<path.RestRadius-1.5&&!inPetZone;
         bool inDeadzone=!f.fastRest&&!eventNow&&!path.pivoting&&!idleQuirkPlaying&&!tooCloseForSafe&&(
             (inPetZone&&path.screenSpeed<560)||
-            ((action=="idle"||action=="sit")&&visibleGap<path.RestRadius+(stepAside?AsideSlack:28)&&path.screenSpeed<480)||
+            ((action=="idle"||action=="sit"||action=="loading")&&visibleGap<path.RestRadius+(stepAside?AsideSlack:28)&&path.screenSpeed<480)||
             (action=="walk"&&visibleGap<=path.RestRadius+2&&path.screenSpeed<480));
         bool sitWatch=!f.fastRest&&action=="sit"&&!eventNow&&!idleQuirkPlaying&&!tooCloseForSafe&&visibleGap<(stepAside?path.RestRadius+AsideSlack:SitRadius+safeExtra);
         bool moved=f.fastRest?restMove>2.5:(restingSleep?(!inPetZone&&restMove>34):(!sitWatch&&!inDeadzone&&restMove>2.5));
@@ -1153,7 +1156,7 @@ internal sealed partial class Kitten
                 rest=0;standing=false;
             }
         }
-        else if(!idleQuirkPlaying&&paw==0&&!tapStepping&&!tapAtTarget&&!steppingBack&&!(inDeadzone&&path.screenSpeed>15))rest+=dt;
+        else if(!Travelling&&!idleQuirkPlaying&&paw==0&&!tapStepping&&!tapAtTarget&&!steppingBack&&!(inDeadzone&&path.screenSpeed>15))rest+=dt;
         // Subtle natural energy rhythm: sprinting/pouncing tires slightly; resting/petting recovers
         if(action=="run")energy=Math.Max(.25,energy-dt*.055);
         else if(pouncing)energy=Math.Max(.25,energy-dt*.22);
@@ -1235,7 +1238,7 @@ internal sealed partial class Kitten
         if(action=="purr360")pursuer=centerOfPlay;
         else if(brake)pursuer=Plane(shakes.Middle,unit);
         releaseTime=Math.Max(0,releaseTime-dt);
-        bool holdStill=action=="spinFall"||action=="purr360"&&!f.fastRest||pouncing||petting||startling||adv||sitWatch||inDeadzone||demoLock>0||(!f.fastRest&&petCharge>.08)||action=="playToy"||tapStepping||tapAtTarget||steppingBack;
+        bool holdStill=action=="spinFall"||action=="purr360"&&!f.fastRest||pouncing||petting||startling||adv||sitWatch||inDeadzone||demoLock>0||(!f.fastRest&&petCharge>.08)||action=="playToy"||action=="lieDown"||action=="sleep"||tapStepping||tapAtTarget||steppingBack;
         if(playing&&!f.fastRest)
         {
             // Skids to a halt, then spins on the spot however far the pointer goes.
@@ -1298,6 +1301,11 @@ internal sealed partial class Kitten
         }
         if(playing||pouncing||petting||startling||adv||action=="roll"||manual!=""&&manual!="stretch")return;
         if(action=="wake"&&age<(fastWake?.29:2.8)&&manual==""&&!eventNow)return;
+        if(Travelling&&pause<=0)
+        {
+            TrackGait(dt);
+            return;
+        }
         quickRest=f.fastRest;
         bool canSleep=quickRest||f.allowSleep;
         bool hasIdleToy=allowQuirks&&!quickRest&&f.idleToyMode!=IdleToys.None;
@@ -2418,6 +2426,31 @@ internal sealed partial class Kitten
             f.busy=true;f.time+=0.02;k.Step(f);
             if(Math.Abs(k.pose.look.x-lookX0)>0.15)
                 throw new InvalidOperationException("Social glance was not gated when busy=true");
+        }
+
+        // 4b. A long run ends before the pet rests: no sitting, lying, sleeping or waiting pose may glide across the screen.
+        for(int mode=0;mode<3;mode++)
+        {
+            var k=new Kitten();
+            var f=new FrameInput
+            {
+                time=1.0,dt=1.0/60.0,x=3700,y=900,width=3840,height=1080,unit=0.45,dpi=1.0,coat=Characters.PawBlack,
+                allowSleep=true,fastRest=mode==1,busy=mode==2,disabledReactions=ReactionFlags.IdleQuirks,reset=true
+            };
+            k.Step(f);f.reset=false;
+            f.x=100;f.y=500;
+            bool rested=false;
+            for(int i=0;i<60*16;i++)
+            {
+                double x0=k.x,y0=k.y;
+                f.time+=f.dt;k.Step(f);
+                bool resting=k.action=="sit"||k.action=="lieDown"||k.action=="sleep"||k.action=="loading";
+                double speed=Math.Sqrt((k.x-x0)*(k.x-x0)+(k.y-y0)*(k.y-y0))/(f.unit*f.dt);
+                if(i>0&&resting&&speed>30)
+                    throw new InvalidOperationException("Pet glides while in "+k.action+" (mode "+mode+"): "+speed.ToString("F0")+" units/s at "+(i*f.dt).ToString("F2")+"s");
+                rested=resting;
+            }
+            if(!rested)throw new InvalidOperationException("Pet never rested after a long run (mode "+mode+"): "+k.action);
         }
 
         // 5. All 42/42 characters (including Snowball, Chloe, Rakko, Momonga) hit tap point < 4.0px on left/right/both at 100% AND 200% HiDPI!
