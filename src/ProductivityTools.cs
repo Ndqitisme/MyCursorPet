@@ -760,7 +760,16 @@ sealed class ClipboardHistoryMonitor : NativeWindow, IDisposable
     {
         // True message-only window (HWND_MESSAGE = -3)
         CreateHandle(new CreateParams { Caption = "MyCursorPetClipMon", Parent = new IntPtr(-3) });
+    }
+
+    public bool Listening { get { return listening; } }
+
+    // Starts recording with what is on the clipboard now. Nothing is read before this.
+    public void Listen()
+    {
+        if (listening || disposed) return;
         listening = AddClipboardFormatListener(Handle);
+        if (listening) CaptureClipboardSafe();
     }
 
     public void SetSuppressNext(bool val) { suppressNext = val; }
@@ -957,6 +966,7 @@ sealed class ClipboardHistoryMonitor : NativeWindow, IDisposable
     {
         using (var mon = new ClipboardHistoryMonitor())
         {
+            if (mon.Listening) throw new InvalidDataException("Clipboard history records before it is asked to");
             mon.AddTextEntry("First snippet");
             mon.AddTextEntry("Second snippet");
             mon.TogglePin(mon.Entries[1]);
