@@ -428,6 +428,7 @@ partial class DesktopCat : Form
             CursorToys.Restore();
             return;
         }
+        StartGuard();
         if (!CursorToys.Apply(cursorToy, coat, customCursorPath, fullCursorPack, studioTheme, customSuite, test, markerRgb, markerSizeStep))
         {
             cursorToy = CursorToys.Default;
@@ -4989,20 +4990,20 @@ partial class DesktopCat : Form
         }
     }
 
-    // Started through a launcher that exits, so the watchdog has no live parent and survives "End process tree" (taskkill /T).
-    static void StartGuard()
+    bool guardStarted;
+
+    // A plain child process that waits for this one to end, then gives Windows its own cursors back. It runs only once
+    // the cursors are about to change. Ending the whole process tree ends it too: the next start restores them instead.
+    void StartGuard()
     {
+        if (guardStarted) return;
+        guardStarted = true;
         try
         {
             using (var self = Process.GetCurrentProcess())
-                SpawnHidden(Application.ExecutablePath, "--guard-launch " + self.Id);
+            using (Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--guard " + self.Id) { UseShellExecute = false })) { }
         }
         catch (Exception) { }
-    }
-
-    static void SpawnHidden(string exe, string arguments)
-    {
-        using (Process.Start(new ProcessStartInfo(exe, arguments) { UseShellExecute = false, CreateNoWindow = true })) { }
     }
 
     static int RunGuard(int parentPid)
@@ -5036,11 +5037,6 @@ partial class DesktopCat : Form
             try { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
             catch (EntryPointNotFoundException) { SetProcessDPIAware(); }
 
-            if (args.Length == 2 && args[0] == "--guard-launch")
-            {
-                SpawnHidden(Application.ExecutablePath, "--guard " + args[1]);
-                return 0;
-            }
             if (args.Length == 2 && args[0] == "--guard")
                 return RunGuard(int.Parse(args[1], CultureInfo.InvariantCulture));
 
@@ -5062,7 +5058,6 @@ partial class DesktopCat : Form
                     showEvt.Set();
                     return 0;
                 }
-                if (!test) StartGuard();
 
                 DailyStats.ReadOnly = test;
                 Application.EnableVisualStyles();

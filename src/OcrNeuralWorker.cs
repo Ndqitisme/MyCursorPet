@@ -4071,8 +4071,6 @@ public sealed class OcrNeuralBackend : IOcrBackend, IDisposable
 
         ProcessStartInfo psi = new ProcessStartInfo(workerExePath, args);
         psi.UseShellExecute = false;
-        psi.CreateNoWindow = true;
-        psi.WindowStyle = ProcessWindowStyle.Hidden;
 
         Process p = Process.Start(psi);
         if (p == null)
