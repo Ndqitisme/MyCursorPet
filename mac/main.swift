@@ -52,7 +52,10 @@ enum Checks {
 
         // The recognizer of macOS, on a picture made here.
         let words = Pins.card("Hello from the pet 2026")
-        do { check(try Reader.read(words, language: 3).map(\.text).joined(separator: " ").contains("2026"), "recognized: \(try Reader.read(words, language: 3).map(\.text))") }
+        do {
+            let found = try Reader.read(words, language: 3).map(\.text).joined(separator: " ")
+            check(found.contains("2026"), "recognized: \(found)")
+        }
         catch { print("NOTE: text recognition is not available here: \(error.localizedDescription)") } // virtual machines without a neural engine
 
         // QR codes can be read back.
