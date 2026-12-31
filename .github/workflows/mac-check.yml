@@ -24,6 +24,8 @@ jobs:
           app=dist/mac/MyCursorPet.app/Contents/MacOS/MyCursorPet
           [ -x $app ] || exit 0
           $app --gallery shots || true
+          seq 1 400 | awk '{srand($1); printf "%d: line %d of a long page %s\n", $1, $1*7919%1000, substr("abcdefghijklmnopqrstuvwxyz", $1%20+1)}' > /tmp/long.txt; open -a TextEdit /tmp/long.txt; sleep 5
+          $app --live shots || true; killall TextEdit || true
           b=dev.mycursorpet.desktop.mac
           defaults write $b language -int 0; defaults write $b squad -int 3; defaults write $b power -int 3; defaults write $b hideInCapture -bool false; defaults write $b toy -int 8
           cat > /tmp/move.swift <<'S'

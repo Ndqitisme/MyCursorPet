@@ -63,6 +63,8 @@ final class Overlay {
             let id = p.layer.id
             seen.insert(id)
             var fresh = false
+            // The power has a layer before its first spark, and only a Metal layer can show sparks.
+            if p.layer.spark_count > 0, let old = layers[id], !(old is CAMetalLayer) { old.removeFromSuperlayer(); layers[id] = nil }
             let layer = layers[id] ?? {
                 fresh = true
                 let l: CALayer = p.layer.spark_count > 0 ? SparkPainter.shared?.makeLayer() ?? CALayer() : CALayer()
