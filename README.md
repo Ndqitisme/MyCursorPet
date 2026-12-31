@@ -319,8 +319,8 @@ mac/                   Ứng dụng macOS, dựng bằng build.sh
   Tools.swift / Present.swift / Notes.swift Clipboard, giỏ tệp, sửa ảnh, trình chiếu, ghi chú
 web/
   WebPet.cs            Cầu nối lõi cho trình duyệt
-  PetFrame.cs          Dựng từng khung hình từ mã lõi trong src/, dùng chung với bản macOS
-  Drawing.cs           Thay System.Drawing bằng danh sách lệnh vẽ, dùng chung với bản macOS
+  PetFrame.cs          Dựng từng khung hình từ mã lõi trong src/
+  Drawing.cs           Thay System.Drawing bằng danh sách lệnh vẽ
   wwwroot/             pet.js (thẻ nhúng), worker.js (chạy nền), index.html (trang xem thử), donate.html (trang ủng hộ)
   build.ps1            Dựng dist\web
 build.ps1              Kịch bản biên dịch một lệnh bằng csc.exe
