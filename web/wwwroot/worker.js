@@ -1,5 +1,4 @@
 import { dotnet } from './_framework/dotnet.js';
-import { drawSparks } from './power.js';
 
 // Opcodes must match `Op` in Drawing.cs.
 const rgba = (rgb, a) => `rgba(${rgb >> 16},${(rgb >> 8) & 255},${rgb & 255},${a})`;
@@ -90,6 +89,7 @@ class Surface {
 const packOptions = o => [
   o.scale, o.squad, o.power, o.cursor, o.toy, o.reactions, o.avoidText, o.findSpace, o.keyboard, o.sleep, o.clearance, o.glasses, o.bones,
   o.theme, o.volume > 0, o.shading, o.outline, o.fur ?? -1, o.eye ?? -1, o.variant, o.mark ?? -1,
+  o.language, o.marker ?? -1, o.markerSize, o.eyeRest, o.hydration,
 ].map(Number);
 
 const layers = ['laser', 'squad2', 'squad1', 'pet', 'yarn'];
@@ -120,7 +120,7 @@ async function start() {
     key({ scan, text }) { WebPet.Type(scan, text ?? ''); },
     yarn({ what }) { WebPet.Yarn(what); },
     page({ boxes }) { WebPet.Page(boxes); },
-    frame({ input, width, height }) {
+    frame({ input }) {
       const at = WebPet.Frame(input), buffer = memory();
       const r = new Float64Array(buffer, at, 8 + layers.length * 12), out = { rest: r[0], look: !!r[1], layers: {} }, transfer = [];
       for (let k = 0; k < layers.length; k++) {
@@ -134,8 +134,7 @@ async function start() {
         layer.bitmap = s.canvas.transferToImageBitmap();
         transfer.push(layer.bitmap);
       }
-      out.layers.power = r[3] ? drawSparks(new Float32Array(buffer, r[4], r[3] * 12), width, height) : null;
-      if (out.layers.power) transfer.push(out.layers.power.bitmap);
+      if (r[3]) transfer.push((out.sparks = new Float32Array(buffer, r[4], r[3] * 12).slice()).buffer);
       if (r[2] || step++ === 0) [out.state, out.sounds] = WebPet.Report().split('|');
       self.postMessage({ frame: out }, transfer);
     },
@@ -146,8 +145,8 @@ async function start() {
       const bitmap = s.canvas.transferToImageBitmap();
       self.postMessage({ answer: id, value: bitmap }, [bitmap]);
     },
-    async pointer({ id, kind, side }) {
-      const at = WebPet.Pointer(kind, side), buffer = memory();
+    async pointer({ id, kind, role, step, side }) {
+      const at = WebPet.Pointer(kind, role, step, side), buffer = memory();
       const [commands, count, x, y] = new Float64Array(buffer, at, 4), s = new Surface(side, side), edge = new OffscreenCanvas(side, side), g = edge.getContext('2d');
       s.render(buffer, 0, commands, count, 0);
       // A thin white rim, so that a dark pointer shows on a dark page.
@@ -158,6 +157,9 @@ async function start() {
       const url = new FileReaderSync().readAsDataURL(await edge.convertToBlob());
       self.postMessage({ answer: id, value: { url, x, y } });
     },
+    pets({ id }) { self.postMessage({ answer: id, value: WebPet.Pets() }); },
+    packError({ id, code }) { self.postMessage({ answer: id, value: WebPet.PackError(code) }); },
+    focus({ id, toggle }) { self.postMessage({ answer: id, value: WebPet.Focus(toggle) }); },
     footstep({ id, name }) {
       const bytes = WebPet.Footstep(name);
       self.postMessage({ answer: id, value: bytes.buffer }, [bytes.buffer]);

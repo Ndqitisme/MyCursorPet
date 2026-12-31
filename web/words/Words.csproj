@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs while the web project is built: see Program.cs. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Locale.cs;../../src/LocaleExtended.cs;../../src/Characters.cs" LinkBase="shared" />
+    <Content Include="extra.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
