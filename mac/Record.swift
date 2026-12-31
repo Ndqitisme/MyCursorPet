@@ -36,7 +36,9 @@ final class RegionFrame {
 final class GifRecorder: ObservableObject {
     static let fps = 10, longest = 30
     private(set) static var current: GifRecorder?
-    @Published var seconds = 0.0, encoding = false, ripples = true
+    @Published var seconds = 0.0
+    @Published var encoding = false
+    @Published var ripples = true
     private let area: CGRect, keep: Bool, size: CGSize
     private var frame: RegionFrame, panel: KeyPanel!, timer: Timer?, frames: [CGImage] = [], began = 0.0, busy = false, down = 0, click: (at: CGPoint, time: Double, color: Int)?
 
@@ -143,7 +145,12 @@ struct GifBar: View {
 final class ScrollCapture: ObservableObject {
     static let mostFrames = 80, tallest = 24000
     private(set) static var current: ScrollCapture?
-    @Published var automatic: Bool, paused = false, count = 0, height = 0, message = "", preview: CGImage?
+    @Published var automatic: Bool
+    @Published var paused = false
+    @Published var count = 0
+    @Published var height = 0
+    @Published var message = ""
+    @Published var preview: CGImage?
     private let area: CGRect, scale: Double
     private var frame: RegionFrame, panel: KeyPanel!, work: Task<Void, Never>?, ended = false, cancelled = false, monitors: [Any] = []
     private(set) var strip: Strip?

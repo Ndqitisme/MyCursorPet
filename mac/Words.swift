@@ -104,7 +104,13 @@ enum Translator {
 
 final class WordsModel: ObservableObject {
     let image: CGImage
-    @Published var lines: [TextLine] = [], text = "", translation = "", busy = true, translating = false, trouble = "", language = 0 { didSet { if language != oldValue { read() } } }
+    @Published var lines: [TextLine] = []
+    @Published var text = ""
+    @Published var translation = ""
+    @Published var busy = true
+    @Published var translating = false
+    @Published var trouble = ""
+    @Published var language = 0 { didSet { if language != oldValue { read() } } }
     @Published var target = Core.ask("code", Settings.shared.language)
     private var turn = 0
 
@@ -147,51 +153,73 @@ struct WordsView: View {
     @ObservedObject var m: WordsModel
     @ObservedObject var s = Settings.shared
     @Environment(\.skin) var skin
-    @State private var note = "", picked: Int?
+    @State private var note = ""
+    @State private var picked: Int?
 
     func copy(_ t: String) { Clip.copy(t); note = Core.snip("CopiedShort"); DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { note = "" } }
     var best: String { m.translation.isEmpty ? m.text : m.translation }
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack {
-                Text(Core.snip("OcrPanelTitle")).font(.system(size: 14, weight: .bold))
-                Text("Apple Vision").font(.system(size: 10.5, weight: .semibold)).padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(skin.soft)).foregroundStyle(skin.accentText)
-                Spacer()
-                Segments(labels: [Core.snip("OcrLangAuto"), Core.snip("OcrLangVietnamese"), Core.snip("OcrLangChinese"), Core.snip("OcrLangEnglish")], size: 11, choice: $m.language).frame(width: 320)
-            }
+            header
             HSplitView {
-                GeometryReader { box in
-                    let w = CGFloat(m.image.width), h = CGFloat(m.image.height), k = min(box.size.width / w, box.size.height / h), size = CGSize(width: w * k, height: h * k)
-                    ZStack(alignment: .topLeading) {
-                        Image(decorative: m.image, scale: 1).resizable()
-                        ForEach(m.lines.indices, id: \.self) { i in
-                            let b = m.lines[i].box
-                            RoundedRectangle(cornerRadius: 3).fill(skin.accent.opacity(picked == i ? 0.45 : 0.14)).overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(skin.accent.opacity(0.7)))
-                                .frame(width: b.width * size.width, height: b.height * size.height).offset(x: b.minX * size.width, y: b.minY * size.height)
-                                .onTapGesture { picked = i; copy(m.lines[i].text) }.help(m.lines[i].text)
-                        }
-                    }.frame(width: size.width, height: size.height).frame(maxWidth: .infinity, maxHeight: .infinity)
-                }.frame(minWidth: 220).background(skin.stage).cornerRadius(10)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(Core.snip("TranslateOriginalLabel")).font(.system(size: 11)).foregroundStyle(skin.muted)
-                    TextEditor(text: $m.text).font(.system(size: 13)).scrollContentBackground(.hidden).padding(6).background(RoundedRectangle(cornerRadius: 10).fill(skin.card))
-                    if !m.translation.isEmpty {
-                        Text(Core.snip("TranslateResultLabel")).font(.system(size: 11)).foregroundStyle(skin.muted)
-                        TextEditor(text: $m.translation).font(.system(size: 13)).scrollContentBackground(.hidden).padding(6).background(RoundedRectangle(cornerRadius: 10).fill(skin.soft))
-                    }
-                }.frame(minWidth: 260).padding(.leading, 8)
+                GeometryReader { picture($0.size) }.frame(minWidth: 220).background(skin.stage).cornerRadius(10)
+                texts.frame(minWidth: 260).padding(.leading, 8)
             }
-            HStack(spacing: 6) {
-                if m.busy || m.translating { ProgressView().controlSize(.small) }
-                Text(m.busy ? Core.snip("OcrScanning") : m.translating ? Core.snip("TranslateInProgress") : !m.trouble.isEmpty ? m.trouble : note).font(.system(size: 11.5)).foregroundStyle(skin.muted).lineLimit(2)
-                Spacer()
-                Picker("", selection: $m.target) { ForEach(0..<20, id: \.self) { l in Text(Core.ask("language", l)).tag(Core.ask("code", l)) } }.labelsHidden().frame(width: 130)
-                Chip(label: Core.snip("OcrTranslateBtn"), symbol: "character.bubble", enabled: !m.text.isEmpty) { m.translate() }.fixedSize()
-                Chip(label: Core.snip("OcrPinNoteBtn"), symbol: "pin", enabled: !m.text.isEmpty) { Pins.pin(Pins.card(best), text: best) }.fixedSize()
-                Chip(label: Core.snip("OcrCopyAllBtn"), symbol: "doc.on.doc", on: true, enabled: !m.text.isEmpty) { copy(best) }.fixedSize()
-            }
+            footer
         }.padding(14).frame(minWidth: 660, minHeight: 380).background(skin.bg)
+    }
+
+    var header: some View {
+        HStack {
+            Text(Core.snip("OcrPanelTitle")).font(.system(size: 14, weight: .bold))
+            Text("Apple Vision").font(.system(size: 10.5, weight: .semibold)).padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(skin.soft)).foregroundStyle(skin.accentText)
+            Spacer()
+            Segments(labels: [Core.snip("OcrLangAuto"), Core.snip("OcrLangVietnamese"), Core.snip("OcrLangChinese"), Core.snip("OcrLangEnglish")], size: 11, choice: $m.language).frame(width: 320)
+        }
+    }
+
+    // The picture with a box around every line; a click copies the line.
+    func picture(_ room: CGSize) -> some View {
+        let w = CGFloat(m.image.width), h = CGFloat(m.image.height), k = min(room.width / w, room.height / h), size = CGSize(width: w * k, height: h * k)
+        return ZStack(alignment: .topLeading) {
+            Image(decorative: m.image, scale: 1).resizable()
+            ForEach(m.lines.indices, id: \.self) { i in line(i, size) }
+        }.frame(width: size.width, height: size.height).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    func line(_ i: Int, _ size: CGSize) -> some View {
+        let b = m.lines[i].box, text = m.lines[i].text, shape = RoundedRectangle(cornerRadius: 3)
+        return shape.fill(skin.accent.opacity(picked == i ? 0.45 : 0.14)).overlay(shape.strokeBorder(skin.accent.opacity(0.7)))
+            .frame(width: b.width * size.width, height: b.height * size.height)
+            .offset(x: b.minX * size.width, y: b.minY * size.height)
+            .onTapGesture { picked = i; copy(text) }.help(text)
+    }
+
+    var texts: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(Core.snip("TranslateOriginalLabel")).font(.system(size: 11)).foregroundStyle(skin.muted)
+            box($m.text, skin.card)
+            if !m.translation.isEmpty {
+                Text(Core.snip("TranslateResultLabel")).font(.system(size: 11)).foregroundStyle(skin.muted)
+                box($m.translation, skin.soft)
+            }
+        }
+    }
+    func box(_ text: Binding<String>, _ fill: Color) -> some View {
+        TextEditor(text: text).font(.system(size: 13)).scrollContentBackground(.hidden).padding(6).background(RoundedRectangle(cornerRadius: 10).fill(fill))
+    }
+
+    var message: String { m.busy ? Core.snip("OcrScanning") : m.translating ? Core.snip("TranslateInProgress") : !m.trouble.isEmpty ? m.trouble : note }
+    var footer: some View {
+        HStack(spacing: 6) {
+            if m.busy || m.translating { ProgressView().controlSize(.small) }
+            Text(message).font(.system(size: 11.5)).foregroundStyle(skin.muted).lineLimit(2)
+            Spacer()
+            Picker("", selection: $m.target) { ForEach(0..<20, id: \.self) { l in Text(Core.ask("language", l)).tag(Core.ask("code", l)) } }.labelsHidden().frame(width: 130)
+            Chip(label: Core.snip("OcrTranslateBtn"), symbol: "character.bubble", enabled: !m.text.isEmpty) { m.translate() }.fixedSize()
+            Chip(label: Core.snip("OcrPinNoteBtn"), symbol: "pin", enabled: !m.text.isEmpty) { Pins.pin(Pins.card(best), text: best) }.fixedSize()
+            Chip(label: Core.snip("OcrCopyAllBtn"), symbol: "doc.on.doc", on: true, enabled: !m.text.isEmpty) { copy(best) }.fixedSize()
+        }
     }
 }
 

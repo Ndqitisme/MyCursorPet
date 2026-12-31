@@ -74,8 +74,11 @@ final class KeyPanel: NSPanel {
 }
 
 final class SnipModel: ObservableObject {
-    @Published var tool: MarkKind?, color = Mark.colors[0], size = 1
-    @Published var canUndo = false, canRedo = false
+    @Published var tool: MarkKind?
+    @Published var color = Mark.colors[0]
+    @Published var size = 1
+    @Published var canUndo = false
+    @Published var canRedo = false
 }
 
 final class SnipView: NSView {

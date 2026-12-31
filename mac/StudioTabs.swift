@@ -167,7 +167,12 @@ struct SettingsTab: View {
     @ObservedObject var s = Settings.shared
     @ObservedObject var hotkeys = Hotkeys.shared
     @Environment(\.skin) var skin
-    @State private var page = 0, search = "", login = Login.on, recording: Tool?, warning = "", monitor: Any?
+    @State private var page = 0
+    @State private var search = ""
+    @State private var login = Login.on
+    @State private var recording: Tool?
+    @State private var warning = ""
+    @State private var monitor: Any?
     static let opacities = [40, 60, 75, 90, 100]
 
     var body: some View {
@@ -354,7 +359,8 @@ struct ToolsTab: View {
 struct SupportTab: View {
     @ObservedObject var s = Settings.shared
     @Environment(\.skin) var skin
-    @State private var page = 0, copied = ""
+    @State private var page = 0
+    @State private var copied = ""
 
     var body: some View {
         VStack(spacing: 10) {

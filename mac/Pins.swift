@@ -289,7 +289,9 @@ enum QRCode {
 
 // Serves one file on the local network for five minutes, at an address nobody can guess.
 final class LocalShare: ObservableObject {
-    @Published private(set) var url = "", downloads = 0, seconds = 300
+    @Published private(set) var url = ""
+    @Published private(set) var downloads = 0
+    @Published private(set) var seconds = 300
     private var listener: NWListener?, timer: Timer?
     private let data: Data, name: String, type: String, token: String
 

@@ -144,7 +144,8 @@ final class StageModel: ObservableObject {
     static let actions = ["wash", "knead", "pounce", "meow", "pawLeft", "pawRight", "pawBoth", "roll", "purr360", "spinFall", "sleep", "wake", "earScratch", "peekBug", "playToy", "startle",
                           "backflip", "drift", "stalk", "chaseTail", "waveHello", "sneeze", "bigYawn", "bellyFlop", "victoryDance", "edgePeek", "bongoPaws", "heroHover"]
     static let showcase = ["walk", "pawBoth", "roll", "backflip", "waveHello", "victoryDance", "heroHover", "sleep"]
-    @Published var action = "", showing = false
+    @Published var action = ""
+    @Published var showing = false
     @Published var turn = 0.0 // the pattern cards turn along with the pet
     var queued = "", press = Int32(0), pointer = CGPoint(x: 155, y: 214)
     private var step = 0, stepAt = 0.0
