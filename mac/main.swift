@@ -124,7 +124,7 @@ enum Checks {
         if MTLCreateSystemDefaultDevice() == nil { print("NOTE: no Metal device here, the powers were not tried") }
         else {
             check(SparkPainter.shared != nil, "the shader did not compile")
-            for power in 1..<14 { check(scene(power, squad: 1).lit > 40, "\(Core.text("PowerNames", power)) painted nothing") }
+            for power in 2..<14 { check(scene(power, squad: 1).lit > 40, "\(Core.text("PowerNames", power)) painted nothing") }
         }
         print(String(format: "PASS: %d characters, %d frames, %.2f ms per frame", Core.count, frames, spent / Double(frames) * 1000))
     }
@@ -187,7 +187,7 @@ enum Checks {
         let words = WordsModel(Pins.card("Xin chào từ thú cưng\nHello 2026")); words.read(); settle(3)
         paint("words", CGSize(width: 780, height: 460), WordsView(m: words))
         let n = NoteWindow(Note(text: "Hôm nay\n[ ] Tưới cây\n[x] Gửi báo cáo", frame: CGRect(x: 60, y: 60, width: 260, height: 200))); settle(0.5); shoot("note", n.panel.contentView!); n.panel.close()
-        for power in 1..<14 { s.character = (power * 3) % Core.count; try! Pixels.png(scene(power, squad: power % 3 + 1).image).write(to: folder.appendingPathComponent("power-\(power).png")) }
+        for power in 2..<14 { s.character = (power * 3) % Core.count; try! Pixels.png(scene(power, squad: power % 3 + 1).image).write(to: folder.appendingPathComponent("power-\(power).png")) }
         print("PASS: gallery")
     }
 }

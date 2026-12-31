@@ -6,7 +6,7 @@ concurrency: { group: mac-check, cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
   types:
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: swiftc -typecheck -swift-version 5 -target arm64-apple-macos14.0 -import-objc-header mac/PetCore.h mac/*.swift
