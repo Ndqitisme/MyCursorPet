@@ -1,18 +1,33 @@
 <Project Sdk="Microsoft.NET.Sdk.WebAssembly">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <Version>1.3.6</Version>
     <OutputType>Exe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- Halves the time per frame; needs `dotnet workload install wasm-tools`. -->
     <RunAOTCompilation>true</RunAOTCompilation>
     <PublishTrimmed>true</PublishTrimmed>
+    <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
     <DebugType>none</DebugType>
     <!-- The core's own warnings are reviewed by the desktop build. -->
-    <NoWarn>$(NoWarn);CS0649;CS0169;CS0414</NoWarn>
+    <NoWarn>$(NoWarn);CS0649;CS0169;CS0414;CA1416</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <!-- Character core shared with the Windows app. Drawing.cs supplies System.Drawing for it. -->
     <Compile Include="..\src\Cat.cs;..\src\Fur.cs;..\src\Surface.cs;..\src\Characters.cs;..\src\Posture.cs;..\src\Pursuit.cs;..\src\Footwork.cs;..\src\Movement.cs;..\src\Gestures.cs;..\src\Kitten.cs;..\src\Keyboard.cs;..\src\Accents.cs;..\src\IdleToys.cs" LinkBase="core" />
+    <Compile Include="..\src\Renderer.cs;..\src\SpaceGuard.cs;..\src\Powers.cs;..\src\MultiPet.cs;..\src\YarnBall.cs;..\src\Effects.cs;..\src\CursorToys.cs" LinkBase="desktop" />
+    <!-- The macOS app's host. -->
+    <Compile Remove="PetFrame.cs" />
+    <!-- Effects.cs decides what is heard and loads its clips from here; the browser plays the files below instead. -->
+    <PetSound Include="..\sounds\*.wav">
+      <Cue>%(Filename)</Cue>
+    </PetSound>
+    <EmbeddedResource Include="@(PetSound->'silence.wav')">
+      <LogicalName>%(Cue).wav</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
+  <Target Name="CopySounds" AfterTargets="Publish">
+    <Copy SourceFiles="@(PetSound)" DestinationFolder="$(PublishDir)wwwroot/sounds" />
+  </Target>
 </Project>
