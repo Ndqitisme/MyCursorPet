@@ -129,6 +129,19 @@ sealed class Effects : IDisposable
         SynthesizeSurfaceClips();
     }
 
+#if PETCORE
+    // The macOS app plays the clips itself.
+    public short[] Samples(string name, out int rate, out int channels)
+    {
+        Clip clip;
+        rate = channels = 0;
+        if (!clips.TryGetValue(name, out clip)) return null;
+        rate = (int)clip.Format.rate;
+        channels = clip.Format.channels;
+        return clip.Samples;
+    }
+#endif
+
     static WaveFormat CreateSurfaceFormat()
     {
         return new WaveFormat

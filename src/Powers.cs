@@ -1460,6 +1460,7 @@ internal sealed class PowerEngine
 
 // Direct3D 11 Hardware GPU Spark Renderer (100% C# 5 compatible via Marshal.GetDelegateForFunctionPointer!)
 // Automatically falls back Hardware D3D11 -> WARP -> GDI+ so it never fails on any Windows PC.
+#if !PETCORE // the macOS app draws the same shader with Metal
 internal sealed unsafe class D3D11SparkRenderer
 {
     static readonly object Gate = new object();
@@ -1563,7 +1564,11 @@ internal sealed unsafe class D3D11SparkRenderer
 
     const int MaxBatch = 256;
 
-    const string HlslSource = @"
+#else
+internal static class SparkShader
+{
+#endif
+    internal const string HlslSource = @"
 struct Spark { float4 ab; float4 color; float4 shape; };
 cbuffer CView : register(b0) { float4 view; };
 cbuffer CSparks : register(b1) { Spark sp[256]; };
@@ -1988,6 +1993,7 @@ float4 ps(VOut inp) : SV_Target {
 }
 ";
 
+#if !PETCORE
     sealed class Target
     {
         public int w, h;
@@ -2713,6 +2719,7 @@ float4 ps(VOut inp) : SV_Target {
             g.Restore(st);
         }
     }
+#endif
 }
 
 // Click-through tight-bbox GPU layered window for superhero elemental powers (owned by VSync STA render thread).

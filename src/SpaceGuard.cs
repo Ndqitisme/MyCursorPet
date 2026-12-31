@@ -793,6 +793,7 @@ sealed class SpaceGuard
 
     static int Light(int argb) { return (((argb >> 16) & 255) * 77 + ((argb >> 8) & 255) * 150 + (argb & 255) * 29) >> 8; }
 
+#if !PETCORE
     static int[] Grab(Rectangle area)
     {
         if (area.Width < 1 || area.Height < 1) return null;
@@ -818,6 +819,9 @@ sealed class SpaceGuard
         finally { ReleaseDC(IntPtr.Zero, screen); }
     }
 
+#else
+    static int[] Grab(Rectangle area) { return MacPet.ReadScreen(area); }
+#endif
     static Sheet Read(int[] pixels, Rectangle area) { return Read(pixels, area, new HashSet<int>(), null); }
 
     public static void RunSelfTest()

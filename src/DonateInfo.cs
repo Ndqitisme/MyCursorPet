@@ -97,8 +97,10 @@ static class DonateInfo
         const string expectedPayload = "00020101021138560010A0000007270126000697041501121068758666060208QRIBFTTA53037045802VN63045BF4";
         if (!string.Equals(VietQrPayload, expectedPayload, StringComparison.Ordinal))
             throw new InvalidDataException("VietQR payload mismatch: " + VietQrPayload);
+#if !PETCORE // Core Image draws the code on macOS
         bool[,] mod = QrCodeEncoder.EncodeText(VietQrPayload);
         if (mod.GetLength(0) != 41)
             throw new InvalidDataException("Unexpected VietQR module grid size: " + mod.GetLength(0));
+#endif
     }
 }

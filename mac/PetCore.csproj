@@ -7,12 +7,14 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <OptimizationPreference>Speed</OptimizationPreference>
     <DebugType>none</DebugType>
+    <!-- Leaves out what only Windows can do; Windows.cs stands in for the rest of what the shared files expect. -->
+    <DefineConstants>$(DefineConstants);PETCORE</DefineConstants>
     <!-- The core's own warnings are reviewed by the desktop build. -->
-    <NoWarn>$(NoWarn);CS0649;CS0169;CS0414</NoWarn>
+    <NoWarn>$(NoWarn);CS0649;CS0169;CS0414;CS0162;CS0219;SYSLIB1054;CA1416;IL3050</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Character core shared with the Windows app and the web embed. -->
     <Compile Include="../src/Cat.cs;../src/Fur.cs;../src/Surface.cs;../src/Characters.cs;../src/Posture.cs;../src/Pursuit.cs;../src/Footwork.cs;../src/Movement.cs;../src/Gestures.cs;../src/Kitten.cs;../src/Keyboard.cs;../src/Accents.cs;../src/IdleToys.cs;../src/Locale.cs;../src/LocaleExtended.cs" LinkBase="core" />
-    <Compile Include="../web/Drawing.cs;../web/PetFrame.cs" LinkBase="shared" />
+    <Compile Include="../src/Renderer.cs;../src/MultiPet.cs;../src/Powers.cs;../src/SpaceGuard.cs;../src/YarnBall.cs;../src/CursorToys.cs;../src/CursorSuite.cs;../src/Effects.cs;../src/PetPack.cs;../src/CompanionTools.cs;../src/DailyStats.cs;../src/DonateInfo.cs;../src/SnipContracts.cs;../src/SnipStringsExtended.cs" LinkBase="app" />
+    <EmbeddedResource Include="../sounds/*.wav" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
