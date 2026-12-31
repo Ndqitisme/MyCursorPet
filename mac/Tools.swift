@@ -282,9 +282,10 @@ final class Editor: NSView {
         pane.hasVerticalScroller = true; pane.hasHorizontalScroller = true; pane.allowsMagnification = true; pane.minMagnification = 0.1; pane.maxMagnification = 8
         pane.documentView = self
         let bar = NSHostingView(rootView: Themed { [unowned self] in EditorBar(model: model, view: self) })
-        let stack = NSStackView(views: [bar, pane])
-        stack.orientation = .vertical; stack.spacing = 0
-        host.contentView = stack
+        let all = NSView()
+        for v in [bar, pane] { v.translatesAutoresizingMaskIntoConstraints = false; all.addSubview(v); v.leadingAnchor.constraint(equalTo: all.leadingAnchor).isActive = true; v.trailingAnchor.constraint(equalTo: all.trailingAnchor).isActive = true }
+        NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo: all.topAnchor), pane.topAnchor.constraint(equalTo: bar.bottomAnchor), pane.bottomAnchor.constraint(equalTo: all.bottomAnchor)])
+        host.contentView = all
         host.center()
         model.tool = .rect
         scroll(CGPoint.zero)

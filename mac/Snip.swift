@@ -102,6 +102,8 @@ final class SnipView: NSView {
         pixels = PixelReader(picture)
         super.init(frame: CGRect(origin: .zero, size: f.size))
         panel = KeyPanel.over(f, self)
+        let mouse = NSEvent.mouseLocation
+        if f.contains(mouse) { hover = CGPoint(x: mouse.x - f.minX, y: f.maxY - mouse.y) }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect, .cursorUpdate], owner: self))
     }
     required init?(coder: NSCoder) { fatalError() }

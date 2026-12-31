@@ -242,6 +242,7 @@ final class Pet {
         show(UnsafeBufferPointer(start: layers, count: Int(count)))
     }
 
+    var sparks = "" // temporary
     private func show(_ layers: UnsafeBufferPointer<PetLayer>) {
         var kept: [Int64: CGImage] = [:], ballFrame: CGRect?
         let pictures = layers.map { l -> (layer: PetLayer, frame: CGRect, image: CGImage?) in
@@ -254,6 +255,7 @@ final class Pet {
             return (l, frame, image)
         }
         images = kept
+        sparks = layers.map { "\($0.id):\($0.spark_count):\($0.changed)" }.joined(separator: " ")
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         overlays.forEach { $0.show(pictures) }

@@ -38,6 +38,9 @@ extension Checks {
         let t = Pet.shared.now; Pet.shared.say("Xin chào!"); Pet.shared.toggleBall()
         while Pet.shared.now - t < 2.5 { let a = (Pet.shared.now - t) * 3; CGWarpMouseCursorPosition(CGPoint(x: 520 + cos(a) * 380, y: 380 + sin(a * 1.3) * 220)); settle(0.016) }
         screen("chase")
+        CGWarpMouseCursorPosition(CGPoint(x: 820, y: 560)); settle(2)
+        for down in [true, false] { CGEvent(mouseEventSource: nil, mouseType: down ? .leftMouseDown : .leftMouseUp, mouseCursorPosition: CGPoint(x: 822, y: 562), mouseButton: .left)?.post(tap: .cghidEventTap); settle(0.03) }
+        for i in 0..<4 { settle(0.12); print("LIVE sparks", Pet.shared.sparks); screen("click\(i)") }
         print("PASS: live")
     }
 }
