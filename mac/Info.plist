@@ -12,6 +12,22 @@
     <key>CFBundleVersion</key><string>VERSION</string>
     <key>LSMinimumSystemVersion</key><string>MINIMUM</string>
     <key>LSUIElement</key><true/>
+    <key>NSLocalNetworkUsageDescription</key><string>MyCursorPet can hand a screenshot to your phone over the local network.</string>
+    <key>NSScreenCaptureUsageDescription</key><string>MyCursorPet reads the screen for screenshots, the magnifier and to stand in clear space.</string>
+    <key>CFBundleDocumentTypes</key>
+    <array><dict>
+        <key>CFBundleTypeName</key><string>MyCursorPet appearance pack</string>
+        <key>CFBundleTypeRole</key><string>Viewer</string>
+        <key>LSHandlerRank</key><string>Owner</string>
+        <key>LSItemContentTypes</key><array><string>dev.mycursorpet.petpack</string></array>
+    </dict></array>
+    <key>UTExportedTypeDeclarations</key>
+    <array><dict>
+        <key>UTTypeIdentifier</key><string>dev.mycursorpet.petpack</string>
+        <key>UTTypeDescription</key><string>MyCursorPet appearance pack</string>
+        <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+        <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>petpack</string></array></dict>
+    </dict></array>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

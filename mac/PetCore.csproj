@@ -14,7 +14,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../src/Cat.cs;../src/Fur.cs;../src/Surface.cs;../src/Characters.cs;../src/Posture.cs;../src/Pursuit.cs;../src/Footwork.cs;../src/Movement.cs;../src/Gestures.cs;../src/Kitten.cs;../src/Keyboard.cs;../src/Accents.cs;../src/IdleToys.cs;../src/Locale.cs;../src/LocaleExtended.cs" LinkBase="core" />
-    <Compile Include="../src/Renderer.cs;../src/MultiPet.cs;../src/Powers.cs;../src/SpaceGuard.cs;../src/YarnBall.cs;../src/CursorToys.cs;../src/CursorSuite.cs;../src/Effects.cs;../src/PetPack.cs;../src/CompanionTools.cs;../src/DailyStats.cs;../src/DonateInfo.cs;../src/SnipContracts.cs;../src/SnipStringsExtended.cs" LinkBase="app" />
+    <Compile Include="../src/Renderer.cs;../src/MultiPet.cs;../src/Powers.cs;../src/SpaceGuard.cs;../src/YarnBall.cs;../src/CursorToys.cs;../src/CursorSuite.cs;../src/Effects.cs;../src/PetPack.cs;../src/CompanionTools.cs;../src/DailyStats.cs;../src/DonateInfo.cs;../src/ScrollCapture.cs;../src/SnipContracts.cs;../src/SnipStringsExtended.cs" LinkBase="app" />
     <EmbeddedResource Include="../sounds/*.wav" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

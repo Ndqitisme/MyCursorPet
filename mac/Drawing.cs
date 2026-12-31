@@ -219,12 +219,23 @@ namespace System.Drawing
     }
 
     // Pixels that belong to somebody else, and the commands drawn on top of them.
-    internal sealed class Bitmap : IDisposable
+    public sealed class Bitmap : IDisposable
     {
-        public readonly Graphics Painter = new Graphics();
-        public Bitmap(int width, int height, int stride, PixelFormat format, IntPtr pixels) { Native.Attach(pixels, Painter); }
+        internal readonly Graphics Painter = new Graphics();
+        public readonly int Width, Height;
+        readonly int stride;
+        readonly IntPtr pixels;
+        public Bitmap(int width, int height, int stride, PixelFormat format, IntPtr pixels)
+        {
+            Width = width; Height = height;
+            this.stride = stride; this.pixels = pixels;
+            Native.Attach(pixels, Painter);
+        }
         public Bitmap(int width, int height, PixelFormat format) { throw new NotSupportedException(); }
-        public BitmapData LockBits(Rectangle area, ImageLockMode mode, PixelFormat format) { throw new NotSupportedException(); }
+        public BitmapData LockBits(Rectangle area, ImageLockMode mode, PixelFormat format)
+        {
+            return new BitmapData { Scan0 = pixels + area.Y * stride + area.X * 4, Stride = stride };
+        }
         public void UnlockBits(BitmapData data) { }
         public void Dispose() { }
     }
@@ -232,9 +243,9 @@ namespace System.Drawing
 
 namespace System.Drawing.Imaging
 {
-    internal enum PixelFormat { Format32bppPArgb }
-    internal enum ImageLockMode { WriteOnly }
-    internal sealed class BitmapData { public IntPtr Scan0; public int Stride; }
+    public enum PixelFormat { Format32bppPArgb, Format32bppArgb }
+    public enum ImageLockMode { ReadOnly, WriteOnly }
+    public sealed class BitmapData { public IntPtr Scan0; public int Stride; }
 }
 
 namespace System.Drawing.Drawing2D
@@ -362,3 +373,7 @@ namespace System.Drawing.Drawing2D
         public void Dispose() { }
     }
 }
+
+// Namespaces the shared files name at the top without needing anything from them here.
+namespace System.Drawing.Text { }
+namespace Microsoft.Win32 { }

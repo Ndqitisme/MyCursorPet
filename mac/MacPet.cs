@@ -139,6 +139,25 @@ internal static unsafe class MacPet
         return Utf8(value is string[] list ? index >= 0 && index < list.Length ? list[index] : "" : value as string);
     }
 
+    static Bitmap Wrap(nint pixels, int w, int h) { return new Bitmap(w, h, w * 4, System.Drawing.Imaging.PixelFormat.Format32bppArgb, pixels); }
+
+    // Two pictures of the same place while it is being scrolled. Answers how far the page moved, 0 when that is not certain;
+    // `fixedRows` gets the rows at the top and at the bottom that stayed where they were.
+    [UnmanagedCallersOnly(EntryPoint = "pet_scroll_shift")]
+    static int ScrollShift(nint before, nint after, int width, int height, int expected, int* fixedRows)
+    {
+        Bitmap a = Wrap(before, width, height), b = Wrap(after, width, height);
+        ScrollCaptureEngineV2.ScrollShift shift = ScrollCaptureEngineV2.FindScrollShift(a, b, expected);
+        // Repeating content can also line up downwards after the user scrolls back up.
+        if (shift.Delta > 0 && expected == 0 && ScrollCaptureEngineV2.FindScrollShift(b, a, 0).Score > shift.Score) shift.Delta = 0;
+        fixedRows[0] = shift.Header; fixedRows[1] = shift.Footer;
+        return shift.Delta;
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "pet_scroll_still")]
+    static int ScrollStill(nint before, nint after, int width, int height)
+    { return ScrollCaptureEngineV2.FramesIdenticalInContentBand(Wrap(before, width, height), Wrap(after, width, height)) ? 1 : 0; }
+
     // Everything that is asked for now and then rather than every frame.
     [UnmanagedCallersOnly(EntryPoint = "pet_ask")]
     static nint Ask(byte* question, byte* argument)

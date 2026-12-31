@@ -60,6 +60,10 @@ const PetLayer *pet_portrait(const PetOptions *options, int32_t side, double yaw
 int32_t pet_tint(const PetOptions *options);
 const PetLayer *pet_icon(int32_t kind, int32_t id, int32_t side, const PetOptions *options, int32_t accent, int32_t muted);
 
+// Long screenshots: how many rows the page moved between two pictures of it (0: not certain) and the rows at the top and bottom that did not.
+int32_t pet_scroll_shift(const void *before, const void *after, int32_t width, int32_t height, int32_t expected, int32_t *fixed_rows);
+int32_t pet_scroll_still(const void *before, const void *after, int32_t width, int32_t height);
+
 int32_t pet_count(void);
 int32_t pet_group(int32_t character);
 const char *pet_text(const char *field, int32_t index, int32_t language, int32_t snip);

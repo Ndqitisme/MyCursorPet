@@ -69,7 +69,11 @@ static class Native
         foreach (Dib image in images.Values) if (image.Pixels == pixels) return image;
         return null;
     }
-    public static void Attach(IntPtr pixels, Graphics painter) { At(pixels).Painter = painter; }
+    public static void Attach(IntPtr pixels, Graphics painter)
+    {
+        Dib image = At(pixels);
+        if (image != null) image.Painter = painter;
+    }
     public static void Attach(IntPtr pixels, List<SparkGpu> sparks)
     {
         Dib image = At(pixels);
