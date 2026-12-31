@@ -209,7 +209,6 @@ enum Checks {
 
 let arguments = CommandLine.arguments
 pet_start(Lettering.measure, readScreen) // before anything asks for a text
-if arguments.count == 3, arguments[1] == "--live" { NSApplication.shared.setActivationPolicy(.accessory); NSApplication.shared.finishLaunching(); Checks.live(arguments[2]); exit(0) } // temporary
 if arguments.count == 3, ["--test", "--gallery"].contains(arguments[1]) {
     NSApplication.shared.setActivationPolicy(.accessory)
     if arguments[1] == "--test" { Checks.run(arguments[2]) } else { Checks.gallery(arguments[2]) }
