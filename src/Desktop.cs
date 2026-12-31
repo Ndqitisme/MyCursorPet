@@ -166,6 +166,7 @@ partial class DesktopCat : Form
 
     // Stage 1-3 Suite Managers (created only when !test; zero overhead in headless --test!)
     ClipboardHistoryMonitor clipMonitor;
+    bool clipHistoryUsed; // recording starts the first time the history is opened, then with every start
     PetDropShelfForm dropShelf;
     SpotlightOverlay spotlight;
     LiveMagnifierOverlay magnifier;
@@ -336,6 +337,7 @@ partial class DesktopCat : Form
                 RegisterHotkey(id);
             }
         }
+        if (ok && id == Hotkeys.Clipboard && newKey != 0 && clipMonitor != null) clipMonitor.Listen();
         if (ok) SaveOptions();
         else
         {
@@ -852,6 +854,7 @@ partial class DesktopCat : Form
             if (ocrLines != "") roleLines += ocrLines + Environment.NewLine;
             if (hasSavedStudioPos)
                 roleLines += "studio_pos=" + savedStudioX.ToString(CultureInfo.InvariantCulture) + "," + savedStudioY.ToString(CultureInfo.InvariantCulture) + Environment.NewLine;
+            if (clipHistoryUsed) roleLines += "clip_history=1" + Environment.NewLine;
             roleLines += customSuite.SerializeLines();
             string body = String.IsNullOrEmpty(line2) && String.IsNullOrEmpty(line3) && String.IsNullOrEmpty(roleLines)
                 ? line1
@@ -1328,6 +1331,8 @@ partial class DesktopCat : Form
             if (!test)
             {
                 for (int id = 1; id <= Hotkeys.Last; id++) RegisterHotkey(id);
+                // A hotkey for the history is a choice to use it, also in settings saved before clip_history existed.
+                if (clipHistoryUsed || Hotkeys.Key(Hotkeys.Clipboard) != 0) clipMonitor.Listen();
                 StickyNoteManager.RestoreSavedNotes(lang);
                 if (!sysEventsHooked)
                 {
@@ -1531,6 +1536,11 @@ partial class DesktopCat : Form
                 savedStudioX = sx;
                 savedStudioY = sy;
             }
+            return true;
+        }
+        if (line.StartsWith("clip_history=", StringComparison.Ordinal))
+        {
+            clipHistoryUsed = line == "clip_history=1";
             return true;
         }
         return false;
@@ -2009,6 +2019,8 @@ partial class DesktopCat : Form
     void LaunchClipboardPopup()
     {
         if (clipMonitor == null || test || IsDisposed) return;
+        clipMonitor.Listen();
+        if (!clipHistoryUsed) { clipHistoryUsed = true; SaveOptions(); }
         var pop = new ClipboardPopupForm(clipMonitor, lang, Cursor.Position);
         TrackToolWindow(pop);
         pop.Show();
