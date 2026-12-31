@@ -168,7 +168,7 @@ final class StageModel: ObservableObject {
 }
 
 final class StageView: NSView {
-    private let sparks = SparkPainter.shared?.makeLayer(), pet = CALayer()
+    private let sparks = CALayer(), pet = CALayer()
     private var timer: Timer?, last = 0.0
     private let model = StageModel.shared
     override var isFlipped: Bool { true }
@@ -177,9 +177,7 @@ final class StageView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer!.masksToBounds = true
-        if let sparks { layer!.addSublayer(sparks) }
-        pet.anchorPoint = .zero
-        layer!.addSublayer(pet)
+        for l in [sparks, pet] { l.anchorPoint = .zero; layer!.addSublayer(l) }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect, .mouseEnteredAndExited], owner: self))
         setAccessibilityLabel(Core.text("StageTitle"))
     }
@@ -212,9 +210,10 @@ final class StageView: NSView {
         model.queued = ""; model.press = 0
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        pet.frame = bounds
-        pet.contents = Pixels.image(l[1])
-        if let sparks { sparks.frame = bounds; SparkPainter.shared?.draw(l[0], into: sparks) }
+        for (layer, part) in [(sparks, l[0]), (pet, l[1])] {
+            layer.frame = bounds
+            layer.contents = part.spark_count > 0 || part.pixels != nil ? Pixels.image(part) : nil
+        }
         CATransaction.commit()
     }
 }

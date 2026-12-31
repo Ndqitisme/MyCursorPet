@@ -1,6 +1,5 @@
 import AppKit
 import Metal
-import QuartzCore
 
 // Draws the powers with the shader of the Windows app: its HLSL text, reworded as Metal when the app starts.
 final class SparkPainter {
@@ -74,29 +73,7 @@ final class SparkPainter {
         encoder.endEncoding()
     }
 
-    // Into a layer on screen, in the same transaction that moves the layer.
-    func draw(_ l: PetLayer, into layer: CAMetalLayer) {
-        layer.drawableSize = CGSize(width: l.width, height: l.height)
-        guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return }
-        encode(l.sparks, Int(l.spark_count), origin: CGPoint(x: l.x, y: l.y), size: layer.drawableSize, to: drawable.texture, commands)
-        commands.commit()
-        commands.waitUntilScheduled()
-        drawable.present()
-    }
-
-    func makeLayer() -> CAMetalLayer {
-        let layer = CAMetalLayer()
-        layer.device = device
-        layer.pixelFormat = .bgra8Unorm
-        layer.isOpaque = false
-        layer.framebufferOnly = true
-        layer.presentsWithTransaction = true
-        layer.colorspace = Pixels.space
-        layer.anchorPoint = .zero
-        return layer
-    }
-
-    // Into a picture, for tests.
+    // A picture rather than a Metal layer, so that sparks and pet reach the screen in the same frame. The areas are small.
     func image(_ l: PetLayer) -> CGImage? {
         let w = Int(l.width), h = Int(l.height)
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)

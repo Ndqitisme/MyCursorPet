@@ -108,8 +108,9 @@ enum Pixels {
         CGContext(data: data, width: width, height: height, bitsPerComponent: 8, bytesPerRow: data == nil ? 0 : width * 4, space: space, bitmapInfo: bgra)!
     }
 
-    // The pixels of a layer of the core with its drawing commands on top.
+    // The sparks of a power, or the pixels of a layer of the core with its drawing commands on top.
     static func image(_ layer: PetLayer) -> CGImage {
+        if layer.spark_count > 0, let sparks = SparkPainter.shared?.image(layer) { return sparks }
         let w = max(1, Int(layer.width)), h = max(1, Int(layer.height))
         let g = context(w, h, UnsafeMutableRawPointer(mutating: layer.pixels))
         g.translateBy(x: 0, y: CGFloat(h))

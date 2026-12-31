@@ -152,7 +152,7 @@ enum Checks {
             guard i % 6 == 0 || i == 89 else { continue }
             g.setFillColor(NSColor(rgb: 0x2A3040).cgColor); g.fill(CGRect(origin: .zero, size: box.size))
             for l in layers {
-                guard let picture = l.spark_count > 0 ? SparkPainter.shared?.image(l) : Pixels.image(l) else { continue }
+                let picture = Pixels.image(l)
                 if l.spark_count > 0 { let r = PixelReader(picture); for y in 0..<r.height { for x in 0..<r.width where r[x, y] != 0 { lit += 1 } } }
                 g.draw(picture, in: CGRect(x: l.x - box.minX, y: box.maxY - l.y - l.height, width: l.width, height: l.height))
             }
