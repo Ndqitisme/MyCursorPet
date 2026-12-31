@@ -58,7 +58,7 @@ Bản Windows có vài chức năng mà phần mềm độc hại cũng hay dùn
 |---|---|---|---|
 | Đọc phím vừa gõ | Thú cưng gõ bàn phím theo bạn. Phím chỉ nằm trong bộ nhớ lúc vẽ, không lưu, không gửi đi | Mặc định bật, tắt tại **Studio → Cài đặt → Chung** | `KeySense.cs` |
 | Theo dõi Clipboard | Lịch sử Clipboard, giữ trong bộ nhớ, bỏ qua mục từ trình quản lý mật khẩu | Từ lần đầu bạn mở lịch sử hoặc gán phím tắt cho nó | `ProductivityTools.cs` |
-| Tiến trình thứ hai `--guard` | Trả con trỏ gốc cho Windows nếu ứng dụng bị tắt đột ngột | Khi đang thay con trỏ Windows, tự thoát theo ứng dụng | `Desktop.cs` |
+| Tiến trình thứ hai `--guard` | Trả con trỏ gốc cho Windows nếu ứng dụng bị tắt đột ngột. Nếu bạn tắt cả cây tiến trình, con trỏ trở lại ở lần mở ứng dụng hoặc đăng nhập sau | Khi đang thay con trỏ Windows, tự thoát theo ứng dụng | `Desktop.cs` |
 | Đọc điểm ảnh, chụp màn hình | Tránh che chữ và các công cụ chụp, quay, hút màu | Tránh che chữ mặc định bật; công cụ khi bạn mở | `SpaceGuard.cs`, `SnipOverlay.cs` |
 | Ẩn khỏi ảnh chụp màn hình | Thú cưng không lọt vào ảnh chụp và cuộc gọi | Mặc định bật, tắt được trong Studio | `Desktop.cs` |
 | Khởi động cùng Windows | Ghi một mục trong khóa `Run` của riêng tài khoản bạn | Khi bạn bật | `DesktopSense.cs` |
