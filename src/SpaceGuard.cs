@@ -565,7 +565,7 @@ sealed class SpaceGuard
     {
         if (stale) { stale = false; sheet = null; covered = 0; }
         if (area.Width < 4 * Cell || area.Height < 4 * Cell) return false;
-        int[] pixels = Grab(area);
+        int[] pixels = Page(area);
         if (pixels == null) return false;
         HashSet<int> own;
         lock (gate) own = new HashSet<int>(painted);
@@ -792,6 +792,9 @@ sealed class SpaceGuard
     }
 
     static int Light(int argb) { return (((argb >> 16) & 255) * 77 + ((argb >> 8) & 255) * 150 + (argb & 255) * 29) >> 8; }
+
+    // Replaced where the screen is not ours to read, as on a web page.
+    internal static Func<Rectangle, int[]> Page = Grab;
 
 #if !PETCORE
     static int[] Grab(Rectangle area)

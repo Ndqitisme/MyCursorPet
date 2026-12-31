@@ -11,7 +11,7 @@ Bản mới nhất ở trang [Releases](https://github.com/Ndqitisme/MyCursorPet
 | `MyCursorPet-…-windows-x64.zip` | Windows 10/11 64-bit | Đầy đủ: 42 nhân vật, bộ con trỏ Windows, năng lực GPU, Studio (20 ngôn ngữ) và 18 công cụ |
 | [`MyCursorPet-OCR-Pack-win-x64.zip`](https://github.com/Ndqitisme/MyCursorPet/releases/download/v1.2.0/MyCursorPet-OCR-Pack-win-x64.zip) | Gói mở rộng OCR (Tùy chọn, Windows x64) | Thư mục `ocr\` đặt sẵn ONNX Runtime + DBNet + EasyOCR `latin_g2` (134/134 chữ Việt) + `PP-OCRv4` Trung/Anh (SHA-256 `manifest.json`) |
 | `MyCursorPet-…-macos-universal.zip` | macOS 14 trở lên, Apple Silicon và Intel | 42 nhân vật, năng lực GPU, đội thú, Studio (20 ngôn ngữ) và 18 công cụ như bản Windows |
-| `MyCursorPet-…-web.zip` | Trang web | Thẻ nhúng thú cưng, 26 nhân vật |
+| `MyCursorPet-…-web.zip` | Trang web | Thẻ nhúng thú cưng và trang chơi thử (20 ngôn ngữ): 26 nhân vật, 28 động tác, né chữ, năng lực, âm thanh, bộ con trỏ, gói `.petpack` |
 
 - **Windows:** giải nén, sau đó mở `MyCursorPet.exe`. Nếu SmartScreen hiện cảnh báo, bấm **More info → Run anyway**.
 - **macOS:** giải nén, kéo `MyCursorPet.app` vào **Applications**, sau đó mở ứng dụng. Ở lần mở đầu, macOS chặn vì ứng dụng chưa đăng ký với Apple: vào **System Settings → Privacy & Security**, bấm **Open Anyway**. Điều khiển thú cưng bằng biểu tượng trên thanh menu.
@@ -138,17 +138,65 @@ Bản web dùng chung mã nhân vật, động tác và dựng hình 3D với b�
    <script src="/pet/pet.js" data-pet="solalion" data-scale="1" async></script>
    ```
 
-Mở `/pet/` để xem thử từng nhân vật và sao chép thẻ nhúng. Trang phải được mở qua `http://` hoặc `https://`, không mở trực tiếp tệp từ ổ đĩa.
+Mở `/pet/` để chơi thử: đổi nhân vật, diện mạo, 28 động tác, từng phản ứng, khả năng né chữ và các công cụ, sau đó sao chép thẻ nhúng ở mục **Nhúng**. Trang phải được mở qua `http://` hoặc `https://`, không mở trực tiếp tệp từ ổ đĩa.
+
+Để đặt cả bảng chơi thử vào một trang giới thiệu, dán khung sau vào chỗ muốn hiện:
+
+```html
+<iframe src="/pet/?pet=solalion" title="Chơi thử MyCursorPet" style="width:100%;height:760px;border:0" allow="autoplay; clipboard-write; compute-pressure" loading="lazy"></iframe>
+```
+
+Khung nhận thêm `tab` (`pets`, `actions`, `reactions`, `text`, `look`, `tools`) để mở sẵn một mục, `lang` (`vi`, `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `pt-BR`, `ru`, `id`, `th`, `it`, `tr`, `pl`, `nl`, `uk`, `ms`, `hi`), và `theme` (`light`, `dark`) khi trang chứa nó chỉ có một chế độ sáng tối; ví dụ `/pet/?pet=red-fox&tab=text&theme=light`. Trong khung, thú cưng chỉ chạy trong phạm vi của khung; muốn thú cưng chạy trên cả trang thì dùng thẻ `<script>` ở trên.
 
 | Thuộc tính | Giá trị |
 |---|---|
 | `data-pet` | `solalion` (mặc định), `paw-orange`, `paw-black`, `paw-white`, `paw-calico`, `paw-silver`, `paw-tabby`, `paw-siamese`, `santa-paws`, `red-fox`, `red-panda`, `coral-crab`, `golden-dog`, `capybara`, `penguin`, `voltpaw`, `emberfox`, `frostbun`, `bouldor`, `duskclaw`, `novahound`, `tideguin`, `bloompan`, `galewolf`, `pulsechip`, `prismbara` |
 | `data-scale` | Kích cỡ từ `0.4` đến `2`, mặc định `1` |
+| `data-squad` | Số thú cưng cùng ra: `1` (mặc định), `2`, `3` |
+| `data-volume` | Âm lượng từ `0` (mặc định, tắt tiếng) đến `100`. Trình duyệt chỉ cho phát tiếng sau khi người xem đã nhấp hoặc chạm vào trang |
+| `data-language` | Ngôn ngữ của bong bóng thoại và lời nhắc, cùng các mã như `lang` ở trên. Mặc định theo thuộc tính `lang` của trang |
+| `data-pack` | Địa chỉ một tệp `.petpack` xuất từ bản Windows hoặc trang chơi thử. Thuộc tính khác trên thẻ được ưu tiên hơn |
+| `data-cursor` | Con trỏ của trang: `none` (mặc định, giữ nguyên), `signature` (vật phẩm của nhân vật), `paw`, `dot`, `laser`, `fish`, `yarn`, `feather`, `mouse`, `sword`, `book`, `peach`, `carrot` |
+| `data-cursor-pack` | `on` (mặc định) hoặc `off`: đổi cả con trỏ liên kết, chữ, chờ, di chuyển, kéo cỡ, cấm, trợ giúp theo `data-cursor` |
+| `data-marker`, `data-marker-size` | Màu (`auto` hoặc `#RRGGBB`) và cỡ (`0`, `1`, `2`) của con trỏ `paw`, `dot` |
+| `data-power` | Năng lực: `auto` (mặc định), `none`, `lightning`, `fire`, `ice`, `quake`, `shadow`, `stars`, `water`, `nature`, `wind`, `solar`, `sonic`, `crystal` |
+| `data-toy` | Đồ chơi lúc rảnh: `any` (mặc định), `none`, `yarn`, `mouse`, `feather`, `fish` |
+| `data-shading`, `data-outline`, `data-variant` | Đổ bóng `soft`, `flat`, `velvet`; viền `auto`, `white`, `thin`, `none`; hoa văn `0`, `1`, `2` |
+| `data-fur`, `data-mark`, `data-eye` | Màu lông, vân, mắt: `auto` hoặc `#RRGGBB` |
+| `data-theme`, `data-opacity` | Màu len `0` vàng, `1` đỏ, `2` hổ phách; độ rõ từ `10` đến `100` |
+| `data-avoid-text`, `data-find-space` | `on` (mặc định) hoặc `off`: tránh che chữ, đứng vào chỗ trống |
+| `data-keyboard`, `data-music`, `data-sleep` | `on` (mặc định) hoặc `off`: gõ bàn phím theo người xem, nhún theo nhạc của trang, tự ngủ |
+| `data-clearance`, `data-glasses`, `data-bones` | `off` (mặc định) hoặc `on`: tránh che điểm bấm, đeo kính, hiện khung xương |
+| `data-context` | `on` (mặc định) hoặc `off`: đeo kính khi người xem đọc hoặc gõ mã nguồn, đổ mồ hôi khi pin từ 20% trở xuống hoặc máy quá tải |
+| `data-eye-rest`, `data-hydration` | `off` (mặc định) hoặc `on`: nhắc nghỉ mắt mỗi 20 phút, nhắc uống nước mỗi 45 phút |
+| `data-cursor-only`, `data-hotkeys` | `off` (mặc định) hoặc `on`: ẩn thú cưng nhưng giữ con trỏ; `Alt + X` để tạm dừng |
+| `data-reactions` | Tổng các phản ứng được bật, mặc định `511`; giá trị từng phản ứng ở `ReactionFlags` trong `src/Kitten.cs` |
 | `data-motion` | `always`: hiển thị cả trên thiết bị tắt hiệu ứng chuyển động. Mặc định thú cưng ẩn trên các thiết bị này |
 
-- **Nhân vật:** nhóm Chiikawa và Đẳng Cấp Thú Cưng không có trong bản web vì là hình tượng của bên thứ ba. Danh sách loại trừ nằm ở `excludedGroups` trong `web/WebPet.cs`.
-- **Chưa có trên web:** âm thanh, hiệu ứng năng lực của nhóm Anh hùng, bong bóng thoại và bảng Studio.
-- **Máy chủ:** trả tệp `.wasm` với kiểu `application/wasm` và bật nén. Tệp `.br` và `.gz` đã tạo sẵn; tải khoảng 1,8 MB khi nén Brotli, khoảng 8 MB khi không nén. Đặt `Cache-Control: no-cache` cho `pet.js`, `worker.js` và `_framework/dotnet.js` để bản mới có hiệu lực ngay.
+Trang có thể điều khiển thú cưng qua `window.MyCursorPet`, với cùng tên tùy chọn viết liền kiểu `avoidText`:
+
+```js
+const pet = await MyCursorPet.ready;
+pet.set({ pet: 'red-fox', volume: 60 });
+pet.act('backflip');              // tên 28 động tác: ActionKeys trong src/StudioWindow.cs
+pet.say('Tải ứng dụng ở đây nè!', 5);
+pet.throwYarn();                  // pet.putYarnAway() để cất
+pet.pause();                      // pet.resume() để tiếp tục
+await pet.pomodoro();             // bật hoặc tắt hẹn giờ tập trung 25 phút, nghỉ 5 phút
+await pet.useCursor(file);        // ảnh con trỏ riêng: .png, .gif, .cur, .ico, .ani
+await pet.importPack(file);       // tệp .petpack; pet.exportPack() trả về một Blob
+addEventListener('mycursorpet', e => console.log(e.detail.state));
+pet.stop();                       // gỡ thú cưng khỏi trang
+```
+
+- **Nhân vật:** 16 nhân vật nhóm Chiikawa và Đẳng Cấp Thú Cưng không có trong bản web vì là hình tượng của bên thứ ba mà dự án không có giấy phép. Gói `.petpack` dùng các nhân vật này vẫn mở được, thú cưng đang chọn được giữ lại. Danh sách loại trừ nằm ở `excludedGroups` trong `web/WebPet.cs`.
+- **Pin và mức tải:** đọc được trên Chrome và Edge, qua `https`; nơi khác phần này tự bỏ qua.
+- **Ngôn ngữ:** lời lấy từ `src/Locale.cs` lúc dựng; phần chỉ có trên web nằm ở `web/words/extra.json`.
+- **Né chữ:** trang web không được đọc điểm ảnh của chính mình, nên thú cưng hỏi trình duyệt vị trí các dòng chữ và hình ảnh rồi dùng cùng cách chọn chỗ đứng với bản Windows. Khung `<iframe>` được coi như một hình; ảnh nền đặt bằng CSS thì không nhìn thấy được. Thêm `data-pet-ignore` vào phần tử mà thú cưng được phép đứng lên.
+- **Riêng tư:** phím và vị trí chữ chỉ dùng để vẽ trong trình duyệt, không lưu và không gửi đi. Ở ô mật khẩu, ô thẻ và ô mã một lần, thú cưng gõ nhưng không hiện ký tự.
+- **Nhún theo nhạc:** chạy trên Chrome và Edge với nhạc và video của chính trang đó.
+- **Chỉ có trên Windows:** bộ công cụ màn hình (chụp, OCR, ghim, bảng vẽ, thước, kính lúp), phím tắt toàn cục và con trỏ ngoài trang web: trình duyệt không cho trang web làm những việc này.
+- **Máy chủ:** trả tệp `.wasm` với kiểu `application/wasm` và bật nén. Tệp `.br` và `.gz` đã tạo sẵn; tải khoảng 2 MB khi nén Brotli, khoảng 9 MB khi không nén; âm thanh chỉ tải khi được bật. Đặt `Cache-Control: no-cache` cho `pet.js`, `worker.js`, `power.js`, `pack.js`, `play.js`, `play.css`, `words/` và `_framework/dotnet.js` để bản mới có hiệu lực ngay.
 - **Trang có Content-Security-Policy:** cho phép `'wasm-unsafe-eval'` trong `script-src`.
 
 ## Bản macOS

@@ -2,99 +2,72 @@
 <html lang="vi">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MyCursorPet cho trang web</title>
-<meta name="description" content="Chọn nhân vật, xem thử và sao chép thẻ nhúng thú cưng theo con trỏ vào trang web.">
+<title>Chơi thử MyCursorPet</title>
+<meta name="description" content="Đổi thú cưng, thử 28 động tác và khả năng né chữ của MyCursorPet ngay trên trang web.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cg fill='%23c4581c'%3E%3Cellipse cx='16' cy='21' rx='8' ry='7'/%3E%3Ccircle cx='6' cy='14' r='3.4'/%3E%3Ccircle cx='12' cy='7.5' r='3.6'/%3E%3Ccircle cx='20' cy='7.5' r='3.6'/%3E%3Ccircle cx='26' cy='14' r='3.4'/%3E%3C/g%3E%3C/svg%3E">
-<style>
-  :root {
-    color-scheme: light dark;
-    --page: light-dark(#fbf8f4, #1b1816); --ink: light-dark(#2a211b, #f0e9e2); --soft: light-dark(#6d5f55, #b0a398);
-    --line: light-dark(#ddd3c9, #40382f); --accent: light-dark(#b24a12, #f39a5c); --on-accent: light-dark(#fff, #24150b);
-    --field: light-dark(#f1eae2, #26211d);
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.55 "Segoe UI", system-ui, sans-serif; }
-  main { max-width: 720px; margin: 0 auto; padding: 56px 24px 160px; }
-  h1 { font-size: 32px; line-height: 1.25; letter-spacing: -.01em; margin: 0 0 8px; }
-  h2 { font-size: 18px; margin: 40px 0 12px; }
-  p { margin: 0; color: var(--soft); max-width: 62ch; }
-  fieldset { border: 0; margin: 0 0 16px; padding: 0; }
-  legend { padding: 0 0 8px; font-size: 14px; color: var(--soft); }
-  .options { display: flex; flex-wrap: wrap; gap: 8px; }
-  label { position: relative; display: flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; transition: background-color .15s, border-color .15s; }
-  label:hover { border-color: var(--accent); }
-  label:has(:checked) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-  label:has(:focus-visible), button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  input { position: absolute; opacity: 0; }
-  pre { margin: 0 0 12px; padding: 16px; border-radius: 8px; background: var(--field); font: 14px/1.6 Consolas, ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-  button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; cursor: pointer; }
-  button:active { transform: scale(.97); }
-  #copied { margin-left: 12px; color: var(--soft); }
-  .top-links { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin-bottom: 12px; }
-  .top-links h1 { margin: 0; }
-  .support-link { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font-size: 14px; font-weight: 600; text-decoration: none; white-space: nowrap; flex-shrink: 0; transition: border-color .15s, color .15s; }
-  .support-link:hover { border-color: var(--accent); color: var(--accent); }
-  .support-link:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-</style>
-<main>
-  <div class="top-links">
-    <h1>Nhúng thú cưng vào trang web</h1>
-    <a class="support-link" href="donate.html">Ủng hộ dự án</a>
-  </div>
-  <p>Di chuyển, nhấp, kéo hoặc cuộn chuột trên trang này để xem thú cưng phản ứng.</p>
-  <form>
-    <h2>Nhân vật</h2>
-    <div id="pets"></div>
-    <h2>Kích cỡ</h2>
-    <div class="options" id="sizes"></div>
-  </form>
-  <h2>Thẻ nhúng</h2>
-  <p style="margin-bottom:12px">Sao chép thẻ này vào trước <code>&lt;/body&gt;</code> của trang cần hiển thị thú cưng.</p>
-  <pre id="tag"></pre>
-  <button type="button" id="copy">Sao chép thẻ</button><span id="copied" role="status"></span>
-</main>
-<script>
-  const groups = {
-    'Mèo': { 'paw-orange': 'Mèo Cam', 'paw-black': 'Mèo Đen', 'paw-white': 'Mèo Trắng', 'paw-calico': 'Mèo Tam Thể', 'paw-silver': 'Mèo Vằn Bạc', 'paw-tabby': 'Mèo Mướp', 'paw-siamese': 'Mèo Xiêm', 'santa-paws': 'Mèo Noel' },
-    'Hoang dã': { 'red-fox': 'Cáo Đỏ', 'red-panda': 'Gấu Trúc Đỏ', 'coral-crab': 'Cua Đỏ', 'golden-dog': 'Chó Golden', 'capybara': 'Capybara', 'penguin': 'Chim Cánh Cụt' },
-    'Anh hùng': {
-      'voltpaw': 'Voltpaw (Sét)', 'emberfox': 'Emberfox (Lửa)', 'frostbun': 'Frostbun (Băng)',
-      'bouldor': 'Bouldor (Địa chấn)', 'duskclaw': 'Duskclaw (Bóng tối)', 'novahound': 'Novahound (Tinh tú)',
-      'tideguin': 'Tideguin (Thủy)', 'bloompan': 'Bloompan (Hoa)', 'galewolf': 'Galewolf (Gió)',
-      'solalion': 'Solalion (Mặt trời)', 'pulsechip': 'Pulsechip (Sóng âm)', 'prismbara': 'Prismbara (Pha lê)'
-    },
-  };
-  const sizes = [['0.7', 'Nhỏ'], ['1', 'Vừa'], ['1.4', 'Lớn']];
-  const query = new URLSearchParams(location.search);
-  const pet = query.get('pet') ?? 'solalion', scale = query.get('scale') ?? '1';
-  const option = (name, value, text, current) =>
-    `<label><input type="radio" name="${name}" value="${value}"${value === current ? ' checked' : ''}>${text}</label>`;
-  const $ = id => document.getElementById(id);
-  $('pets').innerHTML = Object.entries(groups).map(([title, pets]) =>
-    `<fieldset><legend>${title}</legend><div class="options">${Object.entries(pets).map(([k, t]) => option('pet', k, t, pet)).join('')}</div></fieldset>`).join('');
-  $('sizes').innerHTML = sizes.map(([k, t]) => option('scale', k, t, scale)).join('');
-  // A reload, unlike a form submit, keeps the scroll position; focus is put back by hand.
-  document.forms[0].addEventListener('change', e => {
-    history.replaceState(null, '', '?' + new URLSearchParams(new FormData(e.currentTarget)));
-    sessionStorage.changed = e.target.name;
-    location.reload();
-  });
-  if (sessionStorage.changed) document.querySelector(`[name=${sessionStorage.changed}]:checked`)?.focus({ preventScroll: true });
+<link rel="stylesheet" href="play.css">
 
-  $('tag').textContent = `<script src="${new URL('pet.js', location).pathname}" data-pet="${pet}" data-scale="${scale}" async><\/script>`;
-  $('copy').onclick = async () => {
-    try {
-      await navigator.clipboard.writeText($('tag').textContent);
-      $('copied').textContent = 'Đã sao chép thẻ nhúng.';
-    } catch {
-      getSelection().selectAllChildren($('tag'));
-      $('copied').textContent = 'Nhấn Ctrl+C để sao chép thẻ đang được chọn.';
+<header>
+  <p class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="16" cy="21" rx="8" ry="7"/><circle cx="6" cy="14" r="3.4"/><circle cx="12" cy="7.5" r="3.6"/><circle cx="20" cy="7.5" r="3.6"/><circle cx="26" cy="14" r="3.4"/></svg>
+    MyCursorPet <span id="version"></span>
+  </p>
+  <nav>
+    <select id="language" hidden></select>
+    <a href="donate.html" id="support" data-text="TabSupport">Ủng hộ</a>
+    <button type="button" id="sound" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5V5.5L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="off" d="m16 9.5 5 5m0-5-5 5"/></svg>
+      <span data-text="SoundToggleLabel">Âm thanh</span>
+    </button>
+    <a class="get" href="https://github.com/Ndqitisme/MyCursorPet/releases/latest" target="_blank" rel="noopener" data-text="get">Tải ứng dụng</a>
+  </nav>
+</header>
+
+<main id="stage">
+  <section id="hello">
+    <h1 id="name">MyCursorPet</h1>
+    <p id="hint" role="status"></p>
+    <p class="tools"><button type="button" class="plain" id="show" aria-pressed="false" data-text="ShowcaseBtn"></button><button type="button" class="plain" id="yarn"></button><button type="button" class="plain" id="random" data-text="RandomCoat"></button></p>
+    <p id="keys"></p>
+  </section>
+
+  <section id="desk" hidden>
+    <article class="sheet" data-sample="0" tabindex="0"></article>
+    <pre class="sheet" data-sample="1" tabindex="0" hidden><span data-text="comment"></span>
+function findSpot(page, cursor) {
+  let best = null, bestCost = Infinity;
+  for (const spot of page.spots) {
+    if (spot.touches(cursor)) continue;
+    const busy = page.textUnder(spot);
+    const far = spot.distanceTo(cursor) / 300;
+    const cost = busy + 0.06 * far;
+    if (cost &lt; bestCost) {
+      best = spot;
+      bestCost = cost;
     }
-  };
+  }
+  return best;
+}</pre>
+    <div class="sheet" data-sample="2" tabindex="0" hidden><table></table></div>
+    <label class="note"><span data-text="type"></span>
+      <textarea rows="5" spellcheck="false"></textarea>
+    </label>
+  </section>
+</main>
 
-  // This page exists to show the pet, so it runs even where the device turns animations off.
-  const embed = document.createElement('script');
-  embed.src = 'pet.js';
-  Object.assign(embed.dataset, { pet, scale, motion: 'always' });
-  document.body.append(embed);
-</script>
+<div id="dock">
+  <div role="tablist" id="tabs"></div>
+  <div role="tabpanel" id="panel-pets" aria-labelledby="tab-pets"></div>
+  <div role="tabpanel" id="panel-actions" aria-labelledby="tab-actions" hidden></div>
+  <div role="tabpanel" id="panel-reactions" aria-labelledby="tab-reactions" hidden></div>
+  <div role="tabpanel" id="panel-text" aria-labelledby="tab-text" hidden></div>
+  <div role="tabpanel" id="panel-look" aria-labelledby="tab-look" hidden></div>
+  <div role="tabpanel" id="panel-tools" aria-labelledby="tab-tools" hidden></div>
+  <div role="tabpanel" id="panel-embed" aria-labelledby="tab-embed" hidden></div>
+</div>
+
+<div id="drop" hidden></div>
+<input type="file" id="file" hidden>
+
+<script src="play.js"></script>
+</html>

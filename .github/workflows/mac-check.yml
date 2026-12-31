@@ -6,14 +6,17 @@ concurrency: { group: mac-check, cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
   mac:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-15, macos-15-intel, macos-26] }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - run: swiftc -typecheck -swift-version 5 -target arm64-apple-macos14.0 -import-objc-header mac/PetCore.h mac/*.swift
       - uses: actions/setup-dotnet@v4
         with: { global-json-file: global.json }
       - run: |
-          arch -x86_64 /usr/bin/true >/dev/null 2>&1 || sudo softwareupdate --install-rosetta --agree-to-license
+          [ "$(uname -m)" = x86_64 ] || arch -x86_64 /usr/bin/true >/dev/null 2>&1 || sudo softwareupdate --install-rosetta --agree-to-license
           export GALLERY="$PWD/shots"
           bash mac/build.sh 1.3.6
       - if: always()
@@ -33,10 +36,21 @@ jobs:
           kill $pid; ls -t ~/Library/Logs/DiagnosticReports | head; cat shots/app.log
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: shots, path: shots }
+        with: { name: 'shots-${{ matrix.os }}', path: shots }
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - shell: powershell
         run: .\build.ps1 -Test
+  web:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: global.json }
+      - shell: powershell
+        run: |
+          dotnet workload install wasm-tools
+          if ($LASTEXITCODE) { exit 1 }
+          .\web\build.ps1
