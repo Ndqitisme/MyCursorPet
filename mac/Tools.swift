@@ -18,9 +18,9 @@ struct ColorView: View {
             RoundedRectangle(cornerRadius: 10).fill(Color(rgb: color)).frame(height: 54).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(skin.border))
             ForEach(ColorText.all(color), id: \.self) { t in
                 HStack {
-                    Text(t).font(.system(size: 13, design: .monospaced)).textSelection(.enabled)
+                    Text(t).font(.system(size: 13, design: .monospaced)).lineLimit(1).textSelection(.enabled)
                     Spacer()
-                    Chip(label: copied == t ? Core.snip("CopiedShort") : Core.snip("PinMenuCopy"), symbol: "doc.on.doc", on: copied == t) { Clip.copy(t); copied = t }.fixedSize()
+                    Chip(label: copied == t ? Core.snip("CopiedShort") : local("Chép", "Copy"), symbol: "doc.on.doc", on: copied == t) { Clip.copy(t); copied = t }.fixedSize()
                 }
             }
             HStack(spacing: 5) {
@@ -192,6 +192,7 @@ final class Shelf: NSView, NSDraggingSource {
         panel!.orderFrontRegardless()
         needsDisplay = true
     }
+    func hold(_ urls: [URL]) { files += urls.filter { !files.contains($0) }; needsDisplay = true }
     @objc func close() { panel?.orderOut(nil) }
     @objc func clear() { files = []; needsDisplay = true }
 
@@ -241,7 +242,7 @@ final class Shelf: NSView, NSDraggingSource {
         defer { needsDisplay = true }
         let p = i.draggingPasteboard
         if let urls = p.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
-            files += urls.filter { !files.contains($0) }
+            hold(urls)
         } else if let image = (p.readObjects(forClasses: [NSImage.self])?.first as? NSImage)?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
             let f = FileManager.default.temporaryDirectory.appendingPathComponent("MyCursorPet_\(UUID().uuidString.prefix(8)).png")
             guard (try? Pixels.png(image).write(to: f)) != nil else { return false }

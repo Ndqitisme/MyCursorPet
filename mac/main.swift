@@ -29,6 +29,7 @@ enum Checks {
     }
 
     static func tools() {
+        check(Core.spoken("Copy (Ctrl+C) with Ctrl or Alt on Windows") == "Copy (⌘C) with Control or Command on macOS", Core.spoken("Copy (Ctrl+C) with Ctrl or Alt on Windows"))
         check(ColorText.all(0xEA7E36) == ["#EA7E36", "rgb(234, 126, 54)", "hsl(24, 81%, 56%)"], "\(ColorText.all(0xEA7E36))")
         check(Notes.task("- [x] a")?.done == true && Notes.task("[ ] b")?.text == "b" && Notes.task("c") == nil, "tasks in notes")
         let note = Note(text: "[ ] Việc\nx", theme: 1, frame: CGRect(x: 1, y: 2, width: 3, height: 4))
@@ -136,25 +137,28 @@ enum Checks {
         print(String(format: "PASS: %d characters, %d frames, %.2f ms per frame", Core.count, frames, spent / Double(frames) * 1000))
     }
 
-    // A walk across an imagined screen with everything on it, and how many pixels the power lit.
+    // A walk across an imagined screen with everything on it: the moment when the power lit the most, and how many pixels that was.
     static func scene(_ power: Int, squad: Int) -> (image: CGImage, lit: Int) {
-        let s = Settings.shared, k = 2.0, box = CGRect(x: 500, y: 300, width: 1000, height: 640), g = Pixels.context(Int(box.width), Int(box.height))
-        g.setFillColor(NSColor(rgb: 0x2A3040).cgColor); g.fill(CGRect(origin: .zero, size: box.size))
+        let s = Settings.shared, box = CGRect(x: 500, y: 300, width: 1000, height: 640), g = Pixels.context(Int(box.width), Int(box.height))
         pet_screens([0, 0, 2880, 1800, 0, 50, 2880, 1650], 1)
         pet_forget()
         s.power = power; s.squad = squad
-        var o = s.options, count = Int32(0), layers: UnsafePointer<PetLayer>?, lit = 0
-        for i in 0..<50 {
-            var input = PetInput(time: 500 + Double(power) * 10 + Double(i) * 0.02, dt: 0.02, x: 700 + Double(i) * 9, y: 620 + sin(Double(i) / 6) * 50, dpi: k, music: 0, buttons: 0, clicks: i == 44 ? 1 : 0, wheel: 0, side_wheel: 0, pointer: 0, key: 0, volume: 0, now: Int32(PetMouseUsed), key_text: nil)
+        var o = s.options, best: (image: CGImage, lit: Int)?
+        for i in 0..<90 {
+            var input = PetInput(time: 500 + Double(power) * 10 + Double(i) * 0.02, dt: 0.02, x: 700 + Double(min(i, 50)) * 9, y: 620 + sin(Double(i) / 6) * 50, dpi: 2, music: 0, buttons: 0, clicks: i % 30 == 20 ? 1 : 0, wheel: 0, side_wheel: 0, pointer: 0, key: 0, volume: 0, now: Int32(PetMouseUsed), key_text: nil)
+            var count = Int32(0), lit = 0
             pet_step(&o, &input)
-            layers = pet_layers(&count)
+            let layers = UnsafeBufferPointer(start: pet_layers(&count), count: Int(count))
+            guard i % 6 == 0 || i == 89 else { continue }
+            g.setFillColor(NSColor(rgb: 0x2A3040).cgColor); g.fill(CGRect(origin: .zero, size: box.size))
+            for l in layers {
+                guard let picture = l.spark_count > 0 ? SparkPainter.shared?.image(l) : Pixels.image(l) else { continue }
+                if l.spark_count > 0 { let r = PixelReader(picture); for y in 0..<r.height { for x in 0..<r.width where r[x, y] != 0 { lit += 1 } } }
+                g.draw(picture, in: CGRect(x: l.x - box.minX, y: box.maxY - l.y - l.height, width: l.width, height: l.height))
+            }
+            if lit >= best?.lit ?? 0 { best = (g.makeImage()!, lit) }
         }
-        for l in UnsafeBufferPointer(start: layers, count: Int(count)) {
-            guard let i = l.spark_count > 0 ? SparkPainter.shared?.image(l) : Pixels.image(l) else { continue }
-            if l.spark_count > 0 { let r = PixelReader(i); for y in 0..<r.height { for x in 0..<r.width where r[x, y] != 0 { lit += 1 } } }
-            g.draw(i, in: CGRect(x: l.x - box.minX, y: box.maxY - l.y - l.height, width: l.width, height: l.height))
-        }
-        return (g.makeImage()!, lit)
+        return best!
     }
 
     static func gallery(_ folder: String) {
@@ -190,6 +194,10 @@ enum Checks {
         }
         paint("clipboard", CGSize(width: 380, height: 460), { let c = ClipboardHistory.shared; c.add(Clipping(text: "Xin chào", image: nil, png: nil)); c.add(Clipping(text: "https://example.com", image: nil, png: nil)); return ClipboardView() }())
         paint("colors", CGSize(width: 320, height: 290), ColorView(color: 0xEA7E36))
+        Shelf.shared.toggle(); Shelf.shared.hold([URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/etc/hosts")]); settle(0.4); shoot("shelf", Shelf.shared); Shelf.shared.close()
+        let share = LocalShare(Pixels.png(Pins.card("QR")), "png"); share.start(); settle(1)
+        paint("share", CGSize(width: 340, height: 480), ShareView(share: share, data: Data(), ext: "png"))
+        paint("history", CGSize(width: 760, height: 540), { for t in ["Một", "Hai"] { CaptureStore.keep(Pins.card(t)) }; return HistoryView() }())
         paint("draw", nil, DrawingBar(model: SnipModel()))
         let words = WordsModel(Pins.card("Xin chào từ thú cưng\nHello 2026")); words.read(); settle(3)
         paint("words", CGSize(width: 780, height: 460), WordsView(m: words))

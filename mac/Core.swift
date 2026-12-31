@@ -6,9 +6,15 @@ import SwiftUI
 enum Core {
     static func text(_ field: String, _ index: Int = 0) -> String { text(field, index, language: Settings.shared.language) }
     static func text(_ field: String, _ index: Int = 0, language: Int) -> String {
-        String(cString: pet_text(field, Int32(index), Int32(language), 0))
+        spoken(String(cString: pet_text(field, Int32(index), Int32(language), 0)))
     }
-    static func snip(_ field: String) -> String { String(cString: pet_text(field, 0, Int32(Settings.shared.language), 1)) }
+    static func snip(_ field: String) -> String { spoken(String(cString: pet_text(field, 0, Int32(Settings.shared.language), 1))) }
+    // The shared texts name keys and parts of Windows.
+    static func spoken(_ s: String) -> String {
+        guard s.contains("Ctrl") || s.contains("Alt") || s.contains("Windows") || s.contains("D3D11") else { return s }
+        return [("Ctrl ?\\+ ?Alt ?\\+ ?", "⌃⌥"), ("Ctrl ?\\+ ?(?=[A-Z])", "⌘"), ("(?<![A-Za-z])Ctrl(?![A-Za-z])", "Control"), ("(?<![A-Za-z])Alt ?\\+", "⌃⌥ +"), ("(?<![A-Za-z])Alt(?![A-Za-z])", "Command"), ("Windows", "macOS"), ("D3D11", "Metal")]
+            .reduce(s) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
+    }
     @discardableResult static func ask(_ question: String, _ argument: Any = "") -> String { String(cString: pet_ask(question, "\(argument)")) }
     static func numbers(_ question: String, _ argument: Any = "") -> [Int] { ask(question, argument).split(separator: ",").compactMap { Int($0) } }
 
