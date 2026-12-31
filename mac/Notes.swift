@@ -3,7 +3,11 @@ import SwiftUI
 
 // Sticky notes. A line that starts with "[ ]" is a task; ticking it makes the pet celebrate.
 struct Note: Codable, Identifiable {
-    var id = UUID(), text: String, theme = 0, frame: CGRect, onTop = true
+    var id = UUID()
+    var text: String
+    var theme = 0
+    var frame: CGRect
+    var onTop = true
 }
 
 final class Notes {

@@ -12,7 +12,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - run: swiftc -typecheck -swift-version 5 -target arm64-apple-macos14.0 -import-objc-header mac/PetCore.h mac/*.swift
+      - run: swiftc -emit-object -wmo -o /tmp/all.o -swift-version 5 -target arm64-apple-macos14.0 -import-objc-header mac/PetCore.h mac/*.swift
       - uses: actions/setup-dotnet@v4
         with: { global-json-file: global.json }
       - run: |
