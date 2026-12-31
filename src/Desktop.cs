@@ -166,6 +166,7 @@ partial class DesktopCat : Form
 
     // Stage 1-3 Suite Managers (created only when !test; zero overhead in headless --test!)
     ClipboardHistoryMonitor clipMonitor;
+    bool clipHistoryUsed; // recording starts the first time the history is opened, then with every start
     PetDropShelfForm dropShelf;
     SpotlightOverlay spotlight;
     LiveMagnifierOverlay magnifier;
@@ -336,6 +337,7 @@ partial class DesktopCat : Form
                 RegisterHotkey(id);
             }
         }
+        if (ok && id == Hotkeys.Clipboard && newKey != 0 && clipMonitor != null) clipMonitor.Listen();
         if (ok) SaveOptions();
         else
         {
@@ -428,6 +430,7 @@ partial class DesktopCat : Form
             CursorToys.Restore();
             return;
         }
+        StartGuard();
         if (!CursorToys.Apply(cursorToy, coat, customCursorPath, fullCursorPack, studioTheme, customSuite, test, markerRgb, markerSizeStep))
         {
             cursorToy = CursorToys.Default;
@@ -851,6 +854,7 @@ partial class DesktopCat : Form
             if (ocrLines != "") roleLines += ocrLines + Environment.NewLine;
             if (hasSavedStudioPos)
                 roleLines += "studio_pos=" + savedStudioX.ToString(CultureInfo.InvariantCulture) + "," + savedStudioY.ToString(CultureInfo.InvariantCulture) + Environment.NewLine;
+            if (clipHistoryUsed) roleLines += "clip_history=1" + Environment.NewLine;
             roleLines += customSuite.SerializeLines();
             string body = String.IsNullOrEmpty(line2) && String.IsNullOrEmpty(line3) && String.IsNullOrEmpty(roleLines)
                 ? line1
@@ -1327,6 +1331,8 @@ partial class DesktopCat : Form
             if (!test)
             {
                 for (int id = 1; id <= Hotkeys.Last; id++) RegisterHotkey(id);
+                // A hotkey for the history is a choice to use it, also in settings saved before clip_history existed.
+                if (clipHistoryUsed || Hotkeys.Key(Hotkeys.Clipboard) != 0) clipMonitor.Listen();
                 StickyNoteManager.RestoreSavedNotes(lang);
                 if (!sysEventsHooked)
                 {
@@ -1530,6 +1536,11 @@ partial class DesktopCat : Form
                 savedStudioX = sx;
                 savedStudioY = sy;
             }
+            return true;
+        }
+        if (line.StartsWith("clip_history=", StringComparison.Ordinal))
+        {
+            clipHistoryUsed = line == "clip_history=1";
             return true;
         }
         return false;
@@ -2008,6 +2019,8 @@ partial class DesktopCat : Form
     void LaunchClipboardPopup()
     {
         if (clipMonitor == null || test || IsDisposed) return;
+        clipMonitor.Listen();
+        if (!clipHistoryUsed) { clipHistoryUsed = true; SaveOptions(); }
         var pop = new ClipboardPopupForm(clipMonitor, lang, Cursor.Position);
         TrackToolWindow(pop);
         pop.Show();
@@ -4989,20 +5002,20 @@ partial class DesktopCat : Form
         }
     }
 
-    // Started through a launcher that exits, so the watchdog has no live parent and survives "End process tree" (taskkill /T).
-    static void StartGuard()
+    bool guardStarted;
+
+    // A plain child process that waits for this one to end, then gives Windows its own cursors back. It runs only once
+    // the cursors are about to change. Ending the whole process tree ends it too: the next start restores them instead.
+    void StartGuard()
     {
+        if (guardStarted) return;
+        guardStarted = true;
         try
         {
             using (var self = Process.GetCurrentProcess())
-                SpawnHidden(Application.ExecutablePath, "--guard-launch " + self.Id);
+            using (Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--guard " + self.Id) { UseShellExecute = false })) { }
         }
         catch (Exception) { }
-    }
-
-    static void SpawnHidden(string exe, string arguments)
-    {
-        using (Process.Start(new ProcessStartInfo(exe, arguments) { UseShellExecute = false, CreateNoWindow = true })) { }
     }
 
     static int RunGuard(int parentPid)
@@ -5036,11 +5049,6 @@ partial class DesktopCat : Form
             try { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
             catch (EntryPointNotFoundException) { SetProcessDPIAware(); }
 
-            if (args.Length == 2 && args[0] == "--guard-launch")
-            {
-                SpawnHidden(Application.ExecutablePath, "--guard " + args[1]);
-                return 0;
-            }
             if (args.Length == 2 && args[0] == "--guard")
                 return RunGuard(int.Parse(args[1], CultureInfo.InvariantCulture));
 
@@ -5062,7 +5070,6 @@ partial class DesktopCat : Form
                     showEvt.Set();
                     return 0;
                 }
-                if (!test) StartGuard();
 
                 DailyStats.ReadOnly = test;
                 Application.EnableVisualStyles();
