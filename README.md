@@ -1,6 +1,6 @@
 # MyCursorPet 3D
 
-Thú cưng 3D đồng hành cùng con trỏ chuột trên Windows, macOS và trang web, kèm bộ tiện ích màn hình đầy đủ trên Windows.
+Thú cưng 3D đồng hành cùng con trỏ chuột trên Windows, macOS và trang web, kèm bộ tiện ích màn hình trên Windows và macOS.
 
 ## Tải về
 
@@ -10,7 +10,7 @@ Bản mới nhất ở trang [Releases](https://github.com/Ndqitisme/MyCursorPet
 |---|---|---|
 | `MyCursorPet-…-windows-x64.zip` | Windows 10/11 64-bit | Đầy đủ: 42 nhân vật, bộ con trỏ Windows, năng lực GPU, Studio (20 ngôn ngữ) và 18 công cụ |
 | [`MyCursorPet-OCR-Pack-win-x64.zip`](https://github.com/Ndqitisme/MyCursorPet/releases/download/v1.2.0/MyCursorPet-OCR-Pack-win-x64.zip) | Gói mở rộng OCR (Tùy chọn, Windows x64) | Thư mục `ocr\` đặt sẵn ONNX Runtime + DBNet + EasyOCR `latin_g2` (134/134 chữ Việt) + `PP-OCRv4` Trung/Anh (SHA-256 `manifest.json`) |
-| `MyCursorPet-…-macos-universal.zip` | macOS 14 trở lên, Apple Silicon và Intel | Thú cưng: 42 nhân vật, đủ động tác, tránh che chữ, âm thanh, 5 kích cỡ, 20 ngôn ngữ |
+| `MyCursorPet-…-macos-universal.zip` | macOS 14 trở lên, Apple Silicon và Intel | 42 nhân vật, năng lực GPU, đội thú, Studio (20 ngôn ngữ) và 18 công cụ như bản Windows |
 | `MyCursorPet-…-web.zip` | Trang web | Thẻ nhúng thú cưng và trang chơi thử (20 ngôn ngữ): 26 nhân vật, 28 động tác, né chữ, năng lực, âm thanh, bộ con trỏ, gói `.petpack` |
 
 - **Windows:** giải nén, sau đó mở `MyCursorPet.exe`. Nếu SmartScreen hiện cảnh báo, bấm **More info → Run anyway**.
@@ -201,10 +201,24 @@ pet.stop();                       // gỡ thú cưng khỏi trang
 
 ## Bản macOS
 
-Ứng dụng AppKit gốc trong `mac/`, dùng chung lõi 3D ở `src/` (biên dịch thành thư viện native). Không cần quyền Trợ năng hay Giám sát nhập liệu.
+Ứng dụng AppKit và SwiftUI gốc trong `mac/`, dùng chung lõi 3D, hành vi, năng lực, đội thú và 20 ngôn ngữ ở `src/` (biên dịch thành thư viện native), nên thú cưng cư xử như trên Windows.
 
-- **Có:** 42 nhân vật, đuổi theo con trỏ trên nhiều màn hình, phản ứng khi bấm (lọc click-on-release chống đập nhầm khi bôi đen hay kéo viền cửa sổ), giữ yên 0,5 giây để vờn bóng len 1,2 giây, đứng né con trỏ chữ (công tắc **Tránh che chữ** đủ 20 ngôn ngữ trên thanh menu), cuộn chuột, đồ chơi khi rảnh, âm thanh, tạm dừng.
-- **Chưa có:** đổi con trỏ hệ thống, hiệu ứng năng lực của nhóm Anh hùng, bong bóng thoại, bảng Studio và bộ công cụ màn hình.
+- **Thú cưng:** 42 nhân vật, Look Studio (đổ bóng, viền, hoa văn, màu lông, màu mắt), 12 năng lực vẽ bằng Metal, đội thú 1–3 con, 28 động tác, 9 công tắc phản ứng, tiếng bước chân, bóng len kéo ném, đồ chơi khi rảnh, bàn phím gõ theo bạn, bong bóng thoại, tránh che chữ và tìm chỗ trống để đứng, nhảy theo nhạc.
+- **Studio:** 6 tab, 3 chủ đề sáng/tối, sân khấu 3D, tìm 20 ngôn ngữ, sửa 13 phím tắt, xuất/nhập `.petpack` dùng chung với Windows, tab Ủng hộ kèm VietQR.
+- **Công cụ:** chụp màn hình bắt cửa sổ với 15 kiểu chú thích và kính lúp 6×, chụp cuộn, quay GIF, ghim ảnh và chữ, lịch sử chụp, chia sẻ QR qua LAN và webhook, nhận dạng chữ (Apple Vision, chạy trên máy), dịch khi bạn đồng ý, hút màu, thước pixel, lịch sử Clipboard, giỏ thả tệp, vẽ lên màn hình, đèn rọi, kính lúp, hiện phím bấm, ghi chú checklist, Pomodoro, nhắc nghỉ mắt và uống nước.
+- **Phím tắt:** thay `Alt` hay `Ctrl + Alt` của Windows bằng `⌃⌥` (Control + Option), giữ nguyên chữ cái: `⌃⌥P` Studio, `⌃⌥S` chụp, `⌃⌥X` tạm dừng… Đổi trong **Studio → Cài đặt → Phím tắt**.
+- **Quyền:** thú cưng chạy không cần quyền nào. macOS chỉ hỏi khi bạn dùng tới:
+
+  | Quyền | Cần cho |
+  |---|---|
+  | Ghi màn hình | Chụp, GIF, nhận dạng chữ, hút màu, thước, kính lúp, tìm chỗ trống, nhảy theo nhạc |
+  | Giám sát đầu vào | Hiện đúng phím bạn gõ trên bàn phím của thú cưng và ở công cụ hiện phím bấm |
+  | Trợ năng | Tự cuộn khi chụp cuộn, tự dán từ lịch sử Clipboard, né dòng đang gõ |
+
+- **macOS không cho làm, nên không có:**
+  - Thay con trỏ của cả hệ thống, bộ con trỏ 14 vai trò, tệp `.ani`/`.cur` và trình sửa điểm bấm: không có giao diện công khai nào để đổi con trỏ của ứng dụng khác. Món đồ của thú cưng đi kèm ngay cạnh con trỏ thay cho việc này.
+  - Gói OCR Tầng 2: là thư viện DLL của Windows. Apple Vision đọc được tiếng Việt, Trung, Nhật, Hàn mà không cần cài thêm.
+  - Xoay tròn khi con trỏ báo bận và nhận biết cửa sổ quản trị (UAC): macOS không cho ứng dụng biết con trỏ đang bận, và không có loại cửa sổ kia.
 - **Tự dựng & kiểm định Universal 2 kiến trúc (`arm64` + `x86_64`):** (cần macOS, .NET SDK 10 và Xcode Command Line Tools): `bash mac/build.sh` tạo `dist/mac/MyCursorPet.app`, kiểm bắt buộc `lipo -verify_arch arm64 x86_64`, `codesign --verify --deep --strict`, chạy tự kiểm cả native lẫn lát Intel qua Rosetta và kiểm chứng lại chữ ký sau khi nén/giải nén `ditto`.
 
 ## Phát hành phiên bản mới
@@ -291,11 +305,22 @@ src/
   TrayCatMenu.cs       Menu khay hệ thống bo góc tai mèo per-pixel alpha (5 nhóm nhân vật)
   app.manifest         Khai báo PerMonitorV2 DPI awareness
 sounds/                15 tệp âm thanh WAV nhúng vào tệp thực thi khi biên dịch
-mac/                   Ứng dụng macOS: App.swift (cửa sổ, thanh menu), MacPet.cs (cầu nối lõi), build.sh
+mac/                   Ứng dụng macOS, dựng bằng build.sh
+  MacPet.cs / PetCore.h  Cầu nối giữa lõi C# và Swift
+  MacStage.cs          Vòng dựng hình của Desktop.cs cho macOS: thú cưng, đội thú, năng lực, bóng len
+  Drawing.cs / Windows.cs Thay System.Drawing và cửa sổ Windows để mã trong src/ chạy nguyên vẹn
+  main.swift / App.swift Điểm vào, tự kiểm tra (--test), thanh menu
+  Pet.swift / Canvas.swift / Sparks.swift Cửa sổ trong suốt, vẽ lại lệnh của lõi, năng lực bằng Metal
+  Senses.swift / Pointer.swift Con trỏ, phím, âm lượng, pin, toàn màn hình, nhạc đang phát
+  Studio.swift / StudioTabs.swift Bảng điều khiển Studio 6 tab
+  Hotkeys.swift / Core.swift 13 phím tắt, cài đặt và quyền
+  Snip.swift / Marks.swift / Shot.swift Chụp màn hình, chú thích, hút màu, thước
+  Record.swift / Words.swift / Pins.swift GIF và chụp cuộn, nhận dạng chữ và dịch, ghim, lịch sử và chia sẻ
+  Tools.swift / Present.swift / Notes.swift Clipboard, giỏ tệp, sửa ảnh, trình chiếu, ghi chú
 web/
   WebPet.cs            Cầu nối lõi cho trình duyệt
-  PetFrame.cs          Dựng từng khung hình từ mã lõi trong src/, dùng chung với bản macOS
-  Drawing.cs           Thay System.Drawing bằng danh sách lệnh vẽ, dùng chung với bản macOS
+  PetFrame.cs          Dựng từng khung hình từ mã lõi trong src/
+  Drawing.cs           Thay System.Drawing bằng danh sách lệnh vẽ
   wwwroot/             pet.js (thẻ nhúng), worker.js (chạy nền), index.html (trang xem thử), donate.html (trang ủng hộ)
   build.ps1            Dựng dist\web
 build.ps1              Kịch bản biên dịch một lệnh bằng csc.exe
@@ -330,9 +355,9 @@ MyCursorPet 3D được phát triển độc lập và phát hành miễn phí. 
 
 ## English
 
-**MyCursorPet 3D** is a 3D pet that follows your cursor on Windows, macOS (14+, Apple Silicon and Intel) and web pages. Get it from [Releases](https://github.com/Ndqitisme/MyCursorPet/releases/latest). The Windows edition described below also includes a full cursor pack and a screen utility suite; it is written in C# 5 and compiled into a single ~2 MB `.exe` with zero external DLLs, zero SDK installs, and zero extra Registry writes (built directly with Windows' built-in `.NET Framework 4.x` `csc.exe`).
+**MyCursorPet 3D** is a 3D pet that follows your cursor on Windows, macOS (14+, Apple Silicon and Intel) and web pages. Get it from [Releases](https://github.com/Ndqitisme/MyCursorPet/releases/latest). The macOS edition has the same pets, powers, squad, Studio and screen tools (shortcuts use `⌃⌥` instead of `Alt`; text recognition uses Apple Vision); macOS does not let an app replace the system pointer, so the cursor pack exists on Windows only. The Windows edition described below is written in C# 5 and compiled into a single ~2 MB `.exe` with zero external DLLs, zero SDK installs, and zero extra Registry writes (built directly with Windows' built-in `.NET Framework 4.x` `csc.exe`).
 
-- **42 Real-Time 3D Pets & Look Studio:** 5 character groups (Cats, Chiikawa, Secret Life of Pets, 12 Superheroes, and 6 Wild animals: Red Fox, Red Panda, Coral Crab, Golden Retriever, Zen Capybara with Yuzu, Emperor Penguin), real-time shading modes (`Soft 3D` / `Flat` / `Velvet`), 4 outline styles (`Auto` / `Sticker` / `Thin` / `Off`), **3 procedural coat pattern variants** across all 42 characters (with 3 yaw-synced rotatable mini-portraits), custom fur, mark & eye colors, Direct3D 11 HLSL GPU elemental powers (`Hardware → WARP → GDI+`), 28 procedural 3D gestures, accurate click-point paw lunge & gentle step-back, smooth double-click chaining, drag/resize click-on-release guard & 0.5s stationary hold-to-yarn gesture, a little keyboard the pet types on along with you (right key, right character, put away when the mouse moves; characters stay hidden in password boxes, nothing is stored or sent), standing clear of text & window-edge drags (also available on macOS with zero Accessibility/Input Monitoring permissions and verified Universal `arm64` + `x86_64` packaging), **9 granular Reaction toggles** (including 0-KB RAM-synthesized PCM16 **Soft Footsteps** across 5 species weight groups), Showcase loop, **Companion Squad (1–3 pets, default 1, configured in Studio → Settings → General)** with calm stationary micro-glance & double-take relay, and portable `.petpack` v2 presets.
+- **42 Real-Time 3D Pets & Look Studio:** 5 character groups (Cats, Chiikawa, Secret Life of Pets, 12 Superheroes, and 6 Wild animals: Red Fox, Red Panda, Coral Crab, Golden Retriever, Zen Capybara with Yuzu, Emperor Penguin), real-time shading modes (`Soft 3D` / `Flat` / `Velvet`), 4 outline styles (`Auto` / `Sticker` / `Thin` / `Off`), **3 procedural coat pattern variants** across all 42 characters (with 3 yaw-synced rotatable mini-portraits), custom fur, mark & eye colors, Direct3D 11 HLSL GPU elemental powers (`Hardware → WARP → GDI+`), 28 procedural 3D gestures, accurate click-point paw lunge & gentle step-back, smooth double-click chaining, drag/resize click-on-release guard & 0.5s stationary hold-to-yarn gesture, a little keyboard the pet types on along with you (right key, right character, put away when the mouse moves; characters stay hidden in password boxes, nothing is stored or sent), standing clear of text & window-edge drags, **9 granular Reaction toggles** (including 0-KB RAM-synthesized PCM16 **Soft Footsteps** across 5 species weight groups), Showcase loop, **Companion Squad (1–3 pets, default 1, configured in Studio → Settings → General)** with calm stationary micro-glance & double-take relay, and portable `.petpack` v2 presets.
 - **Full 14-Role Windows Cursor Pack:** 36 character signature props, customizable `Paw Print` & `Dot` markers (color + `S / M / L` sizes), pure C# `.ani` encoder & `GIF → ANI` converter, 6× interactive Hotspot Editor, non-intrusive scroll indicator, `Safe Click Spot` clearance toggle, and automatic cursor-restore watchdog (`--guard`).
 - **18 Desktop Capture, Productivity & Presentation Tools:** Multi-monitor DWM window-snap screenshot tool with a minimalist WeChat/Zalo-style single-row vector toolbar (Light/Dark, Per-Monitor DPI, 20 languages, 0-Select-button flow), 15-mode non-destructive vector annotator (4K-cached Brush Mosaic, Gaussian blur, redaction, curved Bezier arrows, step numbers, IME-ready inline text), live-preview scrolling capture with automatic manual-scroll fallback, pin-to-screen floating images with built-in OCR/Translate, GIF89a recorder, offline LAN QR sharing, two-tier offline OCR (built-in Tier 1 Windows OCR with dark-mode & CJK cleanup + interactive text selection overlay, plus optional manual drop-in Tier 2 Neural OCR), opt-in inline translation, drag-and-drop file shelf, color picker, edge-snap pixel ruler, clipboard history, live screen draw, spotlight, live magnifier, presentation keystroke/click HUD, music beat dance, Pomodoro/eye-rest/hydration companion, and sticky checklist notes.
 - **Optional Tier 2 Offline Neural OCR (`ocr\` folder — manual drop-in, zero auto-download):** To keep `MyCursorPet.exe` ~2 MB lightweight for everyone, advanced offline Vietnamese (full stacked diacritics) and Chinese OCR is an optional companion folder ([`MyCursorPet-OCR-Pack-win-x64.zip`](https://github.com/Ndqitisme/MyCursorPet/releases/download/v1.2.0/MyCursorPet-OCR-Pack-win-x64.zip), attached to release 1.2.0) checked in priority order: **(1)** `<AppDir>\ocr\` next to `MyCursorPet.exe` (portable) → **(2)** `%LocalAppData%\MyCursorPet\ocr\`. Supports **Layout A (Recommended — ONNX Dual Pipeline):** `onnxruntime.dll` (x64, ORT API `>= 10`), `ch_PP-OCRv4_det_infer.onnx` (or `det.onnx`), plus `latin_g2.onnx` (or `itext-EasyOCR-latin_g2.onnx` / `rec_latin.onnx`) + `latin_g2_dict.txt` (or `latin_dict.txt`) and/or `ch_PP-OCRv4_rec_infer.onnx` (or `rec_ch.onnx`) + `ppocr_keys_v1.txt`; or **Layout B (Fallback — Tesseract 5 Native):** `tesseract50.dll` (or `libtesseract-5.dll` + companion `leptonica*.dll`) and `tessdata\vie.traineddata` (plus optional `chi_sim`/`chi_tra`/`eng`), with optional `manifest.json` (`{ "files": [ { "path": "onnxruntime.dll", "size": ..., "sha256": "..." } ] }`) or `sha256sums.txt` SHA-256 verification (must cover the active runtime DLL whenever present). Click **Open OCR Folder** inside the OCR panel, place the files, and click **Rescan Pack** for instant hot-reload without restarting.

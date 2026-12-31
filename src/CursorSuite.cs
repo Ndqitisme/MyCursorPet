@@ -142,6 +142,7 @@ internal sealed class CustomCursorSuite
 // GIF->ANI Converter, and .ani Hotspot Patcher (zero external DLLs).
 internal static class AniCursorEncoder
 {
+#if !PETCORE // Windows only
     const uint IMAGE_CURSOR = 2;
     const uint LR_LOADFROMFILE = 0x00000010;
     const int MaxGifFrames = 60;
@@ -362,6 +363,7 @@ internal static class AniCursorEncoder
         bw.Write((byte)tag[0]); bw.Write((byte)tag[1]); bw.Write((byte)tag[2]); bw.Write((byte)tag[3]);
     }
 
+#endif
     public static bool IsAniFileBytes(byte[] data)
     {
         return data != null && data.Length >= 12 &&
@@ -376,6 +378,7 @@ internal static class AniCursorEncoder
                (data[4] == '7' || data[4] == '9') && data[5] == 'a';
     }
 
+#if !PETCORE
     // Patches all embedded .cur ICONDIRENTRY hotspot coordinates inside a RIFF/ACON .ani byte buffer.
     public static byte[] PatchAniHotspot(byte[] raw, int hotXPermille, int hotYPermille)
     {
@@ -733,6 +736,7 @@ internal static class AniCursorEncoder
             try { Directory.Delete(tmpDir, true); } catch (Exception) { }
         }
     }
+#endif
 }
 
 // Harmonized renderer for all 13 Windows OCR_* cursor roles + auto-generated variants from user custom images.
@@ -769,6 +773,7 @@ internal static class CursorRoleRenderer
         light = Color.FromArgb(255, Math.Min(255, r + 62), Math.Min(255, g + 62), Math.Min(255, b + 62));
     }
 
+#if !PETCORE
     public static Color SampleDominantAccent(Bitmap bmp, Color fallback)
     {
         if (bmp == null) return fallback;
@@ -1219,6 +1224,7 @@ internal static class CursorRoleRenderer
         CursorToys.SnapHotspotToOpaque(bmp, ref hotX, ref hotY);
         return bmp;
     }
+#endif
 }
 
 // Click-through layered scroll direction indicator owned strictly by DesktopCat's VSync render thread.
@@ -1472,6 +1478,7 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
             g.FillEllipse(db, dotX - 2.6f, 24f - 2.6f, 5.2f, 5.2f);
     }
 
+#if !PETCORE
     public static void RunSelfTest()
     {
         using (var b = new Bitmap(36, 48, PixelFormat.Format32bppPArgb))
@@ -1487,6 +1494,7 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
         }
     }
 
+#endif
     public void Dispose()
     {
         if (disposed) return;
@@ -1497,6 +1505,7 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
     }
 }
 
+#if !PETCORE
 // Interactive 6x Zoomed Hotspot Picker & 6-Role Custom Cursor Suite Editor Dialog (.ani / .gif / .cur / .ico / .png)
 internal sealed class CustomCursorEditorDialog : Form
 {
@@ -2069,3 +2078,4 @@ internal sealed class CustomCursorEditorDialog : Form
         if (disposing) { fBold.Dispose(); fSmall.Dispose(); }
     }
 }
+#endif

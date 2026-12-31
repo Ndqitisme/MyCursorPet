@@ -281,6 +281,7 @@ sealed class PomodoroManager
     }
 }
 
+#if !PETCORE
 // ===================== ITEM 15: QUICK STICKY NOTES & MINI CHECKLIST (GPU FIREWORKS!) =====================
 sealed class StickyNoteData
 {
@@ -875,3 +876,4 @@ sealed class StickyNoteForm : Form
         if (disposing) { fHdr.Dispose(); fBody.Dispose(); fChk.Dispose(); }
     }
 }
+#endif

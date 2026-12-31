@@ -12,6 +12,7 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
+#if !PETCORE
 // V2 Scrolling Capture Engine + Live Stitch Preview Session UI.
 // Strictly C# 5 (.NET Framework 4.x csc.exe /warn:4 /unsafe), zero naming collisions with legacy ScrollingCaptureEngine.
 
@@ -395,6 +396,7 @@ static class ScrollCaptureLocale
     }
 }
 
+#endif
 public static class ScrollCaptureEngineV2
 {
     public const int MaxFrames = 80;
@@ -402,6 +404,7 @@ public static class ScrollCaptureEngineV2
     public const double TopStickyIgnoreRatio = 0.22;
     public const double BottomStickyIgnoreRatio = 0.12;
 
+#if !PETCORE
     const uint MOUSEEVENTF_WHEEL = 0x0800;
 
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, int dx, int dy, int data, UIntPtr extra);
@@ -463,6 +466,7 @@ public static class ScrollCaptureEngineV2
         }
     }
 
+#endif
     // Compares the active scrolling content band [22%, 88%) while ignoring sticky headers, sticky footers, and scrollbars.
     public static unsafe bool FramesIdenticalInContentBand(Bitmap top, Bitmap next)
     {
@@ -805,6 +809,7 @@ public static class ScrollCaptureEngineV2
         return true;
     }
 
+#if !PETCORE
     // Places the new rows under the old ones. The join sits above anything pinned to the bottom of the
     // region, so a sticky footer appears once, at the end. Rows past maxHeight are dropped from the end.
     public static Bitmap StitchVertical(Bitmap top, Bitmap next, ScrollShift shift, int maxHeight)
@@ -1113,8 +1118,10 @@ public static class ScrollCaptureEngineV2
                 "Potential GDI handle leak detected: before={0}, after={1}",
                 gdiBefore, gdiAfter));
     }
+#endif
 }
 
+#if !PETCORE
 // Click-through hollow border strictly outside captureRect so interior pixels remain 100% untouched.
 sealed class ScrollRegionBorderForm : Form
 {
@@ -2928,3 +2935,4 @@ public sealed class ScrollCaptureSessionForm : Form
         base.Dispose(disposing);
     }
 }
+#endif

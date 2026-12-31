@@ -503,6 +503,7 @@ static class PetPackManager
         return r;
     }
 
+#if !PETCORE
     public static void RunSelfTest()
     {
         string dir = Path.Combine(Path.GetTempPath(), "MyCursorPet_PackTest_" + Guid.NewGuid().ToString("N"));
@@ -852,4 +853,5 @@ static class PetPackManager
             pin.Free();
         }
     }
+#endif
 }

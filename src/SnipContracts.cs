@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using Microsoft.Win32;
 
+#if !PETCORE
 // Phase 0 Shared Contracts for MyCursorPet Snip V2, Vector Annotation V2,
 // Scrolling Capture V2, and Two-Tier Offline OCR (Tier 1 WinRT + Tier 2 Manual Drop-In Pack).
 // Strictly C# 5 compatible (.NET Framework 4.x csc.exe /warn:4 /unsafe) with zero naming collisions
@@ -987,6 +988,7 @@ public sealed class ScrollCaptureCallbacks
 }
 
 // ===================== 5. 20-LANGUAGE LOCALIZATION HELPER =====================
+#endif
 
 public sealed partial class SnipUiStrings
 {
@@ -1957,6 +1959,7 @@ public sealed partial class SnipUiStrings
     }
 }
 
+#if !PETCORE
 public static class SnipContractsSelfTest
 {
     public static void Run()
@@ -2023,3 +2026,4 @@ public static class SnipContractsSelfTest
             throw new InvalidOperationException(tag + " TooltipShortcut contrast < 4.5");
     }
 }
+#endif

@@ -932,6 +932,7 @@ static class MultiPetSquad
         return members[(idx + slot) % members.Length];
     }
 
+#if !PETCORE
     static int[] CaptureArgbSnapshot(Bitmap bmp, int side)
     {
         int[] copy = new int[side * side];
@@ -1161,4 +1162,5 @@ static class MultiPetSquad
             surfaceFx.RunSurfaceSelfTest();
         }
     }
+#endif
 }

@@ -35,6 +35,7 @@ internal static class CursorToys
     public const int PawPrint  = 13; // Customizable paw-print precision marker
     public const int Count     = 14;
 
+#if !PETCORE // Windows only
     const uint OCR_NORMAL      = 32512;
     const uint OCR_IBEAM       = 32513;
     const uint OCR_WAIT        = 32514;
@@ -1008,6 +1009,7 @@ internal static class CursorToys
         finally { bmp.UnlockBits(bd); }
     }
 
+#endif
     internal static float MarkerScaleForStep(int markerSizeStep)
     {
         if (markerSizeStep <= 0) return 0.76f;
@@ -1015,6 +1017,7 @@ internal static class CursorToys
         return 1.0f;
     }
 
+#if !PETCORE
     static void ResolvePropHotspot(PropKind pk, int size, out int hotX, out int hotY)
     {
         if (pk == PropKind.FlameOrb)
@@ -1170,6 +1173,7 @@ internal static class CursorToys
         return bmp;
     }
 
+#endif
     public static void DrawToyIcon(Graphics g, RectangleF r, int toyId, int coatId, bool darkBg, Bitmap customThumb, bool forCursor = false, int markerRgb = -1, int markerSizeStep = 1)
     {
         float s = Math.Min(r.Width, r.Height);
