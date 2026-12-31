@@ -57,14 +57,14 @@ final class SparkPainter {
                 .replacingOccurrences(of: "q.shape.", with: "qshape.")
     }
 
-    private func encode(_ sparks: UnsafePointer<Float>, _ count: Int, origin: CGPoint, size: CGSize, to texture: MTLTexture, _ commands: MTLCommandBuffer) {
+    private func encode(_ sparks: UnsafePointer<Float>?, _ count: Int, origin: CGPoint, size: CGSize, to texture: MTLTexture, _ commands: MTLCommandBuffer) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = texture
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         pass.colorAttachments[0].storeAction = .store
         let encoder = commands.makeRenderCommandEncoder(descriptor: pass)!
-        if count > 0, let buffer = device.makeBuffer(bytes: sparks, length: count * 48, options: .storageModeShared) {
+        if count > 0, let sparks, let buffer = device.makeBuffer(bytes: sparks, length: count * 48, options: .storageModeShared) {
             var view = View(x: Float(origin.x), y: Float(origin.y), width: Float(size.width), height: Float(size.height))
             encoder.setRenderPipelineState(pipeline)
             encoder.setVertexBytes(&view, length: 16, index: 0)
