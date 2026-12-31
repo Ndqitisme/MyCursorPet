@@ -438,7 +438,7 @@ function keepPace() {
   last = now;
   if (gap > 250) return; // the first frame after a rest
   pace += (gap - pace) * .05;
-  if (pace > 28 && detail > .25) { detail /= 2; pace = 16; }
+  if (pace > 28 && detail > .5) { detail /= 2; pace = 16; }
 }
 
 function open() {
