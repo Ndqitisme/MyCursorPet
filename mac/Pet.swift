@@ -64,10 +64,11 @@ final class Overlay {
             seen.insert(id)
             var fresh = false
             // The power has a layer before its first spark, and only a Metal layer can show sparks.
-            if p.layer.spark_count > 0, let old = layers[id], !(old is CAMetalLayer) { old.removeFromSuperlayer(); layers[id] = nil }
+            if Pet.plainSparks, let old = layers[id], old is CAMetalLayer { old.removeFromSuperlayer(); layers[id] = nil }
+            if !Pet.plainSparks, p.layer.spark_count > 0, let old = layers[id], !(old is CAMetalLayer) { old.removeFromSuperlayer(); layers[id] = nil }
             let layer = layers[id] ?? {
                 fresh = true
-                let l: CALayer = p.layer.spark_count > 0 ? SparkPainter.shared?.makeLayer() ?? CALayer() : CALayer()
+                let l: CALayer = p.layer.spark_count > 0 && !Pet.plainSparks ? SparkPainter.shared?.makeLayer() ?? CALayer() : CALayer()
                 l.anchorPoint = .zero
                 panel.contentView!.layer!.addSublayer(l)
                 layers[id] = l
@@ -77,7 +78,8 @@ final class Overlay {
             layer.zPosition = CGFloat(z)
             layer.opacity = Float(p.layer.opacity)
             layer.frame = p.frame.offsetBy(dx: -screen.minX, dy: -screen.minY)
-            if let metal = layer as? CAMetalLayer { if fresh || p.layer.changed != 0 { SparkPainter.shared?.draw(p.layer, into: metal) } }
+            if Pet.plainSparks, p.layer.spark_count > 0 { layer.contents = SparkPainter.shared?.image(p.layer) }
+            else if let metal = layer as? CAMetalLayer { if fresh || p.layer.changed != 0 { SparkPainter.shared?.draw(p.layer, into: metal) } }
             else if let image = p.image { layer.contents = image }
         }
         for (id, layer) in layers where !seen.contains(id) { layer.isHidden = true; layer.contents = nil }
@@ -243,6 +245,7 @@ final class Pet {
     }
 
     var sparks = "" // temporary
+    static var plainSparks = false
     private func show(_ layers: UnsafeBufferPointer<PetLayer>) {
         var kept: [Int64: CGImage] = [:], ballFrame: CGRect?
         let pictures = layers.map { l -> (layer: PetLayer, frame: CGRect, image: CGImage?) in
@@ -255,7 +258,7 @@ final class Pet {
             return (l, frame, image)
         }
         images = kept
-        sparks = layers.map { "\($0.id):\($0.spark_count):\($0.changed)" }.joined(separator: " ")
+        sparks = layers.map { "\($0.id):\($0.spark_count):\($0.changed)@\(Int($0.x)),\(Int($0.y)) \(Int($0.width))x\(Int($0.height))" }.joined(separator: " ")
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         overlays.forEach { $0.show(pictures) }
