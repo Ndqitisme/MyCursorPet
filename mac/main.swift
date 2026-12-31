@@ -78,6 +78,10 @@ enum Checks {
         check(ruler.left == 0 && ruler.right == 400 && ruler.top == 0 && ruler.bottom == 40, "ruler: \(ruler)")
         let gif = CGImageSourceCreateWithData(GifRecorder.encode([look(0), look(300), look(600)]) as CFData, nil)!
         check(CGImageSourceGetCount(gif) == 3, "GIF frames")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("mycursorpet-test.gif")
+        try! GifRecorder.encode([look(0), look(300)]).write(to: file)
+        let moving = Animation(file.path)
+        check(moving.frames.count == 2 && moving.frame(at: 0.05) === moving.frames[0] && moving.frame(at: 0.15) === moving.frames[1] && Animation("/none").frame(at: 1) == nil, "animated pointer: \(moving.ends)")
     }
 
     // Lines of blocks that never repeat.

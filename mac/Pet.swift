@@ -147,7 +147,7 @@ final class Pet {
     static let shared = Pet()
     let senses = Senses(), sounds = Sounds()
     private let ball = BallCatcher()
-    private var overlays: [Overlay] = [], images: [Int64: CGImage] = [:], ownImage: (path: String, image: CGImage)?
+    private var overlays: [Overlay] = [], images: [Int64: CGImage] = [:], own: Animation?
     private var last = 0.0, buttons = 0, clicks = 0, wheel = 0.0, sideWheel = 0.0, rest = Int32(0), lastMouse = CGPoint.zero, moved = false, tickAt = 0.0
     private var monitors: [Any] = []
     private(set) var desktop = Desktop.look()
@@ -259,9 +259,32 @@ final class Pet {
         ball.follow(ballFrame)
     }
 
+    // The user's own picture; a GIF moves.
     private func toyImage() -> CGImage? {
         let path = Settings.shared.toyImage
-        if ownImage?.path != path { ownImage = NSImage(contentsOfFile: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil).map { (path, $0) } }
-        return ownImage?.image
+        if own?.path != path { own = Animation(path) }
+        return own?.frame(at: now)
+    }
+}
+
+struct Animation {
+    let path: String, frames: [CGImage], ends: [Double]
+    init(_ path: String) {
+        self.path = path
+        let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil)
+        var frames: [CGImage] = [], ends: [Double] = [], time = 0.0
+        for i in 0..<min(120, source.map(CGImageSourceGetCount) ?? 0) {
+            guard let f = CGImageSourceCreateImageAtIndex(source!, i, nil) else { continue }
+            let all = CGImageSourceCopyPropertiesAtIndex(source!, i, nil) as? [CFString: Any], gif = all?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+            let delay = gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double ?? 0
+            time += delay < 0.011 ? 0.1 : delay // what browsers do with files that ask for no delay
+            frames.append(f); ends.append(time)
+        }
+        self.frames = frames; self.ends = ends
+    }
+    func frame(at time: Double) -> CGImage? {
+        guard frames.count > 1 else { return frames.first }
+        let t = time.truncatingRemainder(dividingBy: ends.last!)
+        return frames[ends.firstIndex { t < $0 } ?? 0]
     }
 }
