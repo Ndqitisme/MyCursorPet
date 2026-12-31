@@ -17,23 +17,27 @@ jobs:
         with: { global-json-file: global.json }
       - run: |
           [ "$(uname -m)" = x86_64 ] || arch -x86_64 /usr/bin/true >/dev/null 2>&1 || sudo softwareupdate --install-rosetta --agree-to-license
-          export GALLERY="$PWD/shots"
           bash mac/build.sh 1.3.6
       - if: always()
         run: |
           mkdir -p shots; cp dist/mac/*.png shots/ || true
           app=dist/mac/MyCursorPet.app/Contents/MacOS/MyCursorPet
           [ -x $app ] || exit 0
-          defaults write dev.mycursorpet.desktop.mac language -int 0
-          defaults write dev.mycursorpet.desktop.mac squad -int 3
-          defaults write dev.mycursorpet.desktop.mac power -int 3
-          defaults write dev.mycursorpet.desktop.mac hideInCapture -bool false
+          $app --gallery shots || true
+          b=dev.mycursorpet.desktop.mac
+          defaults write $b language -int 0; defaults write $b squad -int 3; defaults write $b power -int 3; defaults write $b hideInCapture -bool false; defaults write $b toy -int 8
+          cat > /tmp/move.swift <<'S'
+          import CoreGraphics
+          import Foundation
+          for i in 0..<(Int(CommandLine.arguments[1])!) { let t = Double(i) / 60; CGWarpMouseCursorPosition(CGPoint(x: 620 + cos(t * 1.7) * 330, y: 400 + sin(t * 2.3) * 190)); usleep(16000) }
+          S
+          swiftc -O /tmp/move.swift -o /tmp/move
           $app > shots/app.log 2>&1 & pid=$!
-          sleep 8; screencapture -x shots/desktop.png || true
-          ps -o %cpu,rss,etime -p $pid | tee shots/ps.txt
-          open -a "$PWD/dist/mac/MyCursorPet.app"; sleep 5; screencapture -x shots/studio-live.png || true
-          kill -0 $pid; ps -o %cpu,rss,etime -p $pid | tee -a shots/ps.txt
-          kill $pid; ls -t ~/Library/Logs/DiagnosticReports | head; cat shots/app.log
+          sleep 4; /tmp/move 400 & sleep 5; ps -o %cpu,rss,etime -p $pid; screencapture -x shots/live-running.png
+          wait %2 || true; sleep 1; screencapture -x shots/live-still.png; sleep 20; ps -o %cpu,rss,etime -p $pid; top -l 2 -pid $pid -stats cpu,mem | tail -1
+          open -a "$PWD/dist/mac/MyCursorPet.app"; sleep 5; screencapture -x shots/live-studio.png || true
+          kill -0 $pid; ps -o %cpu,rss,etime -p $pid
+          kill $pid; cat shots/app.log
       - if: always()
         run: sleep 6; bash .github/workflows/mac-check.sh
   windows:

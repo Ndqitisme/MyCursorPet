@@ -28,8 +28,6 @@ codesign --force --sign - "$out/MyCursorPet.app"
 lipo "$app/Frameworks/PetCore.dylib" -verify_arch arm64 x86_64
 lipo "$app/MacOS/MyCursorPet" -verify_arch arm64 x86_64
 codesign --verify --deep --strict "$out/MyCursorPet.app"
-if [ -n "${GALLERY:-}" ]; then "$app/MacOS/MyCursorPet" --gallery "$GALLERY"; fi
-
 "$app/MacOS/MyCursorPet" --test "$out/characters.png"
 if [ "$(uname -m)" = "arm64" ]; then
   if arch -x86_64 /usr/bin/true >/dev/null 2>&1; then
