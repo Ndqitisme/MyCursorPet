@@ -18,7 +18,7 @@
     <Compile Include="..\src\Cat.cs;..\src\Fur.cs;..\src\Surface.cs;..\src\Characters.cs;..\src\Posture.cs;..\src\Pursuit.cs;..\src\Footwork.cs;..\src\Movement.cs;..\src\Gestures.cs;..\src\Kitten.cs;..\src\Keyboard.cs;..\src\Accents.cs;..\src\IdleToys.cs" LinkBase="core" />
     <Compile Include="..\src\Renderer.cs;..\src\SpaceGuard.cs;..\src\Powers.cs;..\src\MultiPet.cs;..\src\YarnBall.cs;..\src\Effects.cs;..\src\CursorToys.cs" LinkBase="desktop" />
     <!-- The macOS app's host. -->
-    <Compile Remove="PetFrame.cs" />
+    <Compile Remove="PetFrame.cs;words/**" />
     <!-- Effects.cs decides what is heard and loads its clips from here; the browser plays the files below instead. -->
     <PetSound Include="..\sounds\*.wav">
       <Cue>%(Filename)</Cue>
@@ -27,7 +27,18 @@
       <LogicalName>%(Cue).wav</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
-  <Target Name="CopySounds" AfterTargets="Publish">
+  <PropertyGroup>
+    <Prepare>"$(DOTNET_HOST_PATH)" run --project "$(MSBuildProjectDirectory)/words/Words.csproj" -v q --</Prepare>
+    <Parts>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)Parts.cs</Parts>
+  </PropertyGroup>
+  <Target Name="TakeParts" BeforeTargets="CoreCompile">
+    <Exec Command="$(Prepare) parts &quot;$(MSBuildProjectDirectory)/../src&quot; &quot;$(Parts)&quot;" StandardOutputImportance="low" />
+    <ItemGroup>
+      <Compile Include="$(Parts)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="AddFiles" AfterTargets="Publish">
     <Copy SourceFiles="@(PetSound)" DestinationFolder="$(PublishDir)wwwroot/sounds" />
+    <Exec Command="$(Prepare) words &quot;$(PublishDir)wwwroot/words&quot;" StandardOutputImportance="low" />
   </Target>
 </Project>

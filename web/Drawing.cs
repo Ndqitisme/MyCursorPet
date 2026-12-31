@@ -149,6 +149,16 @@ namespace System.Drawing
             Commands.AddText(text);
         }
 
+        public void DrawImage(Bitmap image, Rectangle place)
+        {
+            Save();
+            TranslateTransform(place.X, place.Y);
+            ScaleTransform(place.Width / (float)image.Width, place.Height / (float)image.Height);
+            Commands.Append(image.Graphics.Commands);
+            Restore(null);
+        }
+        public void DrawImage(Bitmap image, Rectangle place, int x, int y, int width, int height, GraphicsUnit unit, ImageAttributes changes) { DrawImage(image, place); }
+
         // Set by the host, which knows the font: text and size in pixels to width in pixels.
         public static Func<string, float, float> TextWidth = (text, size) => text.Length * size * .62f;
 
@@ -261,6 +271,8 @@ namespace System.Drawing.Imaging
 {
     internal enum PixelFormat { Format32bppPArgb, Format32bppArgb, Format32bppRgb }
     internal enum ImageLockMode { WriteOnly, ReadOnly, ReadWrite }
+    internal sealed class ColorMatrix { public float Matrix33 { get; set; } }
+    internal sealed class ImageAttributes : IDisposable { public void SetColorMatrix(ColorMatrix matrix) { } public void Dispose() { } }
     internal sealed class BitmapData { public IntPtr Scan0; public int Stride; }
 }
 

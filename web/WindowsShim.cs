@@ -136,21 +136,8 @@ internal static class AniCursorEncoder
     public static byte[] EncodeAni(Bitmap[] frames, int hotX, int hotY, int rate, string name) { throw new NotSupportedException(); }
 }
 
-internal static class CursorRoleRenderer
-{
-    public static void GetAccentPair(int coat, int theme, out Color main, out Color light, int tint = -1) { throw new NotSupportedException(); }
-    public static Color SampleDominantAccent(Bitmap image, Color fallback) { throw new NotSupportedException(); }
-    public static Bitmap[] RenderAnimatedAppStarting(Bitmap image, int hotX, int hotY, int size, Color main, Color light, out int x, out int y) { throw new NotSupportedException(); }
-    public static Bitmap[] RenderAnimatedWait(int size, Color main, Color light, out int x, out int y) { throw new NotSupportedException(); }
-    public static Bitmap RenderHand(int size, Color main, Color light, out int x, out int y) { throw new NotSupportedException(); }
-    public static Bitmap RenderIBeam(int size, Color main, Color light, out int x, out int y) { throw new NotSupportedException(); }
-    public static Bitmap RenderSizeAll(int size, Color main, Color light, out int x, out int y) { throw new NotSupportedException(); }
-    public static Bitmap RenderCross(int size, Color main, Color light, out int x, out int y) { throw new NotSupportedException(); }
-    public static Bitmap RenderUpArrow(int size, Color main, Color light, out int x, out int y) { throw new NotSupportedException(); }
-    public static Bitmap RenderResizeArrow(int size, float angle, Color main, Color light, out int x, out int y) { throw new NotSupportedException(); }
-    public static Bitmap RenderNo(Bitmap image, int size, out int x, out int y) { throw new NotSupportedException(); }
-    public static Bitmap RenderHelp(Bitmap image, int hotX, int hotY, int size, Color main, Color light, out int x, out int y) { throw new NotSupportedException(); }
-}
+// What the timer of CompanionTools.cs reports to.
+internal static class DailyStats { public static void RecordPomodoro() { } }
 
 namespace System.Windows.Forms
 {

@@ -37,6 +37,9 @@ public static partial class WebPet
     static int squadCount = 1, toy, powerOverride, idleToy = IdleToys.Any, reactions = ReactionFlags.All, theme;
     static bool avoidText = true, findSpace = true, keyboard = true, allowSleep = true, clearance, bones, glasses, sleepy;
     static PetLookOptions look;
+    static int language, marker = -1, markerSize = 1;
+    static readonly PomodoroManager companion = new PomodoroManager();
+    static double companionAt;
 
     static int[] pixels;
     static Graphics drawing;
@@ -53,6 +56,7 @@ public static partial class WebPet
     {
         SpaceGuard.Page = Paint;
         Graphics.TextWidth = (text, size) => (float)Measure(text, size);
+        companion.OnPetReminder = (action, text) => { Say(text, 5.5); Act(action); };
     }
 
     [JSImport("measure", "host")]
@@ -98,7 +102,39 @@ public static partial class WebPet
         theme = (int)o[i++];
         sounds.SetVolume(o[i++] != 0 ? 100 : 0);
         look = PetLookOptions.Create((int)o[i++], (int)o[i++], (int)o[i++], (int)o[i++], (int)o[i++], (int)o[i++]);
+        language = (int)o[i++];
+        marker = (int)o[i++];
+        markerSize = (int)o[i++];
+        companion.EyeRest20Enabled = o[i++] != 0;
+        companion.HydrationEnabled = o[i++] != 0;
         if (!keyboard) strokes.Clear();
+    }
+
+    // The keys of the pets by number, as .petpack files count them; empty for those the web leaves out.
+    [JSExport]
+    public static string[] Pets()
+    {
+        var keys = new string[Characters.Count];
+        foreach (CharacterSpec spec in Characters.All) keys[spec.Id] = Array.IndexOf(excludedGroups, spec.Group) < 0 ? spec.Key : "";
+        return keys;
+    }
+
+    [JSExport]
+    public static string PackError(int code) { return PetPackWords.PackErr(language, code); }
+
+    // The focus timer. Returns what is left, or "" while it is off.
+    [JSExport]
+    public static string Focus(bool toggle)
+    {
+        if (toggle) companion.ToggleFocus();
+        return companion.FormatBadge(language);
+    }
+
+    // The timers count the hours, also while the page is in the background and no frame is asked for.
+    static void Remind(double now)
+    {
+        if (companionAt == 0) companionAt = now;
+        for (; now - companionAt >= 1; companionAt += Math.Min(10, now - companionAt)) companion.Tick(Math.Min(10, now - companionAt), language);
     }
 
     [JSExport]
@@ -163,7 +199,8 @@ public static partial class WebPet
     }
 
     // f: time, dt, pointer x and y, viewport width and height (CSS pixels), device pixels in one of them, buttons pressed
-    // since the last frame, buttons held, wheel, PointerKind (3 hidden, 4 busy), page scrolled, volume, key held, music.
+    // since the last frame, buttons held, wheel, PointerKind (3 hidden, 4 busy), page scrolled, volume, key held, music,
+    // code in view, tired (the battery is low or the computer overloaded).
     // Returns the address of: rest, look wanted, report changed, count of sparks, address and place of the layers.
     [JSExport]
     public static int Frame(double[] f)
@@ -177,6 +214,7 @@ public static partial class WebPet
         bool held = ((int)f[8] & 1) != 0, scrolled = wheel != 0 || f[11] != 0;
         PointerKind? pointer = kind == 3 ? null : kind == 4 ? PointerKind.Arrow : (PointerKind)kind;
 
+        Remind(now);
         var stroke = default(Stroke);
         bool typed = false;
         if (demo == "" && strokes.Count > 0) { stroke = strokes.Dequeue(); typed = true; }
@@ -188,7 +226,7 @@ public static partial class WebPet
         input.press = 0; input.scroll = 0; input.volume = (int)f[12]; input.grab = false; input.hasTapPoint = false;
         input.busy = kind == 4 && (reactions & ReactionFlags.BusySpin) != 0;
         input.pointerText = pointer == PointerKind.Text; input.pointerPrecise = pointer == PointerKind.Precise;
-        input.wearGlasses = glasses; input.musicPeak = f[14];
+        input.wearGlasses = glasses || f[15] != 0; input.sweatDrop = f[16] != 0; input.musicPeak = f[14];
         input.socialTurn = squad1.LeadGlanceTurn + squad2.LeadGlanceTurn;
         input.socialTilt = squad1.LeadGlanceTilt + squad2.LeadGlanceTilt;
         input.socialSmile = squad1.LeadGlanceSmile + squad2.LeadGlanceSmile;
@@ -254,7 +292,7 @@ public static partial class WebPet
         else Array.Clear(pixels);
         drawing.Start();
         DesktopCat.Pose pose;
-        stage.RenderFrame(pet.Pixels, side, drawing, area, size, dpr, 1, coat, bones, allowSleep, false, idleToy, 0, theme, input, out pose);
+        stage.RenderFrame(pet.Pixels, side, drawing, area, size, dpr, 1, coat, bones, allowSleep, false, idleToy, language, theme, input, out pose);
         pet.Place = new Rectangle(pose.origin, new Size(side, side));
         pet.Changed = true;
         started = true;
@@ -299,7 +337,7 @@ public static partial class WebPet
         Layer layer = Native.LayerOf(member.Handle);
         if (layer.Drawing != null) layer.Drawing.Start();
         member.StepAndRender(now, dt, MultiPetSquad.PickCompanionCoat(coat, slot), side, area, size, dpr, 1, 1, bones, allowSleep, idleToy,
-            0, theme, false, stage.PetScreenX, stage.PetScreenY, leadState, cursor, IntPtr.Zero, false, look, squadCount);
+            language, theme, false, stage.PetScreenX, stage.PetScreenY, leadState, cursor, IntPtr.Zero, false, look, squadCount);
     }
 
     static int Collect(List<SparkGpu> list)
@@ -351,7 +389,7 @@ public static partial class WebPet
         var g = new Graphics();
         portraits ??= new Cat(3);
         portraits.DrawDirect(Marshal.UnsafeAddrOfPinnedArrayElement(picture, 0), side, side, g, side * .5f, side * .8f, (float)unit, id,
-            kitten.pose, f.time, false, 0, theme, key == "" ? look : default(PetLookOptions));
+            kitten.pose, f.time, false, language, theme, key == "" ? look : default(PetLookOptions));
         kept = picture; keptDrawing = g;
         portrait[0] = Marshal.UnsafeAddrOfPinnedArrayElement(picture, 0);
         portrait[1] = g.Commands.Address; portrait[2] = g.Commands.Count; portrait[3] = g.Under;
@@ -362,12 +400,39 @@ public static partial class WebPet
     static Graphics keptDrawing;
     static readonly double[] portrait = GC.AllocateArray<double>(4, true);
 
-    // The pointer that goes with the pet. Returns the address of: commands, their count, hotspot x and y.
+    static Bitmap[] turning;
+    static int turningX, turningY;
+
+    // The pointer that goes with the pet, or one of the others of its set: the roles of `roles` in pet.js. Returns the
+    // address of: commands, their count, hotspot x and y.
     [JSExport]
-    public static int Pointer(int kind, int side)
+    public static int Pointer(int kind, string role, int frame, int side)
     {
-        int x, y;
-        keptDrawing = CursorToys.RenderCursorBitmap(kind, coat, side, out x, out y).Graphics;
+        int x, y, rgb = marker;
+        if (kind == CursorToys.PawPrint && rgb < 0) rgb = theme == 1 ? 0xC23A54 : theme == 2 ? 0xE5B437 : -1;
+        Color main, light;
+        CursorRoleRenderer.GetAccentPair(coat, theme, out main, out light, kind == CursorToys.PawPrint || kind == CursorToys.Dot ? marker : -1);
+        Bitmap own = CursorToys.RenderCursorBitmap(kind, coat, side, out x, out y, rgb, markerSize);
+        // The pointers that turn are drawn whole when their first picture is asked for.
+        if (frame == 0 && role == "progress") turning = CursorRoleRenderer.RenderAnimatedAppStarting(own, x, y, side, main, light, out turningX, out turningY);
+        if (frame == 0 && role == "wait") turning = CursorRoleRenderer.RenderAnimatedWait(side, main, light, out turningX, out turningY);
+        if (role is "progress" or "wait") { x = turningX; y = turningY; }
+        Bitmap picture = role switch
+        {
+            "progress" or "wait" => turning[frame],
+            "pointer" => CursorRoleRenderer.RenderHand(side, main, light, out x, out y),
+            "text" => CursorRoleRenderer.RenderIBeam(side, main, light, out x, out y),
+            "move" => CursorRoleRenderer.RenderSizeAll(side, main, light, out x, out y),
+            "crosshair" => CursorRoleRenderer.RenderCross(side, main, light, out x, out y),
+            "ew-resize" => CursorRoleRenderer.RenderResizeArrow(side, 0, main, light, out x, out y),
+            "nwse-resize" => CursorRoleRenderer.RenderResizeArrow(side, 45, main, light, out x, out y),
+            "ns-resize" => CursorRoleRenderer.RenderResizeArrow(side, 90, main, light, out x, out y),
+            "nesw-resize" => CursorRoleRenderer.RenderResizeArrow(side, 135, main, light, out x, out y),
+            "not-allowed" => CursorRoleRenderer.RenderNo(null, side, out x, out y),
+            "help" => CursorRoleRenderer.RenderHelp(own, x, y, side, main, light, out x, out y),
+            _ => own
+        };
+        keptDrawing = picture.Graphics;
         portrait[0] = keptDrawing.Commands.Address; portrait[1] = keptDrawing.Commands.Count; portrait[2] = x; portrait[3] = y;
         return Marshal.UnsafeAddrOfPinnedArrayElement(portrait, 0).ToInt32();
     }
@@ -386,8 +451,7 @@ public static partial class WebPet
     }
 }
 
-internal static class Locale
+internal static partial class Locale
 {
-    public static string LocalizeCallWord(int langId, string raw) { return string.IsNullOrEmpty(raw) ? "MEOW!" : raw; }
     public static string FontFamilyOf(int langId) { return "Segoe UI"; }
 }

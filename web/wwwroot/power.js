@@ -431,15 +431,9 @@ void main() { light = shade(); }`;
 const stride = 12; // floats in a SparkGpu
 let canvas, gl, view, buffer;
 
-// Where the graphics card is slow or missing the lights are drawn smaller, so that the pet stays smooth.
-let detail = 1, last = 0, pace = 16;
-function keepPace() {
-  const now = performance.now(), gap = now - last;
-  last = now;
-  if (gap > 250) return; // the first frame after a rest
-  pace += (gap - pace) * .05;
-  if (pace > 28 && detail > .5) { detail /= 2; pace = 16; }
-}
+// Where the graphics card is slow or missing the lights are drawn smaller and less often, so that the pet and the page
+// stay smooth. `cost` is how long the last pictures took, in milliseconds.
+let detail = 1, cost = 0, drawn = 0;
 
 function open() {
   canvas = new OffscreenCanvas(64, 64);
@@ -473,9 +467,8 @@ function open() {
 }
 
 // Returns the picture and its place, or null when there is nothing to show. All in device pixels of the viewport.
-export function drawSparks(sparks, width, height) {
+function drawSparks(sparks, width, height) {
   if (!canvas) open();
-  keepPace();
   if (!gl) return null; // no WebGL 2: the pet goes without its lights
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   for (let i = 0; i < sparks.length; i += stride) {
@@ -499,3 +492,14 @@ export function drawSparks(sparks, width, height) {
   gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, sparks.length / stride);
   return { bitmap: canvas.transferToImageBitmap(), left, top, width: w, height: h };
 }
+
+self.onmessage = ({ data }) => {
+  const start = performance.now(), picture = drawSparks(data.sparks, data.width, data.height);
+  self.postMessage({ picture }, picture ? [picture.bitmap] : []);
+  if (!gl) return; // never ready again
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // waits until the card has finished
+  if (++drawn > 3) cost += (performance.now() - start - cost) * .2;
+  if (cost > 10 && detail > .5) { detail /= 2; cost = 5; }
+  if (cost < 5) self.postMessage({ ready: true });
+  else setTimeout(() => self.postMessage({ ready: true }), cost * 2); // a third of the time at most
+};

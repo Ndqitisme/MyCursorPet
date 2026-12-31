@@ -10,15 +10,23 @@
     pet: 'solalion', scale: 1, squad: 1, volume: 0, cursor: 0, power: 0, toy: 1, reactions: 511,
     avoidText: true, findSpace: true, keyboard: true, music: true, sleep: true, clearance: false, glasses: false, bones: false, opacity: 100,
     theme: 0, shading: 0, outline: 0, variant: 0, fur: null, mark: null, eye: null,
+    language: 0, cursorPack: true, marker: null, markerSize: 1, context: true, eyeRest: false, hydration: false, cursorOnly: false, hotkeys: false,
   };
   const names = {
-    cursor: { none: 0, laser: 1, fish: 2, yarn: 3, feather: 4, mouse: 5, dot: 6, signature: 8, sword: 9, book: 10, peach: 11, carrot: 12, paw: 13 },
+    cursor: { none: 0, laser: 1, fish: 2, yarn: 3, feather: 4, mouse: 5, dot: 6, custom: 7, signature: 8, sword: 9, book: 10, peach: 11, carrot: 12, paw: 13 },
     power: { auto: 0, none: 1, lightning: 2, fire: 3, ice: 4, quake: 5, shadow: 6, stars: 7, water: 8, nature: 9, wind: 10, solar: 11, sonic: 12, crystal: 13 },
     toy: { none: 0, any: 1, yarn: 2, mouse: 3, feather: 4, fish: 5 },
     shading: { soft: 0, flat: 1, velvet: 2 },
     outline: { auto: 0, white: 1, thin: 2, none: 3 },
+    // The languages of the Windows app, by its numbers: what the pet says in its bubbles.
+    language: Object.fromEntries('vi en zh-CN zh-TW ja ko es fr de pt-BR ru id th it tr pl nl uk ms hi'.split(' ').map((code, i) => [code, i])),
   };
-  const ranges = { scale: [.4, 2], squad: [1, 3], volume: [0, 100], reactions: [0, 511], variant: [0, 2], theme: [0, 2], opacity: [10, 100] };
+  {
+    const page = document.documentElement.lang.toLowerCase(), codes = Object.keys(names.language);
+    const code = /^zh-(hant|tw|hk|mo)/.test(page) ? 'zh-TW' : codes.find(c => c.toLowerCase() === page) ?? codes.find(c => page && c.split('-')[0] === page.split('-')[0]);
+    options.language = names.language[code ?? 'vi'];
+  }
+  const ranges = { scale: [.4, 2], squad: [1, 3], volume: [0, 100], reactions: [0, 511], variant: [0, 2], theme: [0, 2], opacity: [10, 100], markerSize: [0, 2] };
 
   // Turns what a page wrote into what the core takes, or throws with the values that would do.
   function read(name, value) {
@@ -46,7 +54,7 @@
     return parseInt(colour[1], 16);
   }
 
-  const { motion, ...given } = script.dataset;
+  const { motion, pack, ...given } = script.dataset;
   if (motion !== 'always' && matchMedia('(prefers-reduced-motion: reduce)').matches) {
     console.info('MyCursorPet: thiết bị tắt hiệu ứng chuyển động, thú cưng không hiển thị. Thêm data-motion="always" để luôn hiển thị.');
     return;
@@ -92,13 +100,22 @@
   listen('scroll', () => { scrolled = true; pointer.stale = true; described = 0; });
 
   // The kind of pointer the browser is showing: 0 arrow, 1 text, 2 resize or cross, 3 hidden, 4 busy.
+  let under = null, asks = 'auto', askedAt = 0; // the element under the pointer, and the cursor the page wants there
+  const codeBox = 'pre,code,kbd,samp,.CodeMirror,.cm-editor,.monaco-editor,.ace_editor';
   function pointerKind() {
     if (!pointer.stale) return pointer.kind;
     pointer.stale = false;
-    const at = document.elementFromPoint(pointer.x, pointer.y);
-    let shape = at ? getComputedStyle(at).cursor : 'default';
-    if (shape.includes('url(')) shape = 'auto'; // ours, inherited from the page
+    const at = document.elementFromPoint(pointer.x, pointer.y), now = performance.now();
+    if (at !== under || now - askedAt > 400) {
+      undress();
+      under = at;
+      askedAt = now;
+      asks = at ? getComputedStyle(at).cursor : 'default';
+    }
+    pointer.code = !!at?.closest(codeBox);
+    let shape = asks;
     if (shape === 'auto') shape = overText(at) ? 'text' : 'default';
+    pointer.shape = shape;
     pointer.kind = shape === 'text' || shape === 'vertical-text' ? 1
       : /resize|crosshair|^cell$/.test(shape) ? 2 : shape === 'none' ? 3 : shape === 'wait' || shape === 'progress' ? 4 : 0;
     showCursor();
@@ -258,6 +275,7 @@
       : fetch(new URL(`sounds/${name}.wav`, script.src)).then(r => { if (!r.ok) throw new Error(`không tải được sounds/${name}.wav`); return r.arrayBuffer(); }).then(b => audio.decodeAudioData(b));
   }
   function hear(cues) {
+    if (options.cursorOnly) return;
     if (cues[0] === '-') for (const name in playing) { playing[name].stop(); delete playing[name]; }
     if (!options.volume || audio?.state !== 'running') return;
     for (const name of cues.split(' ')) {
@@ -301,51 +319,135 @@
     return beat < .015 ? 0 : beat;
   }
 
-  // The pointer that goes with the pet. Over text the browser's own beam comes back.
-  let cursorStyle = '', cursorShown = '';
-  const styled = document.documentElement.style, cursorBefore = styled.cursor;
+  // The pointers that go with the pet: one for each thing the pointer of the page can say. The element under it wears
+  // the right one for as long as the pointer is there.
+  const roles = {
+    default: 'default', pointer: 'pointer', text: 'text', progress: 'progress', wait: 'wait', move: 'move', 'all-scroll': 'move', crosshair: 'crosshair', help: 'help', 'not-allowed': 'not-allowed', 'no-drop': 'not-allowed',
+    'ew-resize': 'ew-resize', 'e-resize': 'ew-resize', 'w-resize': 'ew-resize', 'col-resize': 'ew-resize', 'ns-resize': 'ns-resize', 'n-resize': 'ns-resize', 's-resize': 'ns-resize', 'row-resize': 'ns-resize',
+    'nwse-resize': 'nwse-resize', 'nw-resize': 'nwse-resize', 'se-resize': 'nwse-resize', 'nesw-resize': 'nesw-resize', 'ne-resize': 'nesw-resize', 'sw-resize': 'nesw-resize',
+  };
+  const custom = {}; // pictures of the page or of a .petpack, by role
+  let drawer = {}, dressed = null, before = null, worn = '';
+  function undress() {
+    if (!dressed) return;
+    dressed.style.removeProperty('cursor');
+    if (before[0]) dressed.style.setProperty('cursor', ...before);
+    else if (!dressed.style.length && !before[2]) dressed.removeAttribute('style');
+    dressed = null; worn = '';
+  }
   function showCursor() {
-    const want = pointer.kind === 1 ? '' : cursorStyle;
-    if (want !== cursorShown) { cursorShown = want; styled.cursor = want || cursorBefore; }
+    const kind = options.cursor, role = kind && !paused ? roles[pointer.shape] : null;
+    if (!under?.style || under === layers.yarn.canvas || !role || role !== 'default' && !options.cursorPack && !(kind === 7 && custom[role])) return undress();
+    const frames = drawer[role] ??= fetchCursor(role, kind);
+    if (frames instanceof Promise) { if (role !== 'default') undress(); return; }
+    let left = performance.now() % frames.reduce((sum, f) => sum + f.wait, 0) || 0, i = 0;
+    while (left >= frames[i].wait && i < frames.length - 1) left -= frames[i++].wait;
+    if (under === dressed && worn === frames[i].css) return;
+    if (under !== dressed) {
+      undress();
+      before = [under.style.getPropertyValue('cursor'), under.style.getPropertyPriority('cursor'), under.hasAttribute('style')];
+      dressed = under;
+    }
+    worn = frames[i].css;
+    under.style.setProperty('cursor', worn, 'important');
   }
-  async function dressCursor() {
-    const kind = options.cursor, pet = options.pet;
-    const at = kind && await ask('pointer', { kind, side: 64 });
-    if (kind !== options.cursor || pet !== options.pet) return;
-    const hot = at && `${Math.round(at.x / 2)} ${Math.round(at.y / 2)}, auto`;
-    cursorStyle = at ? `image-set(url("${at.url}") 2x) ${hot}` : '';
-    if (cursorStyle && !CSS.supports('cursor', cursorStyle)) cursorStyle = `-webkit-${cursorStyle}`;
-    showCursor();
+  async function fetchCursor(role, kind) {
+    const mine = drawer, { css, dress } = await packs();
+    let frames;
+    if (kind === 7 && custom[role]) frames = await dress(custom[role], 64).catch(() => null);
+    if (!frames) {
+      frames = [];
+      const steps = role === 'progress' || role === 'wait' ? 12 : 1; // these two turn, at the pace they have in Windows
+      for (let step = 0; step < steps; step++) {
+        const at = await ask('pointer', { kind: kind === 7 ? 8 : kind, role, step, side: 64 });
+        frames.push({ css: css(at.url, at.x, at.y), wait: 4000 / 60 });
+      }
+    }
+    mine[role] = frames;
+    if (mine === drawer) showCursor();
+    return frames;
   }
+  const dressCursor = () => { drawer = {}; showCursor(); };
+  let packTools;
+  const packs = () => packTools ??= import(new URL('pack.js?v=' + version, script.src));
+
+  // How the computer is doing, where the browser says so: Chrome and Edge, over https. Nothing of it leaves the page.
+  let battery = null, strained = 0;
+  if (options.context) navigator.getBattery?.().then(b => { battery = b; }, () => {});
+  if (options.context && self.PressureObserver) new PressureObserver(records => { strained = records.at(-1).state === 'critical' ? strained + 1 : 0; }).observe('cpu', { sampleInterval: 2000 }).catch(() => {});
+  const tired = () => battery && !battery.charging && battery.level <= .2 || strained >= 3;
+  const coding = () => pointer.code || document.hasFocus() && !!document.activeElement?.closest(codeBox);
+
+  let paused = false;
+  function pause(on) {
+    if (on === paused) return;
+    paused = on;
+    if (on) { hear('-'); undress(); } else { rest = 0; pointer.stale = true; requestAnimationFrame(tick); }
+    root.style.display = on ? 'none' : '';
+    dispatchEvent(new CustomEvent('mycursorpet', { detail: { state: on ? 'paused' : state } }));
+  }
+  // The shortcut of the Windows app.
+  const shortcut = e => {
+    if (!options.hotkeys || e.code !== 'KeyX' || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat) return;
+    e.preventDefault();
+    pause(!paused);
+  };
+  addEventListener('keydown', shortcut);
 
   function tick(now) {
-    if (!started) return;
+    if (!started || paused) return;
     requestAnimationFrame(tick);
+    if (dressed && (pointer.shape === 'wait' || pointer.shape === 'progress')) showCursor();
     if (busy || now - last < minGap[rest]) return;
     const dpr = density();
     busy = true;
     // Without its keyboard the pet fades while something is being typed, until the pointer moves again.
     const typing = !options.keyboard && now - typedAt < 30000;
-    root.style.opacity = options.opacity / 100 * (typing ? .18 : 1);
+    root.style.opacity = options.cursorOnly ? 0 : options.opacity / 100 * (typing ? .18 : 1);
     const music = peak((now - last) / 1000);
     if (music) rest = 0;
     worker.postMessage({
-      type: 'frame', width: innerWidth * dpr, height: innerHeight * dpr,
-      input: [now / 1000, (now - last) / 1000, pointer.x, pointer.y, innerWidth, innerHeight, dpr, edges, buttons, wheel, pointerKind(), +scrolled, volumeKey, +!!keyHeld, music],
+      type: 'frame',
+      input: [now / 1000, (now - last) / 1000, pointer.x, pointer.y, innerWidth, innerHeight, dpr, edges, buttons, wheel, pointerKind(), +scrolled, volumeKey, +!!keyHeld, music, +(options.context && coding()), +!!(options.context && tired())],
     });
     last = now; edges = wheel = volumeKey = 0; scrolled = false;
   }
 
-  function show(out) {
-    const dpr = density();
-    for (const name in layers) {
-      const { canvas, view } = layers[name], layer = out.layers[name], style = canvas.style;
-      style.display = layer ? 'block' : 'none';
-      if (!layer) continue;
-      style.width = layer.width / dpr + 'px'; style.height = layer.height / dpr + 'px';
-      style.transform = `translate(${layer.left / dpr}px,${layer.top / dpr}px)`;
-      if (layer.bitmap) view.transferFromImageBitmap(layer.bitmap);
+  function place(name, layer) {
+    const { canvas, view } = layers[name], style = canvas.style, dpr = density();
+    style.display = layer ? 'block' : 'none';
+    if (!layer) return;
+    style.width = layer.width / dpr + 'px'; style.height = layer.height / dpr + 'px';
+    style.transform = `translate(${layer.left / dpr}px,${layer.top / dpr}px)`;
+    if (layer.bitmap) view.transferFromImageBitmap(layer.bitmap);
+  }
+
+  // The lights of the heroes are drawn on the side, so that a slow graphics card holds up nothing but them.
+  let painter, idle = true, waiting = null, lit = false;
+  function light(sparks) {
+    lit = !!sparks;
+    waiting = sparks;
+    if (!lit) place('power', null);
+    else if (idle) paintLights();
+  }
+  function paintLights() {
+    if (!painter) {
+      painter = new Worker(new URL('power.js?v=' + version, script.src), { type: 'module' });
+      painter.onerror = e => { idle = false; console.error('MyCursorPet: ' + (e.message || 'không tải được power.js.')); };
+      painter.onmessage = ({ data }) => {
+        if (data.ready) { idle = true; if (waiting) paintLights(); }
+        else if (lit) place('power', data.picture);
+      };
     }
+    const dpr = density();
+    painter.postMessage({ sparks: waiting, width: innerWidth * dpr, height: innerHeight * dpr }, [waiting.buffer]);
+    idle = false;
+    waiting = null;
+  }
+
+  function show(out) {
+    for (const name in out.layers) place(name, out.layers[name]);
+    light(out.sparks);
     // The ball can be picked up; the rest of its square lets clicks through.
     layers.yarn.canvas.style.pointerEvents = out.layers.yarn ? 'auto' : 'none';
     rest = out.rest;
@@ -367,7 +469,9 @@
     started = false;
     root.remove();
     worker.terminate();
-    if (cursorShown) styled.cursor = cursorBefore;
+    painter?.terminate();
+    undress();
+    removeEventListener('keydown', shortcut);
     audio?.close();
     delete window.MyCursorPet;
   }
@@ -391,7 +495,7 @@
       for (const name in changes) next[name] = read(name, changes[name]);
       Object.assign(options, next);
       worker.postMessage({ type: 'options', options });
-      if ('cursor' in next || 'pet' in next && options.cursor) dressCursor();
+      if (['cursor', 'cursorPack', 'pet', 'theme', 'marker', 'markerSize'].some(name => name in next)) dressCursor();
       if (options.volume > 0) wake(); else hear('-');
       rest = 0;
     },
@@ -400,6 +504,33 @@
     putYarnAway() { worker.postMessage({ type: 'yarn', what: 'away' }); rest = 0; },
     // What to say, in a bubble; it stays for a few seconds or until the next one. No text takes it away.
     say(text, seconds = 4) { worker.postMessage({ type: 'say', text: String(text ?? ''), seconds }); rest = 0; },
+    pause: () => pause(true),
+    resume: () => pause(false),
+    get paused() { return paused; },
+    // Starts or ends the focus timer: 25 minutes of work, 5 of rest. pomodoro(false) only asks. Settles with what is
+    // left, such as "Focus 24:59", or "" while it is off.
+    pomodoro: (toggle = true) => ask('focus', { toggle: !!toggle }),
+    // A picture for the pointer (.png, .gif, .cur, .ico, .ani), or for one of the others: pointer, text, wait, progress, move.
+    async useCursor(blob, role = 'default') {
+      const { readCursor, dress } = await packs(), picture = await readCursor(blob);
+      await dress(picture, 64); // fails here if it cannot be shown
+      custom[role] = picture;
+      api.set({ cursor: 'custom' });
+    },
+    // .petpack files, shared with the Windows app.
+    async importPack(blob) {
+      const { readPack } = await packs();
+      let pack;
+      try { pack = await readPack(blob, await ask('pets')); } catch (e) { throw e.code ? new Error(await ask('packError', { code: e.code })) : e; }
+      for (const role in custom) delete custom[role];
+      Object.assign(custom, pack.cursors);
+      api.set(pack.options);
+      return { name: pack.name, author: pack.author, kept: pack.kept }; // kept: its pet is not on the web
+    },
+    async exportPack(about = {}) {
+      const { writePack } = await packs();
+      return writePack(about, options, custom, await ask('pets'));
+    },
     // A still picture, as an ImageBitmap: { pet, action, seconds, side, zoom }.
     portrait: request => ask('portrait', { side: 160, zoom: 1, ...request }),
     // Where the pet sees text and pictures: { left, top, width, height, picture } in the viewport.
@@ -427,17 +558,19 @@
       worker.postMessage({ type: 'options', options });
       busy = true;
       const dpr = density();
-      worker.postMessage({ type: 'frame', width: innerWidth * dpr, height: innerHeight * dpr, input: [performance.now() / 1000, .016, pointer.x, pointer.y, innerWidth, innerHeight, dpr, 0, 0, 0, 0, 0, 0, 0, 0] });
+      worker.postMessage({ type: 'frame', input: [performance.now() / 1000, .016, pointer.x, pointer.y, innerWidth, innerHeight, dpr, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
       return;
     }
     busy = false;
     if (!started) {
       started = true;
       document.documentElement.append(root);
-      if (options.cursor) dressCursor();
       last = performance.now();
       requestAnimationFrame(tick);
-      ready.done(api);
+      if (!pack) return ready.done(api), show(data.frame);
+      // A pack comes first, then what the tag itself says.
+      fetch(new URL(pack, location.href)).then(r => { if (!r.ok) throw new Error(`không tải được ${pack}.`); return r.blob(); }).then(api.importPack).then(() => api.set(given))
+        .catch(e => console.error('MyCursorPet: ' + e.message)).then(() => ready.done(api));
     }
     show(data.frame);
   };
