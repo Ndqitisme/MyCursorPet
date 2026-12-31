@@ -35,8 +35,7 @@ jobs:
           kill -0 $pid; ps -o %cpu,rss,etime -p $pid | tee -a shots/ps.txt
           kill $pid; ls -t ~/Library/Logs/DiagnosticReports | head; cat shots/app.log
       - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: 'shots-${{ matrix.os }}', path: shots }
+        run: sleep 6; bash .github/workflows/mac-check.sh
   windows:
     runs-on: windows-latest
     steps:
