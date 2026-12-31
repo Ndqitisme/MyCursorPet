@@ -169,10 +169,11 @@ struct ClipboardView: View {
 
 // MARK: A basket the pet holds for files on their way somewhere else
 
-final class Shelf: NSView, NSDraggingSource, ObservableObject {
+final class Shelf: NSView, NSDraggingSource {
     static let shared = Shelf()
     private var panel: KeyPanel?, files: [URL] = [], start = CGPoint.zero, over = false
-    private lazy var clearButton = NSButton(title: "", target: self, action: #selector(clear)), closeButton = NSButton(title: "✕", target: self, action: #selector(close))
+    private lazy var clearButton = NSButton(title: "", target: self, action: #selector(clear))
+    private lazy var closeButton = NSButton(title: "✕", target: self, action: #selector(close))
 
     func toggle() {
         if panel?.isVisible == true { return close() }
@@ -255,7 +256,7 @@ final class Shelf: NSView, NSDraggingSource, ObservableObject {
 
 final class Editor: NSView {
     private static var open: [Editor] = []
-    private let image: CGImage, model = SnipModel(), window: NSWindow
+    private let image: CGImage, model = SnipModel(), host: NSWindow
     private var marks: [Mark] = [], gone: [Mark] = [], draft: Mark?, typing: InlineText?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -263,27 +264,27 @@ final class Editor: NSView {
     static func open(_ image: CGImage) {
         let e = Editor(image)
         open.append(e)
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: e.window, queue: .main) { [weak e] _ in open.removeAll { $0 === e } }
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: e.host, queue: .main) { [weak e] _ in open.removeAll { $0 === e } }
         NSApp.activate(ignoringOtherApps: true)
-        e.window.makeKeyAndOrderFront(nil)
-        e.window.makeFirstResponder(e)
+        e.host.makeKeyAndOrderFront(nil)
+        e.host.makeFirstResponder(e)
     }
 
     private init(_ image: CGImage) {
         self.image = image
         let k = NSScreen.underMouse.backingScaleFactor, size = CGSize(width: CGFloat(image.width) / k, height: CGFloat(image.height) / k), free = NSScreen.underMouse.visibleFrame.size
-        window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: min(max(820, size.width), free.width * 0.9), height: min(size.height + 66, free.height * 0.9)), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        host = NSWindow(contentRect: CGRect(x: 0, y: 0, width: min(max(820, size.width), free.width * 0.9), height: min(size.height + 66, free.height * 0.9)), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         super.init(frame: CGRect(origin: .zero, size: size))
-        window.isReleasedWhenClosed = false
-        window.title = "MyCursorPet"
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = true; scroll.allowsMagnification = true; scroll.minMagnification = 0.1; scroll.maxMagnification = 8
-        scroll.documentView = self
+        host.isReleasedWhenClosed = false
+        host.title = "MyCursorPet"
+        let pane = NSScrollView()
+        pane.hasVerticalScroller = true; pane.hasHorizontalScroller = true; pane.allowsMagnification = true; pane.minMagnification = 0.1; pane.maxMagnification = 8
+        pane.documentView = self
         let bar = NSHostingView(rootView: Themed { [unowned self] in EditorBar(model: model, view: self) })
-        let stack = NSStackView(views: [bar, scroll])
+        let stack = NSStackView(views: [bar, pane])
         stack.orientation = .vertical; stack.spacing = 0
-        window.contentView = stack
-        window.center()
+        host.contentView = stack
+        host.center()
         model.tool = .rect
         scroll(CGPoint.zero)
     }
@@ -348,10 +349,10 @@ final class Editor: NSView {
         case "Undo": if let m = marks.popLast() { gone.append(m) }; sync()
         case "Redo": if let m = gone.popLast() { marks.append(m) }; sync()
         case "Save": CaptureStore.saveAs(Pixels.png(result()), .png, "png")
-        case "Pin": Pins.pin(result()); window.close()
+        case "Pin": Pins.pin(result()); host.close()
         case "Ocr": TextWindow.show(result(), near: nil, translate: false)
         case "Qr": ShareWindow.show(Pixels.png(result()), "png")
-        default: let i = result(); Clip.copy(i); CaptureStore.keep(i); Pet.shared.say(Core.snip("CopiedToast"), 3); window.close()
+        default: let i = result(); Clip.copy(i); CaptureStore.keep(i); Pet.shared.say(Core.snip("CopiedToast"), 3); host.close()
         }
     }
 }
