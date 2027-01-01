@@ -3,6 +3,9 @@
 (() => {
   const version = '1.3.6';
   const script = document.currentScript;
+  // What the files next to this one are asked for with, so that a browser never mixes them with older ones it has kept.
+  // Raise the number whenever one of them changes; index.html does the same for its own.
+  const build = new URL(script.src).searchParams.get('v') ?? version + '.1';
   if (window.MyCursorPet) { console.error('MyCursorPet: thẻ nhúng xuất hiện hai lần trên trang, chỉ thẻ đầu tiên có hiệu lực.'); return; }
 
   // Same defaults as the Windows app, except that sound and the pointer of the page are left alone until asked for.
@@ -74,7 +77,7 @@
   }
 
   // Until the first pointer event the pet waits in the bottom right corner.
-  const pointer = { x: document.documentElement.clientWidth - 96 * options.scale, y: innerHeight - 40 * options.scale, target: null, stale: true, kind: 0 };
+  const pointer = { x: document.documentElement.clientWidth - 96 * options.scale, y: innerHeight - 40 * options.scale, stale: true, kind: 0, touch: false, held: false };
   let edges = 0, buttons = 0, wheel = 0, scrolled = false, volumeKey = 0, keyHeld = null, typedAt = -Infinity;
   let rest = 0, busy = false, last = 0, started = false, state = '', frame = 0;
   const minGap = [12, 30, 60]; // ms between frames: moving, calm, asleep
@@ -82,17 +85,94 @@
   const density = () => Math.min(2, devicePixelRatio);
 
   const listen = (type, f) => addEventListener(type, e => { f(e); rest = 0; }, { passive: true, capture: true });
-  const move = e => { typedAt = -Infinity; pointer.x = e.clientX; pointer.y = e.clientY; pointer.target = e.target; pointer.stale = true; };
-  listen('pointermove', move);
-  listen('pointerdown', e => {
+  // A finger is followed through its touch events, which go on while the browser scrolls the page under it.
+  const fingers = 'ontouchstart' in window;
+  const mouse = f => e => { if (fingers && e.pointerType === 'touch') return; pointer.touch = false; f(e); };
+  const move = e => { typedAt = -Infinity; pointer.x = e.clientX; pointer.y = e.clientY; pointer.stale = true; };
+  listen('pointermove', mouse(move));
+  listen('pointerdown', mouse(e => {
     move(e);
     edges |= [1, 4, 2][e.button] ?? 0;
     buttons = e.buttons;
     wake();
+  }));
+  listen('pointerup', mouse(e => { buttons = e.buttons; }));
+  // For a finger this means that the browser has taken it to scroll or to select text.
+  listen('pointercancel', () => { buttons = 0; panning = true; rub(false); });
+
+  // One finger is the pointer with its left button down. Two or three put down and lifted together are the right button
+  // and the middle one, and two that move are the wheel. Nothing is held back from the page.
+  // A finger cannot move without pressing, so where it goes says which one is meant: rubbing the pet and shaking are
+  // moves without a button, and a drag that gets the yarn starts once the browser has had its chance to scroll instead.
+  let count = 0, most = 0, panning = false, moved = false, dragging = false, shaken = false, onBall = false, reach = 0;
+  let from = null, grip = null, downAt = 0, turns = null;
+  const slop = 10; // a finger never keeps quite still
+  function shaking(at) {
+    const now = performance.now();
+    for (const axis of ['x', 'y']) {
+      const t = turns[axis] ??= { way: 0, end: at[axis], count: 0, when: 0 }, d = at[axis] - t.end;
+      if (d * t.way >= 0) { t.way ||= Math.sign(d); t.end = at[axis]; }
+      else if (Math.abs(d) > 30) { t.count = now - t.when < 350 ? t.count + 1 : 1; t.when = now; t.way = -t.way; t.end = at[axis]; }
+      if (t.count >= 2) return true;
+    }
+    return false;
+  }
+  // While it is being rubbed the pet stays under the finger instead of stepping off the text there, and while the finger
+  // is shaken it does not take that for a chase and drift off (64 is ReactionFlags.PounceDrift).
+  let rubbing = false;
+  function rub(on) {
+    if (on === rubbing) return;
+    rubbing = on;
+    worker.postMessage({ type: 'options', options: on ? { ...options, avoidText: false, findSpace: false, reactions: options.reactions & ~64 } : options });
+  }
+  const middle = touches => [...touches].reduce((sum, t) => ({ x: sum.x + t.clientX / touches.length, y: sum.y + t.clientY / touches.length }), { x: 0, y: 0 });
+  const touched = f => e => { f(e.touches, e.changedTouches); count = e.touches.length; };
+  listen('touchstart', touched((touches, fresh) => {
+    grip = middle(touches);
+    if (touches.length > fresh.length) { most = Math.max(most, touches.length); if (moved) buttons = 0; from = grip; return; }
+    most = touches.length; // fingers put down together can arrive as one
+    panning = moved = dragging = shaken = false;
+    turns = {};
+    reach = onPet(grip) ? 60 : 26;
+    from = grip;
+    downAt = performance.now();
+    pointer.touch = true;
+    move(touches[0]);
+    edges |= 1;
+    buttons = 1;
+  }));
+  listen('touchmove', touched(touches => {
+    const now = middle(touches);
+    if (!moved && Math.hypot(now.x - from.x, now.y - from.y) < slop) return;
+    moved = true;
+    if (panning || most > 1) { buttons = 0; wheel += (now.y - grip.y) * 1.2; }
+    else {
+      shaken ||= shaking(now);
+      dragging ||= onBall || Math.hypot(now.x - from.x, now.y - from.y) > reach;
+      buttons = +(dragging && (onBall || !shaken));
+    }
+    rub(most === 1 && !panning && !onBall && (shaken || reach > 26 && !dragging));
+    if (most === 1) move(touches[0]);
+    grip = now;
+  }));
+  listen('touchend', touched(touches => {
+    if (touches.length) { grip = middle(touches); return; }
+    if (most > 1 && !moved && !panning && performance.now() - downAt < 500) edges |= most === 2 ? 2 : 4;
+    pointer.stale = true;
+    pointer.held = !moved && performance.now() - downAt >= 450;
+    buttons = 0;
+    onBall = false;
+    rub(false);
+    wake(); // lifting a finger counts as touching the page, putting it down does not
+  }));
+  listen('touchcancel', touched(() => { buttons = 0; onBall = false; rub(false); }));
+  // Turning the phone, or a smaller window, must not leave the pet outside.
+  addEventListener('resize', () => {
+    pointer.x = Math.min(pointer.x, innerWidth - 1); pointer.y = Math.min(pointer.y, innerHeight - 1);
+    pointer.stale = true; described = 0; rest = 0;
   });
-  const release = e => { buttons = e.buttons ?? 0; };
-  listen('pointerup', release);
-  listen('pointercancel', () => { buttons = 0; });
+  // The keyboard of a phone covers the page without making it smaller.
+  const floor = () => { const seen = window.visualViewport; return seen && seen.scale < 1.05 ? Math.min(innerHeight, seen.offsetTop + seen.height) : innerHeight; };
   listen('dragend', () => { buttons = 0; });
   addEventListener('blur', () => { buttons = 0; keyHeld = null; });
   // One wheel notch is 100 px or 3 lines here and 120 in the core, with the opposite sign.
@@ -116,7 +196,9 @@
     let shape = asks;
     if (shape === 'auto') shape = overText(at) ? 'text' : 'default';
     pointer.shape = shape;
-    pointer.kind = shape === 'text' || shape === 'vertical-text' ? 1
+    // Under a finger that is down there is no text to select, and one that has kept still asks for the yarn.
+    const plain = pointer.touch && (buttons || pointer.held) && !at?.matches(editable);
+    pointer.kind = plain ? 0 : shape === 'text' || shape === 'vertical-text' ? 1
       : /resize|crosshair|^cell$/.test(shape) ? 2 : shape === 'none' ? 3 : shape === 'wait' || shape === 'progress' ? 4 : 0;
     showCursor();
     return pointer.kind;
@@ -234,8 +316,16 @@
   const secret = at => at?.matches?.('input[type=password],[autocomplete^=cc-],[autocomplete*=password],[autocomplete=one-time-code]');
   let composing = null; // the key an input method has swallowed, until it says what became of it
   const type = (scan, text) => worker.postMessage({ type: 'key', scan, text });
+  // The keyboard of a phone does not say which key it was, only what came of it.
+  const signs = { ' ': 'Space', '-': 'Minus', '=': 'Equal', '[': 'BracketLeft', ']': 'BracketRight', ';': 'Semicolon', "'": 'Quote', '`': 'Backquote', '\\': 'Backslash', ',': 'Comma', '.': 'Period', '/': 'Slash' };
+  const scanOf = text => {
+    const plain = text.normalize('NFD')[0].toUpperCase().replace('Đ', 'D');
+    return scans[signs[plain] ?? (/\d/.test(plain) ? 'Digit' : 'Key') + plain] ?? 0;
+  };
+  let named = -Infinity; // when a keydown last said which key it was
   listen('keydown', e => {
     if (e.key.startsWith('AudioVolume')) { volumeKey = { Up: 1, Down: -1, Mute: -2 }[e.key.slice(11)] ?? 0; return; }
+    if (e.key !== 'Unidentified' && e.key !== 'Process') named = performance.now();
     if (e.repeat || e.altKey || e.metaKey || /^(Shift|Control|Alt|Meta|AltGraph|Unidentified|Media.*)$/.test(e.key)) return;
     typedAt = performance.now();
     if (!options.keyboard) return;
@@ -243,13 +333,19 @@
     keyHeld = e.code;
     if (secret(at)) return type(0);
     if (e.isComposing || e.key === 'Process' || e.key === 'Dead') { composing = scans[e.code] ?? 0; return; }
-    type(scans[e.code] ?? 0, e.ctrlKey ? null : [...e.key].length === 1 && e.key !== ' ' ? e.key : caps[e.key] ?? (/^F\d+$/.test(e.key) ? e.key : null));
+    type(scans[e.code] ?? ([...e.key].length === 1 ? scanOf(e.key) : 0), e.ctrlKey ? null : [...e.key].length === 1 && e.key !== ' ' ? e.key : caps[e.key] ?? (/^F\d+$/.test(e.key) ? e.key : null));
   });
   listen('keyup', e => { if (e.code === keyHeld) keyHeld = null; });
   listen('input', e => {
-    if (composing === null) return;
-    type(composing, e.data ? [...e.data].at(-1) : null);
-    composing = null;
+    if (composing !== null) { type(composing, e.data ? [...e.data].at(-1) : null); composing = null; return; }
+    if (performance.now() - named < 100 || !/^(insert(Text|CompositionText|LineBreak|Paragraph)|deleteContentBackward)$/.test(e.inputType)) return;
+    typedAt = performance.now();
+    if (!options.keyboard) return;
+    if (secret(e.composedPath()[0])) return type(0);
+    const text = e.data ? [...e.data].at(-1) : null;
+    if (e.inputType.startsWith('delete')) type(scans.Backspace, caps.Backspace);
+    else if (text) type(scanOf(text), caps[text] ?? text);
+    else type(scans.Enter, caps.Enter);
   });
 
   // The volume of a film or a song on the page stands in for the volume of the computer.
@@ -263,7 +359,7 @@
   // Sounds. A browser lets a page be heard only after it has been touched.
   let audio, clips = {}, playing = {};
   const sustained = ['purr', 'sleep', 'roll'];
-  function context() { audio ??= new AudioContext(); if (audio.state === 'suspended') audio.resume(); return audio; }
+  function context() { audio ??= new AudioContext(); if (audio.state !== 'running') audio.resume().catch(() => {}); return audio; }
   function wake() { if (options.volume > 0) context(); }
   function load(name) {
     return clips[name] ??= name.startsWith('step-')
@@ -335,9 +431,24 @@
     else if (!dressed.style.length && !before[2]) dressed.removeAttribute('style');
     dressed = null; worn = '';
   }
+  // A finger has no pointer to dress, so the thing the pet runs after is laid where the page was last touched. The dot
+  // of the laser is drawn by the core.
+  const charm = document.createElement('div');
+  charm.style.cssText = 'position:fixed;left:0;top:0;width:32px;height:32px;display:none;pointer-events:none;background:0 0/32px no-repeat';
+  root.append(charm);
+  function layCharm(kind) {
+    const frames = kind > 1 && !paused ? drawer.default ??= fetchCursor('default', kind) : null;
+    if (frames instanceof Promise) return;
+    charm.style.display = frames ? 'block' : 'none';
+    if (!frames) return;
+    const [{ url, x, y }] = frames;
+    if (charm.picture !== url) { charm.picture = url; charm.style.backgroundImage = `url("${url}")`; }
+    charm.style.transform = `translate(${pointer.x - x / 2}px,${pointer.y - y / 2}px)`;
+  }
   function showCursor() {
     const kind = options.cursor, role = kind && !paused ? roles[pointer.shape] : null;
-    if (!under?.style || under === layers.yarn.canvas || !role || role !== 'default' && !options.cursorPack && !(kind === 7 && custom[role])) return undress();
+    layCharm(pointer.touch ? kind : 0);
+    if (pointer.touch || !under?.style || under === layers.yarn.canvas || !role || role !== 'default' && !options.cursorPack && !(kind === 7 && custom[role])) return undress();
     const frames = drawer[role] ??= fetchCursor(role, kind);
     if (frames instanceof Promise) { if (role !== 'default') undress(); return; }
     let left = performance.now() % frames.reduce((sum, f) => sum + f.wait, 0) || 0, i = 0;
@@ -360,7 +471,7 @@
       const steps = role === 'progress' || role === 'wait' ? 12 : 1; // these two turn, at the pace they have in Windows
       for (let step = 0; step < steps; step++) {
         const at = await ask('pointer', { kind: kind === 7 ? 8 : kind, role, step, side: 64 });
-        frames.push({ css: css(at.url, at.x, at.y), wait: 4000 / 60 });
+        frames.push({ ...at, css: css(at.url, at.x, at.y), wait: 4000 / 60 });
       }
     }
     mine[role] = frames;
@@ -369,7 +480,7 @@
   }
   const dressCursor = () => { drawer = {}; showCursor(); };
   let packTools;
-  const packs = () => packTools ??= import(new URL('pack.js?v=' + version, script.src));
+  const packs = () => packTools ??= import(new URL('pack.js?v=' + build, script.src));
 
   // How the computer is doing, where the browser says so: Chrome and Edge, over https. Nothing of it leaves the page.
   let battery = null, strained = 0;
@@ -408,9 +519,15 @@
     if (music) rest = 0;
     worker.postMessage({
       type: 'frame',
-      input: [now / 1000, (now - last) / 1000, pointer.x, pointer.y, innerWidth, innerHeight, dpr, edges, buttons, wheel, pointerKind(), +scrolled, volumeKey, +!!keyHeld, music, +(options.context && coding()), +!!(options.context && tired())],
+      input: [now / 1000, (now - last) / 1000, pointer.x, pointer.y, innerWidth, floor(), dpr, edges, buttons, wheel, pointerKind(), +scrolled, volumeKey, +!!keyHeld, music, +(options.context && coding()), +!!(options.context && tired())],
     });
     last = now; edges = wheel = volumeKey = 0; scrolled = false;
+  }
+
+  // Whether a point is on the pet itself, which fills only the middle of its square.
+  function onPet({ x, y }) {
+    const r = layers.pet.canvas.getBoundingClientRect(), u = (x - r.left) / r.width, v = (y - r.top) / r.height;
+    return Math.abs(u - .5) < .2 && v > .35 && v < .85;
   }
 
   function place(name, layer) {
@@ -432,7 +549,7 @@
   }
   function paintLights() {
     if (!painter) {
-      painter = new Worker(new URL('power.js?v=' + version, script.src), { type: 'module' });
+      painter = new Worker(new URL('power.js?v=' + build, script.src), { type: 'module' });
       painter.onerror = e => { idle = false; console.error('MyCursorPet: ' + (e.message || 'không tải được power.js.')); };
       painter.onmessage = ({ data }) => {
         if (data.ready) { idle = true; if (waiting) paintLights(); }
@@ -461,9 +578,19 @@
   ball.style.touchAction = 'none';
   ball.style.cursor = 'grab';
   ball.addEventListener('pointerdown', e => {
-    if (e.button === 0) { e.preventDefault(); worker.postMessage({ type: 'yarn', what: 'hold' }); }
+    if (e.button === 0) { e.preventDefault(); onBall = true; worker.postMessage({ type: 'yarn', what: 'hold' }); }
   });
-  ball.addEventListener('contextmenu', e => { e.preventDefault(); worker.postMessage({ type: 'yarn', what: 'away' }); });
+  // A right click puts the ball away. A finger that holds it long enough asks for a menu too and still means to hold it,
+  // so for a finger that is done by two quick taps.
+  let lastTap = 0;
+  ball.addEventListener('contextmenu', e => { e.preventDefault(); if (!count) worker.postMessage({ type: 'yarn', what: 'away' }); });
+  ball.addEventListener('pointerup', e => {
+    if (e.pointerType !== 'touch') return;
+    if (moved) { lastTap = 0; return; }
+    // A click still follows: the ball stays until then, or the click would go to what is under it.
+    if (e.timeStamp - lastTap < 500) setTimeout(() => worker.postMessage({ type: 'yarn', what: 'away' }), 100);
+    lastTap = e.timeStamp;
+  });
 
   function stop() {
     started = false;
@@ -480,7 +607,7 @@
   const answers = {};
   const ask = (kind, request) => new Promise(done => { answers[++asked] = done; worker.postMessage({ type: kind, id: asked, ...request }); });
 
-  const worker = new Worker(new URL('worker.js?v=' + version, script.src), { type: 'module' });
+  const worker = new Worker(new URL('worker.js?v=' + build, script.src), { type: 'module' });
   let ready;
   const api = window.MyCursorPet = {
     version,

@@ -1,4 +1,16 @@
-import { dotnet } from './_framework/dotnet.js';
+// Loaded with the ?v= this file was asked for: every other file of the core has its own fingerprint in its name.
+const { dotnet } = await import('./_framework/dotnet.js' + self.location.search);
+
+// A phone that changes networks can leave a request without an answer for minutes. It is asked again after a while.
+async function insist(address, integrity) {
+  for (let left = 3; ; left--) {
+    const given = new AbortController(), timer = setTimeout(() => given.abort(), 10000);
+    try {
+      const answer = await fetch(address, { signal: given.signal, integrity, cache: left === 3 ? 'default' : 'reload', credentials: 'same-origin' });
+      if (answer.ok || !left) return answer;
+    } catch (e) { if (!left) throw new Error(`không tải được ${address.replace(/.*\//, '')}.`); } finally { clearTimeout(timer); }
+  }
+}
 
 // Opcodes must match `Op` in Drawing.cs.
 const rgba = (rgb, a) => `rgba(${rgb >> 16},${(rgb >> 8) & 255},${rgb & 255},${a})`;
@@ -96,7 +108,7 @@ const layers = ['laser', 'squad2', 'squad1', 'pet', 'yarn'];
 const drawnOnly = new Set(['laser', 'yarn']); // no pixels, only commands
 
 async function start() {
-  const runtime = await dotnet.create();
+  const runtime = await dotnet.withResourceLoader((type, name, address, integrity) => type === 'assembly' || type === 'dotnetwasm' ? insist(address, integrity) : undefined).create();
   const ruler = new OffscreenCanvas(1, 1).getContext('2d');
   runtime.setModuleImports('host', { measure: (text, size) => { ruler.font = `bold ${size}px ${family}`; return ruler.measureText(text).width; } });
   const { WebPet } = await runtime.getAssemblyExports(runtime.getConfig().mainAssemblyName);
