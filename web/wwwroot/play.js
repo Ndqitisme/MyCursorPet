@@ -25,6 +25,8 @@ const scales = ['0.46', '0.7', '1.06', '1.42', '1.78'];
 const $ = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 const framed = self !== top;
+const suffix = new URL(document.currentScript.src).search; // the ?v= in index.html goes on to every file asked for from here
+const finger = matchMedia('(hover: none), (pointer: coarse)').matches;
 // A site that is always light, or always dark, can say so: ?theme=light
 if (['light', 'dark'].includes(query.get('theme'))) document.documentElement.style.colorScheme = query.get('theme');
 // What differs from the defaults of pet.js ends up in the tag.
@@ -36,7 +38,7 @@ const chosen = { ...plain, scale: '1.06', pet: petKeys.includes(query.get('pet')
 
 let pet; // window.MyCursorPet once it can be seen
 let words;
-const load = name => fetch(`words/${name}.json`).then(r => { if (!r.ok) throw new Error(`words/${name}.json`); return r.json(); });
+const load = name => fetch(`words/${name}.json${suffix}`).then(r => { if (!r.ok) throw new Error(`words/${name}.json`); return r.json(); });
 const say = (text, ...values) => text.replace(/\{(\d)\}/g, (_, i) => values[i]);
 const short = name => name.replace(/ [(·].*/, '');
 
@@ -76,10 +78,13 @@ function remember() { history.replaceState(null, '', '?' + new URLSearchParams({
 
 /* The panels, written again for each language */
 const tile = (inner, text) => `${inner}<canvas width="144" height="144" aria-hidden="true"></canvas><span>${text}</span>`;
-const toggle = (attributes, name, text, on = true) => `<label class="switch"><b>${name}</b>${words.detailed && text ? `<small>${text}</small>` : ''}<input type="checkbox" role="switch"${on ? ' checked' : ''} ${attributes}></label>`;
+const toggle = (attributes, name, text, on = true, more = '') => `<label class="switch"><b>${name}</b>${words.detailed && text ? `<small>${text}</small>` : ''}${more}<input type="checkbox" role="switch"${on ? ' checked' : ''} ${attributes}></label>`;
 const option = (name, title, text) => toggle(`data-option="${name}"`, title, text, chosen[name] === 'on');
 const segments = (name, title, values, texts, current) => `<fieldset><legend>${title}</legend><div class="segments">${values.map((value, i) =>
   `<label><input type="radio" name="${name}" value="${value}"${value === current ? ' checked' : ''}>${texts[i]}</label>`).join('')}</div></fieldset>`;
+// One action that shows each reaction, in the order of ReactionNames: what a phone or a page cannot bring about is seen here.
+const shows = ['pawBoth', 'roll', 'spinFall', 'stretch', 'meow', 'loading', 'drift', 'playToy'];
+const trial = i => shows[i] ? `<button type="button" class="try" data-try="${shows[i]}" aria-label="${words.try}: ${words.ReactionNames[i]}" title="${words.try}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15L20 12z"/></svg></button>` : '';
 const count = n => [...Array(n).keys()].map(String);
 let sample = '0', seeing = false;
 
@@ -95,12 +100,12 @@ function build() {
   $('panel-pets').innerHTML = `<div class="shelf" role="radiogroup" aria-label="${w.TabLook}">${petKeys.map(key =>
     `<label class="tile">${tile(`<input type="radio" name="pet" value="${key}">`, short(w.pets[key]))}</label>`).join('')}</div>`;
   $('panel-actions').innerHTML = `<div class="shelf">${actions.map(([key], i) => `<button type="button" class="tile" data-act="${key}">${tile('', w.StudioActions[i])}</button>`).join('')}</div>`;
-  $('panel-reactions').innerHTML = `<div class="switches">${w.ReactionNames.map((name, i) => toggle(`data-bit="${i}"`, name, w.reactions[i], chosen.reactions >> i & 1)).join('')}
+  $('panel-reactions').innerHTML = `<div class="switches">${w.ReactionNames.map((name, i) => toggle(`data-bit="${i}"`, name, (finger ? w.reactionsTouch : w.reactions)[i], chosen.reactions >> i & 1, trial(i))).join('')}
     ${option('music', w.ToolMusicDance, w.music)}</div>
     <div class="tools"><button type="button" class="plain" id="all">${w.ReactionsResetBtn}</button><button type="button" class="plain" id="tune" aria-pressed="${!!tune && !tune.paused}">${w.tune}</button></div>`;
   $('panel-text').innerHTML = `<div class="switches">
-    ${option('avoidText', w.AvoidTextLabel, w.avoid)}
-    ${option('findSpace', w.FindSpaceLabel, w.space)}
+    ${option('avoidText', w.AvoidTextLabel, finger ? w.avoidTouch : w.avoid)}
+    ${option('findSpace', w.FindSpaceLabel, finger ? w.spaceTouch : w.space)}
     ${option('keyboard', w.BongoOnTypeLabel, w.keys)}
     <div class="fields">${segments('sample', w.sample, count(3), w.samples, sample)}</div>
     ${toggle('id="see"', w.seen, w.sees, seeing)}</div>`;
@@ -137,7 +142,7 @@ function build() {
   document.querySelector('.sheet').innerHTML = `<h2>${w.article[0]}</h2>` + w.article.slice(1).map(text => `<p>${text}</p>`).join('');
   document.querySelector('table').innerHTML = w.table.map((row, i) => `<tr>${row.map(cell => i ? `<td>${cell}</td>` : `<th>${cell}</th>`).join('')}</tr>`).join('');
   document.querySelector('textarea').placeholder = words.detailed ? w.placeholder : '';
-  $('keys').textContent = w.HotkeyHint.replace(/1\D6/, '1–' + tabs.length);
+  $('keys').textContent = finger ? w.gestures : w.HotkeyHint.replace(/1\D6/, '1–' + tabs.length);
   $('drop').textContent = w.DropPackOverlay;
   if (!framed) $('panel-embed').innerHTML = `<div class="codes">${[w.tag, w.frame].map(([title, text]) =>
     `<section><h2>${title}</h2><p>${text.replace('</body>', '&lt;/body&gt;')}</p><pre></pre><button type="button" class="plain">${w.DonateCopyAll}</button> <span role="status"></span></section>`).join('')}</div>`;
@@ -171,12 +176,23 @@ function dress() {
 }
 function welcome() {
   const power = /\((.*)\)/.exec(words.pets[chosen.pet])?.[1], hero = petKeys.indexOf(chosen.pet) >= petKeys.indexOf('voltpaw');
-  $('hint').textContent = (matchMedia('(hover: none)').matches ? words.touch : words.mouse) + (hero ? words.detailed && power ? say(words.power, power) : '' : ' ' + words.idle);
+  $('hint').textContent = (finger ? words.touch : words.mouse) + (hero ? words.detailed && power ? say(words.power, power) : '' : finger ? '' : ' ' + words.idle); // a phone needs the room for the gestures
 }
 $('random').onclick = () => choose(petKeys.filter(key => key !== chosen.pet)[Math.floor(Math.random() * (petKeys.length - 1))]);
 
 /* Actions */
-$('panel-actions').onclick = e => { const key = e.target.closest('[data-act]')?.dataset.act; if (key) { perform(false); pet?.act(key); } };
+// The press on the button is one the pet answers too: it comes over first, and an action asked for on the way is lost.
+let played = 0;
+async function play(key) {
+  perform(false);
+  const mine = ++played;
+  for (let i = 0; i < 20; i++) {
+    await new Promise(done => setTimeout(done, i ? 100 : 150));
+    if (!/^(walk|run|drift|paw)/.test(pet?.state)) break;
+  }
+  if (mine === played) pet?.act(key);
+}
+$('panel-actions').onclick = e => { const key = e.target.closest('[data-act]')?.dataset.act; if (key) play(key); };
 
 // The same round as the Showcase of the Windows app.
 const round = ['walk', 'pawBoth', 'roll', 'backflip', 'waveHello', 'victoryDance', 'heroHover', 'sleep'];
@@ -209,6 +225,8 @@ setInterval(async () => {
 /* Reactions */
 $('panel-reactions').onchange = e => change(e.target.dataset.option ? { music: e.target.checked ? 'on' : 'off' } : { reactions: [...document.querySelectorAll('[data-bit]')].reduce((mask, box) => mask | box.checked << box.dataset.bit, 0) });
 $('panel-reactions').onclick = e => {
+  const show = e.target.closest('[data-try]')?.dataset.try;
+  if (show) { e.preventDefault(); play(show); return; }
   if (e.target.id === 'all') {
     for (const box of document.querySelectorAll('[data-bit]')) box.checked = true;
     change({ reactions: 511 });
@@ -292,7 +310,7 @@ $('panel-tools').onclick = async e => {
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 };
 function pick(what) {
-  $('file').accept = what === 'pack' ? '.petpack' : '.ani,.gif,.cur,.ico,.png';
+  $('file').accept = what === 'picture' ? '.ani,.gif,.cur,.ico,.png' : finger ? '' : '.petpack'; // a phone does not know .petpack and would offer nothing
   $('file').value = '';
   $('file').click();
 }
@@ -386,6 +404,10 @@ async function paint() {
   }
 }
 
+/* In a frame that is taller than the screen a finger could meet little but the stage, and the page around it could hardly
+   be scrolled. As long as the panel below is not in view, a swipe up or down belongs to that page. */
+if (framed) new IntersectionObserver(seen => $('stage').classList.toggle('pass', seen.at(-1).intersectionRatio < .25), { threshold: .25 }).observe($('dock'));
+
 /* Start */
 (async () => {
   const names = await load('languages');
@@ -395,10 +417,10 @@ async function paint() {
   $('language').hidden = false;
   build();
   const embed = document.createElement('script');
-  embed.src = 'pet.js';
+  embed.src = 'pet.js' + suffix;
   // This page exists to show the pet, so it runs even where the device turns animations off.
   Object.assign(embed.dataset, { pet: chosen.pet, scale: chosen.scale, language: chosen.language, hotkeys: 'on', motion: 'always' });
-  embed.onload = () => window.MyCursorPet?.ready.then(api => { pet = api; $('version').textContent = api.version; welcome(); paint(); }, e => { $('hint').textContent = say(words.failed, e.message); });
-  embed.onerror = () => { $('hint').textContent = say(words.failed, 'pet.js'); };
+  embed.onload = () => window.MyCursorPet?.ready.then(api => { pet = api; $('wait').remove(); $('version').textContent = api.version; welcome(); paint(); }, e => { $('wait').remove(); $('hint').textContent = say(words.failed, e.message); });
+  embed.onerror = () => { $('wait').remove(); $('hint').textContent = say(words.failed, 'pet.js'); };
   document.head.append(embed);
-})().catch(e => { $('hint').textContent = `Không tải được ${e.message}. Kiểm tra thư mục pet đã được chép đủ lên máy chủ.`; });
+})().catch(e => { $('wait').remove(); $('hint').textContent = `Không tải được ${e.message}. Kiểm tra thư mục pet đã được chép đủ lên máy chủ.`; });

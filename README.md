@@ -212,6 +212,21 @@ addEventListener('mycursorpet', e => console.log(e.detail.state));
 pet.stop();                       // gỡ thú cưng khỏi trang
 ```
 
+Trên điện thoại và máy tính bảng, ngón tay thay cho chuột:
+
+| Chuột, bàn phím | Ngón tay |
+|---|---|
+| Di chuột, nhấp trái, nhấp đúp | Rê, chạm, chạm hai lần |
+| Nhấp phải; nút giữa | Chạm hai ngón; chạm ba ngón cùng lúc |
+| Nhấn giữ rồi thả, kéo ra cuộn len, lắc, vuốt ve | Giữ nửa giây rồi nhấc, kéo, lắc, xoa chậm trên mình bé |
+| Lăn bánh xe | Vuốt hai ngón, hoặc cuộn trang |
+| Ném cuộn len; nhấp phải để cất | Kéo rồi buông tay; chạm nhanh hai lần vào cuộn len |
+| Gõ phím | Bàn phím ảo |
+| Con trỏ của trang | Vật được chọn nằm ở chỗ vừa chạm |
+| Kéo thả tệp `.petpack`, phím tắt của trang chơi thử | Các nút trong mục **Công cụ** và các thẻ |
+
+Thẻ `<script>` không giữ thao tác nào của trang: ngón tay vẫn cuộn và phóng to trang như thường, nên kéo ra cuộn len chỉ có ở những vùng mà trang đặt `touch-action: none`, như sân của trang chơi thử. Khi trang chơi thử nằm trong khung cao hơn màn hình và bảng bên dưới sân chưa hiện ra, vuốt lên xuống trên sân sẽ cuộn trang bên ngoài.
+
 - **Nhân vật:** 16 nhân vật nhóm Chiikawa và Đẳng Cấp Thú Cưng không có trong bản web vì là hình tượng của bên thứ ba mà dự án không có giấy phép. Gói `.petpack` dùng các nhân vật này vẫn mở được, thú cưng đang chọn được giữ lại. Danh sách loại trừ nằm ở `excludedGroups` trong `web/WebPet.cs`.
 - **Pin và mức tải:** đọc được trên Chrome và Edge, qua `https`; nơi khác phần này tự bỏ qua.
 - **Ngôn ngữ:** lời lấy từ `src/Locale.cs` lúc dựng; phần chỉ có trên web nằm ở `web/words/extra.json`.
@@ -219,7 +234,7 @@ pet.stop();                       // gỡ thú cưng khỏi trang
 - **Riêng tư:** phím và vị trí chữ chỉ dùng để vẽ trong trình duyệt, không lưu và không gửi đi. Ở ô mật khẩu, ô thẻ và ô mã một lần, thú cưng gõ nhưng không hiện ký tự.
 - **Nhún theo nhạc:** chạy trên Chrome và Edge với nhạc và video của chính trang đó.
 - **Chỉ có trên Windows:** bộ công cụ màn hình (chụp, OCR, ghim, bảng vẽ, thước, kính lúp), phím tắt toàn cục và con trỏ ngoài trang web: trình duyệt không cho trang web làm những việc này.
-- **Máy chủ:** trả tệp `.wasm` với kiểu `application/wasm` và bật nén. Tệp `.br` và `.gz` đã tạo sẵn; tải khoảng 2 MB khi nén Brotli, khoảng 9 MB khi không nén; âm thanh chỉ tải khi được bật. Đặt `Cache-Control: no-cache` cho `pet.js`, `worker.js`, `power.js`, `pack.js`, `play.js`, `play.css`, `words/` và `_framework/dotnet.js` để bản mới có hiệu lực ngay.
+- **Máy chủ:** trả tệp `.wasm` với kiểu `application/wasm` và bật nén. Tệp `.br` và `.gz` đã tạo sẵn; tải khoảng 2 MB khi nén Brotli, khoảng 9 MB khi không nén; âm thanh chỉ tải khi được bật. Đặt `Cache-Control: no-cache` cho `pet.js`, `worker.js`, `power.js`, `pack.js`, `play.js`, `play.css`, `words/` và `_framework/dotnet.js` để bản mới có hiệu lực ngay. Nơi không đặt được, trình duyệt vẫn lấy bản mới nhờ số `?v=`: sửa tệp nào trong `web/wwwroot` thì tăng số này ở `index.html` và ở `build` trong `pet.js`, và thêm `?v=` vào địa chỉ `pet.js` trong thẻ nhúng.
 - **Trang có Content-Security-Policy:** cho phép `'wasm-unsafe-eval'` trong `script-src`.
 
 ## Bản macOS

@@ -175,7 +175,8 @@ export async function dress({ data, kind, hot }, side) {
     g.clearRect(0, 0, side, side);
     g.drawImage(image, 0, 0, image.width * k, image.height * k);
     spot ??= corner(g.getImageData(0, 0, side, side).data, side);
-    frames.push({ css: css(await url(await canvas.convertToBlob()), spot[0] * side, spot[1] * side), wait });
+    const picture = { url: await url(await canvas.convertToBlob()), x: spot[0] * side, y: spot[1] * side };
+    frames.push({ ...picture, css: css(picture.url, picture.x, picture.y), wait });
   };
   if (kind === 'ani') {
     const known = new Map();
