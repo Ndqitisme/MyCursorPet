@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
-// The part of GDI+ the shared core draws with, recorded as commands that worker.js and mac/App.swift replay.
-// Opcodes and their operand order must match `replay` in both.
+// The part of GDI+ the shared core draws with, recorded as commands that worker.js replays.
+// Opcodes and their operand order must match `replay` there.
 namespace System.Drawing
 {
     using System.Drawing.Drawing2D;
@@ -122,7 +122,6 @@ namespace System.Drawing
         public void FillEllipse(Brush brush, RectangleF r) { FillEllipse(brush, r.X, r.Y, r.Width, r.Height); }
         public void DrawEllipse(Pen pen, RectangleF r) { DrawEllipse(pen, r.X, r.Y, r.Width, r.Height); }
         public void FillRectangle(Brush brush, float x, float y, float w, float h) { Box(x, y, w, h); FillPath(brush, shape); }
-        public void FillRectangle(Brush brush, RectangleF r) { FillRectangle(brush, r.X, r.Y, r.Width, r.Height); }
         public void DrawRectangle(Pen pen, float x, float y, float w, float h) { Box(x, y, w, h); DrawPath(pen, shape); }
         void Box(float x, float y, float w, float h) { shape.Reset(); shape.AddRectangle(new RectangleF(x, y, w, h)); }
         public void DrawPolygon(Pen pen, PointF[] points) { Polygon(points); DrawPath(pen, shape); }

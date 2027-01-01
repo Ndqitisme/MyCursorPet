@@ -1006,7 +1006,7 @@ public static class SnipIcons
         }
     }
 
-    static float ClampDpi(float dpi)
+    internal static float ClampDpi(float dpi)
     {
         if (dpi < 0.75f) return 1f;
         if (dpi > 4f) return 4f;

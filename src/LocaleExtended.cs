@@ -1,5 +1,3 @@
-using System;
-
 sealed partial class Locale
 {
     static readonly Locale[] ExtendedLocales =

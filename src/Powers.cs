@@ -6,7 +6,6 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-using System.Windows.Forms;
 
 // Direct3D 11 GPU Cinematic Superhero Power Engine:
 // - Simulates all 12 elemental superhero powers: Lightning, Fire, Ice, Quake, Shadow, Stars, Water, Nature, Wind, Solar, Sonic, Crystal
@@ -313,7 +312,6 @@ internal sealed class PowerEngine
             {
                 // Distinct signature kinetic cues per hero along the dash wake (NO uniform circle donuts!)
                 float backX = -(float)Math.Cos(moveAng);
-                float backY = (float)Math.Sin(moveAng);
                 if (clock >= nextHeroSlash)
                 {
                     switch (power)
@@ -1127,6 +1125,14 @@ internal sealed class PowerEngine
         }
     }
 
+    // fade: how steeply the bit goes out at the end of its life.
+    void PushBit(Bit b, float fade, float defaultR2)
+    {
+        float age = (float)(b.age / Math.Max(0.01, b.life));
+        float alpha = b.ca * Math.Min(1f, (1f - age) * fade);
+        if (alpha > 0.01f) PushSeg(b.px, b.py, b.px, b.py, b.r, b.r2 != 0f ? b.r2 : defaultR2, b.cr, b.cg, b.cb, alpha, b.kind, b.turn);
+    }
+
     void PushSeg(float ax, float ay, float bx, float by, float ra, float rb, float cr, float cg, float cb, float ca, SparkGlow g, float turn)
     {
         var s = new SparkGpu { ax = ax, ay = ay, bx = bx, by = by, r = cr, g = cg, b = cb, a = ca, ra = ra, rb = rb, kind = (float)g, turn = turn };
@@ -1364,11 +1370,7 @@ internal sealed class PowerEngine
         {
             Bit b = bits[i];
             if (!IsBackLayer(b.kind)) continue;
-            float u = (float)(b.age / Math.Max(0.01, b.life));
-            float al = b.ca * Math.Min(1f, (1f - u) * (b.kind == SparkGlow.Smoke ? 1.35f : 2.1f));
-            if (al <= 0.01f) continue;
-            float rb = b.r2 != 0f ? b.r2 : b.r;
-            PushSeg(b.px, b.py, b.px, b.py, b.r, rb, b.cr, b.cg, b.cb, al, b.kind, b.turn);
+            PushBit(b, b.kind == SparkGlow.Smoke ? 1.35f : 2.1f, b.r);
         }
 
         // Layer 2 (Mid): Continuous motion ribbons (Lightning bolts OR 6 New Heroes' smooth curved EnergyRibbons!)
@@ -1417,11 +1419,7 @@ internal sealed class PowerEngine
         {
             Bit b = bits[i];
             if (IsBackLayer(b.kind) || IsFrontBit(b.kind)) continue;
-            float u = (float)(b.age / Math.Max(0.01, b.life));
-            float al = b.ca * Math.Min(1f, (1f - u) * 2.25f);
-            if (al <= 0.01f) continue;
-            float rb = b.r2 != 0f ? b.r2 : b.r;
-            PushSeg(b.px, b.py, b.px, b.py, b.r, rb, b.cr, b.cg, b.cb, al, b.kind, b.turn);
+            PushBit(b, 2.25f, b.r);
         }
 
         // Layer 4 (Front): Crackling arcs, volumetric GodRays, prismatic lasers, anamorphic LensFlares & white plasma cores
@@ -1445,11 +1443,7 @@ internal sealed class PowerEngine
         {
             Bit b = bits[i];
             if (!IsFrontBit(b.kind)) continue;
-            float u = (float)(b.age / Math.Max(0.01, b.life));
-            float al = b.ca * Math.Min(1f, (1f - u) * 2.15f);
-            if (al <= 0.01f) continue;
-            float rb = b.r2 != 0f ? b.r2 : 0.30f;
-            PushSeg(b.px, b.py, b.px, b.py, b.r, rb, b.cr, b.cg, b.cb, al, b.kind, b.turn);
+            PushBit(b, 2.15f, 0.30f);
         }
 
         for (int i = 0; i < frontBuf.Count; i++) outBuf.Add(frontBuf[i]);
@@ -2723,140 +2717,22 @@ float4 ps(VOut inp) : SV_Target {
 }
 
 // Click-through tight-bbox GPU layered window for superhero elemental powers (owned by VSync STA render thread).
-internal sealed class PowerOverlay : NativeWindow, IDisposable
+internal sealed class PowerOverlay : PetLayerOverlay
 {
     readonly PowerEngine engine = new PowerEngine();
-    IntPtr dc, dib, dibPixels, prevObj;
-    Bitmap bmp;
-    Graphics bmpG;
-    int bufW, bufH, smallFrames;
-    Point lastOrigin;
-    Size lastSize;
-    byte lastOpacity = 255;
-    bool visible, affinitySet, currentHide, justShown;
 
-    public bool Active { get { return visible; } }
-
-    public void CoverIn(SpaceGuard guard) { if (visible) guard.Cover(Handle, dc, lastOrigin); }
-
-    public bool ConsumeJustShown()
+    // Made only when Direct3D is out of reach.
+    Graphics GdiFallback()
     {
-        bool v = justShown;
-        justShown = false;
-        return v;
+        Graphics g = surface.Painter;
+        g.PixelOffsetMode = PixelOffsetMode.Default;
+        return g;
     }
 
-    void EnsureWindow()
-    {
-        if (Handle != IntPtr.Zero) return;
-        affinitySet = false;
-        visible = false;
-        CreateHandle(new CreateParams
-        {
-            Caption = "MyCursorPet Power Layer",
-            Style = unchecked((int)0x80000000),
-            ExStyle = 0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000
-        });
-        DesktopSense.HardenLayeredHwnd(Handle);
-    }
-
-    protected override void WndProc(ref Message m)
-    {
-        if (m.Msg == 0x0082) // WM_NCDESTROY
-        {
-            visible = false;
-            affinitySet = false;
-            ReleaseSurface();
-        }
-        if (DesktopSense.HandleLayeredWndProc(ref m, Handle, true, null)) return;
-        base.WndProc(ref m);
-    }
-
-    void EnsureSurface(int w, int h)
-    {
-        if (w == bufW && h == bufH && dc != IntPtr.Zero) return;
-        ReleaseSurface();
-        dc = Native.CreateCompatibleDC(IntPtr.Zero);
-        if (dc == IntPtr.Zero) return;
-        var hdr = new Native.Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
-        dib = Native.CreateDIBSection(dc, ref hdr, 0, out dibPixels, IntPtr.Zero, 0);
-        if (dib == IntPtr.Zero)
-        {
-            Native.DeleteDC(dc);
-            dc = IntPtr.Zero;
-            dibPixels = IntPtr.Zero;
-            return;
-        }
-        prevObj = Native.SelectObject(dc, dib);
-        bufW = w; bufH = h;
-    }
-
-    Graphics EnsureGdiFallback()
-    {
-        if (bmpG == null && dibPixels != IntPtr.Zero && bufW > 0 && bufH > 0)
-        {
-            bmp = new Bitmap(bufW, bufH, bufW * 4, PixelFormat.Format32bppPArgb, dibPixels);
-            bmpG = Graphics.FromImage(bmp);
-        }
-        return bmpG;
-    }
-
-    void ReleaseSurface()
-    {
-        if (bmpG != null) { bmpG.Dispose(); bmpG = null; }
-        if (bmp != null) { bmp.Dispose(); bmp = null; }
-        if (dc != IntPtr.Zero)
-        {
-            Native.SelectObject(dc, prevObj);
-            Native.DeleteObject(dib);
-            Native.DeleteDC(dc);
-            dc = IntPtr.Zero; dib = IntPtr.Zero; dibPixels = IntPtr.Zero;
-        }
-        bufW = bufH = 0;
-    }
-
-    public void SetCaptureHide(bool hide)
-    {
-        currentHide = hide;
-        if (visible && Handle != IntPtr.Zero)
-        {
-            affinitySet = true;
-            if (Native.SetWindowDisplayAffinity(Handle, hide ? 0x11u : 0x00u) && dc != IntPtr.Zero && lastSize.Width > 0 && lastSize.Height > 0)
-            {
-                var origin = lastOrigin;
-                var size = lastSize;
-                var src = Point.Empty;
-                var blend = new Native.Blend { opacity = lastOpacity, alpha = 1 };
-                if (!Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
-                {
-                    Native.ShowWindow(Handle, 0);
-                    visible = false;
-                }
-            }
-        }
-        else affinitySet = false;
-    }
-
-    public void HideOverlay()
+    public override void HideOverlay()
     {
         engine.Clear();
-        if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
-    }
-
-    public void RaiseTopMost()
-    {
-        if (visible && Handle != IntPtr.Zero)
-            Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
-    }
-
-    public void RaiseBehind(IntPtr petHwnd)
-    {
-        if (visible && Handle != IntPtr.Zero && petHwnd != IntPtr.Zero)
-        {
-            if (!DesktopSense.IsWindowTopMost(Handle))
-                Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
-            Native.SetWindowPos(Handle, petHwnd, 0, 0, 0, 0, 0x041B);
-        }
+        base.HideOverlay();
     }
 
     public void Step(
@@ -2869,14 +2745,14 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
         engine.Step(dt, power, spec, feetX, feetY, unit, state, hit, voice, pawX, pawY, 0f, 0f, fadeAlpha < 0.35, musicPeak);
         if (engine.Empty || fadeAlpha < 0.02)
         {
-            if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
+            HideWindow();
             return;
         }
 
         List<SparkGpu> sparks = engine.CollectSparks(spec, unit);
         if (sparks.Count == 0 || !D3D11SparkRenderer.Prepare())
         {
-            if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
+            HideWindow();
             return;
         }
 
@@ -2896,79 +2772,23 @@ internal sealed class PowerOverlay : NativeWindow, IDisposable
             if (ty < minY) minY = ty; if (by > maxY) maxY = by;
         }
 
-        // Quantize bbox to 64px buckets with shrink hysteresis so running ribbons/rays never clip or thrash DIBs!
-        int maxCap = unit >= 1.4f ? 1408 : 1024;
-        int rawW = Math.Max(64, (int)Math.Ceiling(maxX - minX));
-        int rawH = Math.Max(64, (int)Math.Ceiling(maxY - minY));
-        int wantW = Math.Min(maxCap, ((rawW + 63) / 64) * 64);
-        int wantH = Math.Min(maxCap, ((rawH + 63) / 64) * 64);
-        int w = wantW, h = wantH;
-        if (bufW > 0 && bufH > 0 && wantW <= bufW && wantH <= bufH)
-        {
-            if (wantW < bufW - 64 || wantH < bufH - 64)
-            {
-                if (++smallFrames < 120) { w = bufW; h = bufH; }
-                else smallFrames = 0;
-            }
-            else
-            {
-                smallFrames = 0;
-                w = bufW; h = bufH;
-            }
-        }
-        else smallFrames = 0;
-
+        Size size = SteadySize(maxX - minX, maxY - minY, unit >= 1.4f ? 1408 : 1024);
+        int w = size.Width, h = size.Height;
         int ox = (int)Math.Floor((minX + maxX) * 0.5f - w * 0.5f);
         int oy = (int)Math.Floor((minY + maxY) * 0.5f - h * 0.5f);
 
-        EnsureWindow();
-        EnsureSurface(w, h);
-        if (dibPixels == IntPtr.Zero) return;
+        EnsureWindow("MyCursorPet Power Layer");
+        if (!surface.Ensure(w, h)) return;
 
         DesktopSense.FlushGdi();
-        if (!D3D11SparkRenderer.Shared.RenderToDib(sparks, ox, oy, dibPixels, w, h, EnsureGdiFallback))
+        if (!D3D11SparkRenderer.Shared.RenderToDib(sparks, ox, oy, surface.Pixels, w, h, GdiFallback))
         {
-            if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
+            HideWindow();
             return;
         }
         DesktopSense.FlushGdi();
 
-        var origin = new Point(ox, oy);
-        var size = new Size(w, h);
-        var src = Point.Empty;
         byte op = (byte)Math.Round(255.0 * Math.Max(0.0, Math.Min(1.0, fadeAlpha)));
-        var blend = new Native.Blend { opacity = op, alpha = 1 };
-        if (Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
-        {
-            lastOrigin = origin;
-            lastSize = size;
-            lastOpacity = op;
-            if (!visible)
-            {
-                Native.ShowWindow(Handle, 8);
-                visible = true;
-                justShown = true;
-                if (petHwnd != IntPtr.Zero) RaiseBehind(petHwnd);
-            }
-            if (!affinitySet || currentHide != hideFromCapture)
-            {
-                currentHide = hideFromCapture;
-                affinitySet = true;
-                if (Native.SetWindowDisplayAffinity(Handle, hideFromCapture ? 0x11u : 0x00u))
-                    Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2);
-            }
-        }
-        else if (visible)
-        {
-            Native.ShowWindow(Handle, 0);
-            visible = false;
-        }
-    }
-
-    public void Dispose()
-    {
-        ReleaseSurface();
-        if (Handle != IntPtr.Zero) DestroyHandle();
-        visible = false;
+        Present(new Point(ox, oy), op, hideFromCapture, petHwnd);
     }
 }

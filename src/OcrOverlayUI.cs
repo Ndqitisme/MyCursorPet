@@ -517,7 +517,7 @@ public sealed class OcrImageOverlayLayer : Control
             RectangleF frame = RectangleF.Inflate(imageViewRect, 1f, 1f);
             OcrUiGfx.DrawSoftShadow(g, frame, 6f * dpi, palette);
 
-            using (GraphicsPath clipPath = OcrUiGfx.RoundedRect(imageViewRect, 6f * dpi))
+            using (GraphicsPath clipPath = SnipIcons.CreateRoundedRectPath(imageViewRect, 6f * dpi))
             {
                 GraphicsState saved = g.Save();
                 g.SetClip(clipPath);
@@ -536,7 +536,7 @@ public sealed class OcrImageOverlayLayer : Control
                 g.Restore(saved);
             }
 
-            using (GraphicsPath borderPath = OcrUiGfx.RoundedRect(imageViewRect, 6f * dpi))
+            using (GraphicsPath borderPath = SnipIcons.CreateRoundedRectPath(imageViewRect, 6f * dpi))
             using (Pen borderPen = new Pen(palette.PanelBorder, 1f))
                 g.DrawPath(borderPen, borderPath);
         }
@@ -586,7 +586,7 @@ public sealed class OcrImageOverlayLayer : Control
                 if (line == null || line.ImageRect.Width <= 0f || line.ImageRect.Height <= 0f) continue;
                 RectangleF lr = ImageToView(line.ImageRect);
                 lr.Inflate(2f * dpi, 1.5f * dpi);
-                using (GraphicsPath lp = OcrUiGfx.RoundedRect(lr, boxRad))
+                using (GraphicsPath lp = SnipIcons.CreateRoundedRectPath(lr, boxRad))
                 {
                     g.FillPath(brIdle, lp);
                     g.DrawPath(pIdle, lp);
@@ -603,7 +603,7 @@ public sealed class OcrImageOverlayLayer : Control
 
                 RectangleF wr = ImageToView(wb.ImageRect);
                 wr.Inflate(1.5f * dpi, 1.5f * dpi);
-                using (GraphicsPath wp = OcrUiGfx.RoundedRect(wr, boxRad))
+                using (GraphicsPath wp = SnipIcons.CreateRoundedRectPath(wr, boxRad))
                 {
                     if (isSel)
                     {
@@ -639,7 +639,7 @@ public sealed class OcrImageOverlayLayer : Control
             Color opaqueBg = Color.FromArgb(255, bgSample.R, bgSample.G, bgSample.B);
             Color strokeCol = Color.FromArgb(140, palette.Accent.R, palette.Accent.G, palette.Accent.B);
 
-            using (GraphicsPath gp = OcrUiGfx.RoundedRect(vr, 4f * dpi))
+            using (GraphicsPath gp = SnipIcons.CreateRoundedRectPath(vr, 4f * dpi))
             using (SolidBrush br = new SolidBrush(opaqueBg))
             using (Pen pen = new Pen(strokeCol, 1f))
             {
@@ -735,7 +735,7 @@ public sealed class OcrImageOverlayLayer : Control
         float rOut = 9f * dpi;
         float rIn = 6f * dpi;
         OcrUiGfx.DrawSoftShadow(g, pillRect, rOut, palette);
-        using (GraphicsPath gp = OcrUiGfx.RoundedRect(pillRect, rOut))
+        using (GraphicsPath gp = SnipIcons.CreateRoundedRectPath(pillRect, rOut))
         using (SolidBrush br = new SolidBrush(palette.SurfaceBg))
         using (Pen pen = new Pen(palette.SurfaceBorder, 1f))
         {
@@ -752,7 +752,7 @@ public sealed class OcrImageOverlayLayer : Control
             ? palette.SuccessText
             : OcrUiGfx.PrimaryText(palette);
 
-        using (GraphicsPath gp1 = OcrUiGfx.RoundedRect(pillCopyRect, rIn))
+        using (GraphicsPath gp1 = SnipIcons.CreateRoundedRectPath(pillCopyRect, rIn))
         using (SolidBrush br1 = new SolidBrush(copyBg))
             g.FillPath(br1, gp1);
         TextRenderer.DrawText(g, copyLabel, fPill, Rectangle.Round(pillCopyRect), copyFg, OcrUiGfx.Opaque(copyBg),
@@ -760,7 +760,7 @@ public sealed class OcrImageOverlayLayer : Control
 
         // Button 2: Translate (Secondary neutral)
         Color trBg = (pillPressedBtn == 2) ? palette.BtnPressedBg : (pillHoverBtn == 2 ? palette.BtnHoverBg : palette.PanelSubtleBg);
-        using (GraphicsPath gp2 = OcrUiGfx.RoundedRect(pillTranslateRect, rIn))
+        using (GraphicsPath gp2 = SnipIcons.CreateRoundedRectPath(pillTranslateRect, rIn))
         using (SolidBrush br2 = new SolidBrush(trBg))
         using (Pen p2 = new Pen(palette.PanelBorder, 1f))
         {
@@ -789,7 +789,7 @@ public sealed class OcrImageOverlayLayer : Control
         OcrUiGfx.DrawSoftShadow(g, holdOrigRect, r, palette);
         Color bg = holdingOriginal ? palette.ActiveBg : (holdOrigHover ? palette.BtnHoverBg : palette.SurfaceBg);
         Color fg = holdingOriginal ? palette.ActiveIcon : palette.TextPrimary;
-        using (GraphicsPath gp = OcrUiGfx.RoundedRect(holdOrigRect, r))
+        using (GraphicsPath gp = SnipIcons.CreateRoundedRectPath(holdOrigRect, r))
         using (SolidBrush br = new SolidBrush(bg))
         using (Pen pen = new Pen(holdingOriginal ? palette.ActiveBorder : palette.SurfaceBorder, 1f))
         {
@@ -808,7 +808,7 @@ public sealed class OcrImageOverlayLayer : Control
         float h = 34f * dpi;
         RectangleF r = new RectangleF(bounds.X + (bounds.Width - w) * 0.5f, bounds.Y + 14f * dpi, w, h);
         OcrUiGfx.DrawSoftShadow(g, r, 10f * dpi, palette);
-        using (GraphicsPath gp = OcrUiGfx.RoundedRect(r, 10f * dpi))
+        using (GraphicsPath gp = SnipIcons.CreateRoundedRectPath(r, 10f * dpi))
         using (SolidBrush br = new SolidBrush(palette.SurfaceBg))
         using (Pen pen = new Pen(palette.Accent, 1.25f * dpi))
         {
@@ -1369,7 +1369,7 @@ public sealed class OcrSidePanel : Panel
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         RectangleF r = new RectangleF(0.5f, 0.5f, rtbHost.Width - 1f, rtbHost.Height - 1f);
-        using (GraphicsPath gp = OcrUiGfx.RoundedRect(r, 8f * dpi))
+        using (GraphicsPath gp = SnipIcons.CreateRoundedRectPath(r, 8f * dpi))
         using (SolidBrush br = new SolidBrush(ResolveEditorWellBg()))
         using (Pen pen = new Pen(palette.PanelBorder, 1f))
         {
@@ -1401,7 +1401,7 @@ public sealed class OcrSidePanel : Panel
             || (currentPackStatus != null && currentPackStatus.IsInstalled);
         Color chipBg = isTier2 ? palette.SuccessBg : palette.PanelSubtleBg;
         Color chipFg = isTier2 ? palette.SuccessText : palette.TextMuted;
-        using (GraphicsPath gpChip = OcrUiGfx.RoundedRect(chipRect, chipRect.Height * 0.5f))
+        using (GraphicsPath gpChip = SnipIcons.CreateRoundedRectPath(chipRect, chipRect.Height * 0.5f))
         using (SolidBrush brChip = new SolidBrush(chipBg))
         using (Pen pChip = new Pen(isTier2 ? Color.FromArgb(90, chipFg) : palette.PanelBorder, 1f))
         {
@@ -1423,7 +1423,7 @@ public sealed class OcrSidePanel : Panel
             Color cardBorder = bannerIsError ? palette.DangerText : (currentLangMode == OcrLangMode.Vietnamese ? palette.WarningBorder : palette.PanelBorder);
             Color cardFg = bannerIsError ? palette.DangerText : (currentLangMode == OcrLangMode.Vietnamese ? palette.WarningText : palette.TextMuted);
 
-            using (GraphicsPath gpCard = OcrUiGfx.RoundedRect(bannerRect, 8f * dpi))
+            using (GraphicsPath gpCard = SnipIcons.CreateRoundedRectPath(bannerRect, 8f * dpi))
             using (SolidBrush brCard = new SolidBrush(cardBg))
             using (Pen pCard = new Pen(cardBorder, 1f))
             {
@@ -1585,7 +1585,7 @@ sealed class OcrLangSegmentedControl : Control
         float pad = 3f * dpi;
         float rIn = Math.Max(3f, rOut - pad);
 
-        using (GraphicsPath gpTrack = OcrUiGfx.RoundedRect(track, rOut))
+        using (GraphicsPath gpTrack = SnipIcons.CreateRoundedRectPath(track, rOut))
         using (SolidBrush brTrack = new SolidBrush(palette.PanelSubtleBg))
         using (Pen pTrack = new Pen(palette.PanelBorder, 1f))
         {
@@ -1604,7 +1604,7 @@ sealed class OcrLangSegmentedControl : Control
 
             if (isSel)
             {
-                using (GraphicsPath gpSel = OcrUiGfx.RoundedRect(segRect, rIn))
+                using (GraphicsPath gpSel = SnipIcons.CreateRoundedRectPath(segRect, rIn))
                 using (SolidBrush brSel = new SolidBrush(palette.PanelBg))
                 using (Pen pSel = new Pen(palette.ActiveBorder, 1f))
                 {
@@ -1614,7 +1614,7 @@ sealed class OcrLangSegmentedControl : Control
             }
             else if (isHov)
             {
-                using (GraphicsPath gpHov = OcrUiGfx.RoundedRect(segRect, rIn))
+                using (GraphicsPath gpHov = SnipIcons.CreateRoundedRectPath(segRect, rIn))
                 using (SolidBrush brHov = new SolidBrush(palette.BtnHoverBg))
                     g.FillPath(brHov, gpHov);
             }
@@ -1719,7 +1719,7 @@ sealed class OcrRoundedButton : Control
             fg = palette.TextPrimary;
         }
 
-        using (GraphicsPath gp = OcrUiGfx.RoundedRect(r, rad))
+        using (GraphicsPath gp = SnipIcons.CreateRoundedRectPath(r, rad))
         using (SolidBrush br = new SolidBrush(bg))
         using (Pen p = new Pen(border, 1f))
         {
@@ -1848,13 +1848,7 @@ sealed class OcrPackGuideDialog : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        try
-        {
-            int dark = isDarkTheme ? 1 : 0;
-            if (Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4) != 0)
-                Native.DwmSetWindowAttribute(Handle, 19, ref dark, 4);
-        }
-        catch (Exception) { }
+        DesktopSense.SetDarkTitleBar(Handle, isDarkTheme);
     }
 
     static string BuildGuideDetails(OcrPackStatus st, SnipUiStrings ui)
@@ -2249,13 +2243,7 @@ public sealed class OcrInteractiveForm : Form
     void ApplyDwmTitleBarTheme()
     {
         if (!IsHandleCreated) return;
-        try
-        {
-            int dark = isDarkTheme ? 1 : 0;
-            if (Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4) != 0)
-                Native.DwmSetWindowAttribute(Handle, 19, ref dark, 4);
-        }
-        catch (Exception) { }
+        DesktopSense.SetDarkTitleBar(Handle, isDarkTheme);
     }
 
     protected override void OnResize(EventArgs e)
@@ -2633,7 +2621,7 @@ public sealed class OcrInteractiveForm : Form
             TextRenderer.DrawText(g, ui.OcrPanelTitle, fTitle, new Rectangle(x, y, chipR.Left - x - (int)(8 * d), (int)(26 * d)), pal.TextPrimary, OcrUiGfx.Opaque(pal.PanelBg),
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
 
-            using (GraphicsPath gpChip = OcrUiGfx.RoundedRect(chipR, chipR.Height * 0.5f))
+            using (GraphicsPath gpChip = SnipIcons.CreateRoundedRectPath(chipR, chipR.Height * 0.5f))
             using (SolidBrush brChip = new SolidBrush(pal.PanelSubtleBg))
             using (Pen pChip = new Pen(pal.PanelBorder, 1f))
             {
@@ -2646,7 +2634,7 @@ public sealed class OcrInteractiveForm : Form
 
             // 2. Language Segmented Control (Tiếng Việt selected)
             Rectangle segTrack = new Rectangle(x, y, innerW, (int)Math.Round(32 * d));
-            using (GraphicsPath gpTr = OcrUiGfx.RoundedRect(segTrack, 8f * d))
+            using (GraphicsPath gpTr = SnipIcons.CreateRoundedRectPath(segTrack, 8f * d))
             using (SolidBrush brTr = new SolidBrush(pal.PanelSubtleBg))
             using (Pen pTr = new Pen(pal.PanelBorder, 1f))
             {
@@ -2662,7 +2650,7 @@ public sealed class OcrInteractiveForm : Form
                 bool active = (i == 1); // Tiếng Việt active
                 if (active)
                 {
-                    using (GraphicsPath gpS = OcrUiGfx.RoundedRect(sr, 5f * d))
+                    using (GraphicsPath gpS = SnipIcons.CreateRoundedRectPath(sr, 5f * d))
                     using (SolidBrush brS = new SolidBrush(pal.PanelBg))
                     using (Pen pS = new Pen(pal.ActiveBorder, 1f))
                     {
@@ -2690,7 +2678,7 @@ public sealed class OcrInteractiveForm : Form
             int bH = (int)Math.Round(28 * d);
             int cardH = (int)Math.Round(10 * d) + warnH + (int)Math.Round(10 * d) + bH + (int)Math.Round(10 * d);
             Rectangle cardR = new Rectangle(x, y, innerW, cardH);
-            using (GraphicsPath gpC = OcrUiGfx.RoundedRect(cardR, 8f * d))
+            using (GraphicsPath gpC = SnipIcons.CreateRoundedRectPath(cardR, 8f * d))
             using (SolidBrush brC = new SolidBrush(pal.WarningBg))
             using (Pen pC = new Pen(pal.WarningBorder, 1f))
             {
@@ -2735,7 +2723,7 @@ public sealed class OcrInteractiveForm : Form
             // 6. Editable RichTextBox preview box (crisp multi-font Vietnamese + CJK + English)
             Color edBg = pal.IsDark ? Color.FromArgb(255, 26, 25, 34) : Color.White;
             Rectangle edR = new Rectangle(x, y, innerW, Math.Max((int)(80 * d), footY - (int)(12 * d) - y));
-            using (GraphicsPath gpEd = OcrUiGfx.RoundedRect(edR, 8f * d))
+            using (GraphicsPath gpEd = SnipIcons.CreateRoundedRectPath(edR, 8f * d))
             using (SolidBrush brEd = new SolidBrush(edBg))
             using (Pen pEd = new Pen(pal.PanelBorder, 1f))
             {
@@ -2750,7 +2738,7 @@ public sealed class OcrInteractiveForm : Form
 
     static void DrawStaticButton(Graphics g, Rectangle r, string text, Font f, Color bg, Color border, Color fg, float radius)
     {
-        using (GraphicsPath gp = OcrUiGfx.RoundedRect(r, radius))
+        using (GraphicsPath gp = SnipIcons.CreateRoundedRectPath(r, radius))
         using (SolidBrush br = new SolidBrush(bg))
         using (Pen p = new Pen(border, 1f))
         {
@@ -2779,23 +2767,6 @@ static class OcrUiGfx
     {
         return pal.IsDark ? Color.FromArgb(255, 30, 21, 13) : Color.White;
     }
-    public static GraphicsPath RoundedRect(RectangleF r, float radius)
-    {
-        GraphicsPath gp = new GraphicsPath();
-        float d = Math.Min(radius * 2f, Math.Min(r.Width, r.Height));
-        if (d <= 0.5f)
-        {
-            gp.AddRectangle(r);
-            return gp;
-        }
-        gp.AddArc(r.X, r.Y, d, d, 180f, 90f);
-        gp.AddArc(r.Right - d, r.Y, d, d, 270f, 90f);
-        gp.AddArc(r.Right - d, r.Bottom - d, d, d, 0f, 90f);
-        gp.AddArc(r.X, r.Bottom - d, d, d, 90f, 90f);
-        gp.CloseFigure();
-        return gp;
-    }
-
     public static void DrawSoftShadow(Graphics g, RectangleF r, float radius, SnipThemePalette pal)
     {
         DrawShadowLayer(g, new RectangleF(r.X - 3f, r.Y + 4f, r.Width + 6f, r.Height + 6f), radius + 3f, pal.ShadowFar);
@@ -2805,7 +2776,7 @@ static class OcrUiGfx
 
     static void DrawShadowLayer(Graphics g, RectangleF r, float radius, Color c)
     {
-        using (GraphicsPath gp = RoundedRect(r, radius))
+        using (GraphicsPath gp = SnipIcons.CreateRoundedRectPath(r, radius))
         using (SolidBrush br = new SolidBrush(c))
             g.FillPath(br, gp);
     }

@@ -2045,7 +2045,7 @@ public sealed class SnipOverlayFormV2 : Form
             by = Math.Max(mon.Top + 4f * dpi, Math.Min(mon.Bottom - bh - 4f * dpi, by));
 
             var pill = new RectangleF(bx, by, bw, bh);
-            using (var gp = MakeRoundedRect(pill, 5f * dpi))
+            using (var gp = SnipIcons.CreateRoundedRectPath(pill, 5f * dpi))
             using (var bg = new SolidBrush(Color.FromArgb(204, 20, 22, 30)))
             using (var fg = new SolidBrush(Color.FromArgb(250, 250, 252)))
             {
@@ -2075,7 +2075,7 @@ public sealed class SnipOverlayFormV2 : Form
 
                 if (toolbarState.TranslateModeActive && !string.IsNullOrEmpty(line.TranslatedText))
                 {
-                    using (var gp = MakeRoundedRect(cr, 3f * dpi))
+                    using (var gp = SnipIcons.CreateRoundedRectPath(cr, 3f * dpi))
                         g.FillPath(trBg, gp);
                     g.DrawRectangle(pen, cr.X, cr.Y, cr.Width, cr.Height);
                     float fpx = Math.Max(10f, Math.Min(cr.Height * 0.72f, 18f * dpi));
@@ -2102,7 +2102,7 @@ public sealed class SnipOverlayFormV2 : Form
             float ph = 30f * dpi;
             var r = new RectangleF(selRect.X + (selRect.Width - pw) * 0.5f, selRect.Y + (selRect.Height - ph) * 0.5f, pw, ph);
             DrawElevationShadow(g, r, 8f * dpi, dpi);
-            using (var gp = MakeRoundedRect(r, 8f * dpi))
+            using (var gp = SnipIcons.CreateRoundedRectPath(r, 8f * dpi))
             using (var bg = new SolidBrush(palette.SurfaceBg))
             using (var brd = new Pen(palette.Accent, 1.2f * dpi))
             using (var fg = new SolidBrush(palette.TextPrimary))
@@ -2142,7 +2142,7 @@ public sealed class SnipOverlayFormV2 : Form
         float rad = 10f * dpi;
         DrawElevationShadow(g, card, rad, dpi);
 
-        using (var gp = MakeRoundedRect(card, rad))
+        using (var gp = SnipIcons.CreateRoundedRectPath(card, rad))
         using (var bg = new SolidBrush(palette.SurfaceBg))
         using (var border = new Pen(palette.SurfaceBorder, 1f * dpi))
         {
@@ -2204,7 +2204,7 @@ public sealed class SnipOverlayFormV2 : Form
         int infoY = zoomBox.Bottom + (int)Math.Round(7f * dpi);
         int swSz = (int)Math.Round(16f * dpi);
         var swRect = new RectangleF(lx + pad, infoY + 1f * dpi, swSz, swSz);
-        using (var swGp = MakeRoundedRect(swRect, 4f * dpi))
+        using (var swGp = SnipIcons.CreateRoundedRectPath(swRect, 4f * dpi))
         using (var swBr = new SolidBrush(c))
         using (var swPen = new Pen(palette.SurfaceBorder, 1f * dpi))
         {
@@ -2243,7 +2243,7 @@ public sealed class SnipOverlayFormV2 : Form
             float ph = 32f * dpi;
             var r = new RectangleF(mon.Left + (mon.Width - pw) * 0.5f, mon.Top + 20f * dpi, pw, ph);
             DrawElevationShadow(g, r, 8f * dpi, dpi);
-            using (var gp = MakeRoundedRect(r, 8f * dpi))
+            using (var gp = SnipIcons.CreateRoundedRectPath(r, 8f * dpi))
             using (var bg = new SolidBrush(palette.TooltipBg))
             using (var fg = new SolidBrush(palette.TooltipText))
             {
@@ -2261,7 +2261,7 @@ public sealed class SnipOverlayFormV2 : Form
         for (int i = 0; i < 3; i++)
         {
             var sr = new RectangleF(r.X - exp[i], r.Y - exp[i] * 0.4f + dys[i], r.Width + exp[i] * 2f, r.Height + exp[i] * 1.6f);
-            using (var gp = MakeRoundedRect(sr, rad + exp[i] * 0.5f))
+            using (var gp = SnipIcons.CreateRoundedRectPath(sr, rad + exp[i] * 0.5f))
             using (var br = new SolidBrush(cols[i]))
                 g.FillPath(br, gp);
         }
@@ -2326,7 +2326,7 @@ public sealed class SnipOverlayFormV2 : Form
 
         layout.MainBarRect = new RectangleF(bx, by, totalW, barH);
         DrawElevationShadow(g, layout.MainBarRect, rOut, d);
-        using (var gp = MakeRoundedRect(layout.MainBarRect, rOut))
+        using (var gp = SnipIcons.CreateRoundedRectPath(layout.MainBarRect, rOut))
         using (var bg = new SolidBrush(pal.SurfaceBg))
         using (var brd = new Pen(pal.SurfaceBorder, 1f * d))
         {
@@ -2488,7 +2488,7 @@ public sealed class SnipOverlayFormV2 : Form
         layout.SubBarRect = new RectangleF(sx, sy, subW, subH);
 
         DrawElevationShadow(g, layout.SubBarRect, 8f * d, d);
-        using (var gp = MakeRoundedRect(layout.SubBarRect, 8f * d))
+        using (var gp = SnipIcons.CreateRoundedRectPath(layout.SubBarRect, 8f * d))
         using (var bg = new SolidBrush(pal.SubSurfaceBg))
         using (var brd = new Pen(pal.SurfaceBorder, 1f * d))
         {
@@ -2625,12 +2625,12 @@ public sealed class SnipOverlayFormV2 : Form
 
         if (bg.A > 0)
         {
-            using (var gp = MakeRoundedRect(r, radius))
+            using (var gp = SnipIcons.CreateRoundedRectPath(r, radius))
             using (var br = new SolidBrush(bg))
                 g.FillPath(br, gp);
             if (hit.Active)
             {
-                using (var gp = MakeRoundedRect(r, radius))
+                using (var gp = SnipIcons.CreateRoundedRectPath(r, radius))
                 using (var bp = new Pen(pal.ActiveBorder, 1f * dpi))
                     g.DrawPath(bp, gp);
             }
@@ -2663,7 +2663,7 @@ public sealed class SnipOverlayFormV2 : Form
             float ty = hit.Bounds.Top - th - 6f * d;
             if (ty < mon.Top + 8f * d) ty = hit.Bounds.Bottom + 6f * d;
             var r = new RectangleF(tx, ty, tw, th);
-            using (var gp = MakeRoundedRect(r, 6f * d))
+            using (var gp = SnipIcons.CreateRoundedRectPath(r, 6f * d))
             using (var bg = new SolidBrush(pal.TooltipBg))
             using (var fg = new SolidBrush(pal.TooltipText))
             {
@@ -2671,18 +2671,6 @@ public sealed class SnipOverlayFormV2 : Form
                 g.DrawString(text, f, fg, r, sf);
             }
         }
-    }
-
-    static GraphicsPath MakeRoundedRect(RectangleF r, float rad)
-    {
-        float d = Math.Max(2f, Math.Min(rad * 2f, Math.Min(r.Width, r.Height)));
-        var gp = new GraphicsPath();
-        gp.AddArc(r.X, r.Y, d, d, 180, 90);
-        gp.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        gp.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        gp.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        gp.CloseFigure();
-        return gp;
     }
 
     static Font CreateSafeFont(string family, float pixelSize, FontStyle style)

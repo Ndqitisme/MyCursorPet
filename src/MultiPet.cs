@@ -4,8 +4,6 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Threading;
-using System.Windows.Forms;
 
 // Dedicated stage renderer for companion squad members:
 // Evaluates Kitten physics/rest/foot-planting untouched, then layers stationary micro-social head/eye/ear expressions
@@ -13,9 +11,7 @@ using System.Windows.Forms;
 sealed class SquadStageRenderer : IDisposable
 {
     readonly Kitten kitten = new Kitten();
-    readonly DesktopCat.Pose poseBuf = new DesktopCat.Pose();
-    Cat model;
-    int density;
+    readonly PetCanvas canvas = new PetCanvas();
     Posture lastDrawnPose;
 
     public double PetScreenX { get; private set; }
@@ -36,46 +32,8 @@ sealed class SquadStageRenderer : IDisposable
         int idleToyMode,
         DesktopCat.Input input)
     {
-        float unit = scale * dpi * Math.Max(0.5f, Math.Min(1.2f, menuShrink));
-        var frame = new FrameInput
-        {
-            time = input.time,
-            dt = input.dt,
-            x = input.pointer.X - area.X,
-            y = input.pointer.Y - area.Y,
-            asideX = input.aside.X,
-            asideY = input.aside.Y,
-            width = area.Width,
-            height = area.Height,
-            unit = unit,
-            dpi = dpi,
-            press = input.press,
-            scroll = input.scroll,
-            volume = input.volume,
-            toy = input.toy,
-            idleToyMode = idleToyMode,
-            coat = coat,
-            grab = input.grab,
-            busy = input.busy,
-            reset = input.reset,
-            fastRest = fastSleepSync,
-            toyReaction = input.toyReaction,
-            allowSleep = allowSleep,
-            typed = input.typed,
-            bongoOnType = input.bongoOnType,
-            key = input.key,
-            keyText = input.keyText,
-            keyHeld = input.keyHeld,
-            demo = input.demo,
-            musicPeak = input.musicPeak,
-            wearGlasses = input.wearGlasses,
-            sweatDrop = input.sweatDrop,
-            customBubble = input.customBubble,
-            disabledReactions = input.disabledReactions,
-            safeClickClearance = input.safeClickClearance
-        };
-
-        kitten.Step(frame);
+        float unit = PetCanvas.UnitOf(scale, dpi, menuShrink);
+        kitten.Step(PetCanvas.FrameOf(input, area, unit, dpi, coat, allowSleep, fastSleepSync, idleToyMode));
         PetScreenX = area.X + kitten.x;
         PetScreenY = area.Y + kitten.y;
     }
@@ -102,15 +60,7 @@ sealed class SquadStageRenderer : IDisposable
         double socialEarSpread,
         out DesktopCat.Pose pose)
     {
-        float unit = scale * dpi * Math.Max(0.5f, Math.Min(1.2f, menuShrink));
-        int need = unit > 1.85f ? 3 : 2;
-        if (model == null || need != density)
-        {
-            if (model != null) model.Dispose();
-            model = new Cat(need);
-            density = need;
-        }
-
+        float unit = PetCanvas.UnitOf(scale, dpi, menuShrink);
         Posture drawPose = kitten.pose;
         bool canLayerSocial = kitten.state == "idle" || kitten.state == "sit";
         if (canLayerSocial &&
@@ -133,34 +83,12 @@ sealed class SquadStageRenderer : IDisposable
         }
         lastDrawnPose = drawPose;
 
-        int ox = (int)Math.Round(kitten.x - side * .5);
-        int oy = (int)Math.Round(kitten.y - side * .725);
-        float drawX = (float)(kitten.x - ox);
-        float drawY = (float)(kitten.y - oy);
-
-        Rectangle dirty = model.DrawDirect(
-            dibPixels, side, side, bmpGraphics, drawX, drawY, unit,
-            coat, drawPose, input.time, showBones, langId, theme, input.look);
-
-        V grip = model.Grip;
-        poseBuf.origin = new Point(area.X + ox, area.Y + oy);
-        poseBuf.state = kitten.state;
-        poseBuf.hit = kitten.hit;
-        poseBuf.voice = kitten.voice;
-        poseBuf.ball = kitten.ball
-            ? (PointF?)new PointF(drawX + (float)(grip.x * unit), drawY + (float)((grip.y + 6) * unit))
-            : null;
-        pose = poseBuf;
-        return dirty;
+        return canvas.Draw(kitten, drawPose, dibPixels, side, bmpGraphics, area, unit, coat, showBones, langId, theme, input, out pose);
     }
 
     public void Dispose()
     {
-        if (model != null)
-        {
-            model.Dispose();
-            model = null;
-        }
+        canvas.Dispose();
     }
 }
 
@@ -465,32 +393,18 @@ sealed class SquadSocialDirector
     }
 }
 
-// Stage 3 (Item 18): Multi-Pet Squad (up to 3 simultaneous 3D pets on desktop with calm social micro-interactions!)
+// Multi-Pet Squad (up to 3 simultaneous 3D pets on desktop with calm social micro-interactions!)
 // Hosted cleanly on DesktopCat's existing VSync render thread — zero extra threads, zero handle leaks, full WM_NCDESTROY recovery.
-sealed class SquadMemberOverlay : NativeWindow, IDisposable
+sealed class SquadMemberOverlay : PetLayerOverlay
 {
-    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
-    const int WM_NCDESTROY = 0x0082;
-    const uint WM_CLOSE = 0x0010;
-
     static readonly SquadSocialDirector SharedSocial = new SquadSocialDirector();
 
     SquadStageRenderer stage;
     readonly DesktopCat.Input localInput = new DesktopCat.Input();
     readonly int slotIndex; // 1 or 2
 
-    IntPtr dc, dib, bits, prevObj;
-    Bitmap bitmap;
-    Graphics bmpGraphics;
-    int side;
-    int ownerThreadId;
     Rectangle prevDirty = Rectangle.Empty;
-    Point lastOrigin;
-    Size lastSize;
-    byte lastOpacity = 255;
-    bool visible, ready, lastCapHide, affinityApplied, justShown;
-    volatile bool disposed;
+    bool ready;
 
     double orbitPhase;
     double leadSleepHold;
@@ -502,7 +416,6 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
     double leadGlanceTurn, leadGlanceTilt, leadGlanceSmile, leadGlanceEar;
     double memberGlanceTurn;
 
-    public bool Active { get { return visible; } }
     public double LeadGlanceTurn { get { return leadGlanceTurn; } }
     public double LeadGlanceTilt { get { return leadGlanceTilt; } }
     public double LeadGlanceSmile { get { return leadGlanceSmile; } }
@@ -513,16 +426,7 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
     internal Posture LastBasePose { get { return stage != null ? stage.BasePose : default(Posture); } }
     internal Posture LastDrawnPose { get { return stage != null ? stage.LastDrawnPose : default(Posture); } }
     internal double CalmTime { get { return stage != null ? stage.CalmTime : 0.0; } }
-    internal Bitmap SurfaceBitmap { get { return bitmap; } }
-
-    public void CoverIn(SpaceGuard guard) { if (visible) guard.Cover(Handle, dc, lastOrigin); }
-
-    public bool ConsumeJustShown()
-    {
-        bool v = justShown;
-        justShown = false;
-        return v;
-    }
+    internal Bitmap SurfaceBitmap { get { return surface.Picture; } }
 
     public string LastState { get { return lastPoseState; } }
 
@@ -538,146 +442,24 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
         memberGlanceTurn = 0.0;
     }
 
-    protected override void WndProc(ref Message m)
+    protected override void OnWindowLost()
     {
-        if (m.Msg == WM_NCDESTROY)
-        {
-            visible = false;
-            affinityApplied = false;
-            ReleaseSurface();
-        }
-        if (DesktopSense.HandleLayeredWndProc(ref m, Handle, true, null)) return;
-        base.WndProc(ref m);
-    }
-
-    void EnsureWindow()
-    {
-        if (Handle != IntPtr.Zero) return;
-        ownerThreadId = Thread.CurrentThread.ManagedThreadId;
-        affinityApplied = false;
-        visible = false;
-        CreateHandle(new CreateParams
-        {
-            Caption = "MyCursorPet Squad " + slotIndex,
-            Style = unchecked((int)0x80000000),
-            ExStyle = 0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000
-        });
-        DesktopSense.HardenLayeredHwnd(Handle);
-    }
-
-    bool EnsureSurface(int wantSide)
-    {
-        if (wantSide <= 0) return false;
-        if (wantSide == side && dc != IntPtr.Zero && bits != IntPtr.Zero && bmpGraphics != null) return true;
-        ReleaseSurface();
-        IntPtr newDc = Native.CreateCompatibleDC(IntPtr.Zero);
-        if (newDc == IntPtr.Zero) return false;
-        var hdr = new Native.Header { size = 40, width = wantSide, height = -wantSide, planes = 1, depth = 32 };
-        IntPtr newBits;
-        IntPtr newDib = Native.CreateDIBSection(newDc, ref hdr, 0, out newBits, IntPtr.Zero, 0);
-        if (newDib == IntPtr.Zero || newBits == IntPtr.Zero)
-        {
-            if (newDib != IntPtr.Zero) Native.DeleteObject(newDib);
-            Native.DeleteDC(newDc);
-            return false;
-        }
-        IntPtr old = Native.SelectObject(newDc, newDib);
-        try
-        {
-            bitmap = new Bitmap(wantSide, wantSide, wantSide * 4, PixelFormat.Format32bppPArgb, newBits);
-            bmpGraphics = Graphics.FromImage(bitmap);
-            bmpGraphics.SmoothingMode = SmoothingMode.AntiAlias;
-            bmpGraphics.InterpolationMode = InterpolationMode.HighQualityBilinear;
-            bmpGraphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            dc = newDc; dib = newDib; bits = newBits; prevObj = old; side = wantSide;
-            prevDirty = Rectangle.Empty;
-            return true;
-        }
-        catch (Exception)
-        {
-            if (bmpGraphics != null) { bmpGraphics.Dispose(); bmpGraphics = null; }
-            if (bitmap != null) { bitmap.Dispose(); bitmap = null; }
-            Native.SelectObject(newDc, old);
-            Native.DeleteObject(newDib);
-            Native.DeleteDC(newDc);
-            return false;
-        }
-    }
-
-    static unsafe void ClearRect(IntPtr pxBits, int s, Rectangle dirty)
-    {
-        if (pxBits == IntPtr.Zero || s <= 0 || dirty.IsEmpty) return;
-        int x0 = Math.Max(0, dirty.Left), y0 = Math.Max(0, dirty.Top);
-        int x1 = Math.Min(s - 1, dirty.Right - 1), y1 = Math.Min(s - 1, dirty.Bottom - 1);
-        if (x0 > x1 || y0 > y1) return;
-        int span = x1 - x0 + 1;
-        int* basePtr = (int*)pxBits;
-        for (int y = y0; y <= y1; y++)
-        {
-            int* p = basePtr + y * s + x0;
-            int n = span;
-            while (n-- > 0) *p++ = 0;
-        }
-    }
-
-    void ReleaseSurface()
-    {
-        if (bmpGraphics != null) { bmpGraphics.Dispose(); bmpGraphics = null; }
-        if (bitmap != null) { bitmap.Dispose(); bitmap = null; }
-        if (dc != IntPtr.Zero)
-        {
-            Native.SelectObject(dc, prevObj);
-            if (dib != IntPtr.Zero) Native.DeleteObject(dib);
-            Native.DeleteDC(dc);
-            dc = IntPtr.Zero; dib = IntPtr.Zero; bits = IntPtr.Zero; prevObj = IntPtr.Zero;
-        }
-        side = 0;
+        base.OnWindowLost();
         prevDirty = Rectangle.Empty;
     }
 
-    public void HideOverlay()
+    public override void HideOverlay()
     {
-        if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
+        base.HideOverlay();
         pendingMirror = "";
         ClearGlanceOutputs();
-    }
-
-    public void SetCaptureHide(bool hide)
-    {
-        if (visible && Handle != IntPtr.Zero && (!affinityApplied || hide != lastCapHide))
-        {
-            lastCapHide = hide;
-            affinityApplied = true;
-            try
-            {
-                if (Native.SetWindowDisplayAffinity(Handle, hide ? 0x11u : 0x00u) && dc != IntPtr.Zero && lastSize.Width > 0 && lastSize.Height > 0)
-                {
-                    var origin = lastOrigin;
-                    var sz = lastSize;
-                    var srcPt = Point.Empty;
-                    var blend = new Native.Blend { opacity = lastOpacity, alpha = 1 };
-                    if (!Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref sz, dc, ref srcPt, 0, ref blend, 2))
-                    {
-                        Native.ShowWindow(Handle, 0);
-                        visible = false;
-                    }
-                }
-            }
-            catch (Exception) { }
-        }
-        else if (!visible)
-        {
-            lastCapHide = hide;
-            affinityApplied = false;
-        }
     }
 
     // Full deactivation when user switches squadCount back down (releases DIB + 3D Cat buffers cleanly!)
     public void Deactivate()
     {
         HideOverlay();
-        ReleaseSurface();
-        if (stage != null) { stage.Dispose(); stage = null; }
+        ReleaseBuffers();
         ready = false;
         leadSleepHold = 0.0;
         lastLeadMirror = "";
@@ -688,42 +470,33 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
         SharedSocial.NotifySlotDeactivated(slotIndex);
     }
 
-    public void RaiseTopMost()
+    void ReleaseBuffers()
     {
-        if (visible && Handle != IntPtr.Zero)
-            Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
-    }
-
-    public void RaiseBehind(IntPtr leadHwnd)
-    {
-        if (visible && Handle != IntPtr.Zero && leadHwnd != IntPtr.Zero)
-        {
-            if (!DesktopSense.IsWindowTopMost(Handle))
-                Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
-            Native.SetWindowPos(Handle, leadHwnd, 0, 0, 0, 0, 0x041B);
-        }
+        surface.Release();
+        prevDirty = Rectangle.Empty;
+        if (stage != null) { stage.Dispose(); stage = null; }
     }
 
     // Companion AI: follows primary pet at playful social spacing, settles quietly beside lead when resting
     // (exchanging stationary micro-glances / double-take relays instead of noisy full-body acrobatics),
     // mirrors intentional lead showcases (victoryDance/backflip/heroHover/bongoPaws), and syncs sleep!
     public void StepAndRender(
-        double now, double dt, int coatId, int wantSide, Rectangle area,
+        double now, double dt, int coatId, int side, Rectangle area,
         float scale, float dpi, float menuShrink, double fadeAlpha,
-        bool showBones, bool allowSleep, int idleToyMode, int lang, int theme,
+        bool showBones, bool allowSleep, int lang, int theme,
         bool hideFromCapture, double leadPetX, double leadPetY, string leadState,
-        Point cursorPt, IntPtr leadHwnd, bool headlessTest,
+        IntPtr leadHwnd, bool headlessTest,
         PetLookOptions look = default(PetLookOptions),
         int activeSquadCount = 2)
     {
-        if (disposed || fadeAlpha < 0.02) { HideOverlay(); return; }
-        if (!headlessTest)
-        {
-            EnsureWindow();
-            if (Handle == IntPtr.Zero) return;
-        }
+        if (fadeAlpha < 0.02) { HideOverlay(); return; }
+        if (!headlessTest) EnsureWindow("MyCursorPet Squad " + slotIndex);
         if (stage == null) stage = new SquadStageRenderer();
-        if (!EnsureSurface(wantSide)) return;
+        if (!surface.Fits(side, side))
+        {
+            if (!surface.Allocate(side, side)) return;
+            prevDirty = Rectangle.Empty;
+        }
 
         double restAng = slotIndex == 1 ? 2.55 : -0.58;
         bool leadCalm = leadState == "idle" || leadState == "sit" || leadState == "sleep";
@@ -833,52 +606,21 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
         memberGlanceTurn = sTurn;
 
         DesktopSense.FlushGdi();
-        ClearRect(bits, side, prevDirty);
+        surface.Clear(prevDirty);
         DesktopCat.Pose pose;
         prevDirty = stage.DrawCurrentFrame(
-            bits, side, bmpGraphics, area, scale * 0.92f, dpi, menuShrink,
+            surface.Pixels, side, surface.Painter, area, scale * 0.92f, dpi, menuShrink,
             coatId, showBones, lang, theme, localInput,
             sTurn, sNod, sTilt, sSmile, sHappy, sEarFold, sEarSpread,
             out pose);
         lastPoseState = pose != null ? pose.state : "idle";
-        bmpGraphics.Flush(FlushIntention.Sync);
+        surface.Painter.Flush(FlushIntention.Sync);
         DesktopSense.FlushGdi();
 
         if (headlessTest) return;
 
-        var sz = new Size(side, side);
-        var srcPt = Point.Empty;
         byte op = (byte)Math.Round(255.0 * Math.Max(0.0, Math.Min(1.0, fadeAlpha)));
-        var blend = new Native.Blend { opacity = op, alpha = 1 };
-        if (Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref pose.origin, ref sz, dc, ref srcPt, 0, ref blend, 2))
-        {
-            lastOrigin = pose.origin;
-            lastSize = sz;
-            lastOpacity = op;
-            if (!visible)
-            {
-                Native.ShowWindow(Handle, 8);
-                visible = true;
-                justShown = true;
-                RaiseBehind(leadHwnd);
-            }
-            if (!affinityApplied || hideFromCapture != lastCapHide)
-            {
-                lastCapHide = hideFromCapture;
-                affinityApplied = true;
-                try
-                {
-                    if (Native.SetWindowDisplayAffinity(Handle, hideFromCapture ? 0x11u : 0x00u))
-                        Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref pose.origin, ref sz, dc, ref srcPt, 0, ref blend, 2);
-                }
-                catch (Exception) { }
-            }
-        }
-        else if (visible)
-        {
-            Native.ShowWindow(Handle, 0);
-            visible = false;
-        }
+        Present(pose.origin, op, hideFromCapture, leadHwnd);
     }
 
     public bool HasRenderedPixels()
@@ -886,22 +628,11 @@ sealed class SquadMemberOverlay : NativeWindow, IDisposable
         return !prevDirty.IsEmpty && prevDirty.Width >= 8 && prevDirty.Height >= 8;
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
-        if (disposed) return;
-        disposed = true;
-        HideOverlay();
-        ReleaseSurface();
-        if (stage != null) { stage.Dispose(); stage = null; }
+        base.Dispose();
+        ReleaseBuffers();
         SharedSocial.NotifySlotDeactivated(slotIndex);
-        IntPtr h = Handle;
-        if (h != IntPtr.Zero)
-        {
-            if (ownerThreadId == 0 || Thread.CurrentThread.ManagedThreadId == ownerThreadId)
-                DestroyHandle();
-            else
-                PostMessage(h, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
-        }
     }
 }
 
@@ -976,8 +707,8 @@ static class MultiPetSquad
 
             for (int f = 0; f < 4; f++)
             {
-                m1.StepAndRender(f * 0.032, 0.032, c1, 240, area, 1f, 1f, 1f, 1.0, false, true, 0, 0, 0, false, 640, 360, "idle", new Point(640, 360), IntPtr.Zero, true);
-                m2.StepAndRender(f * 0.032, 0.032, c2, 240, area, 1f, 1f, 1f, 1.0, false, true, 0, 0, 0, false, 640, 360, "idle", new Point(640, 360), IntPtr.Zero, true);
+                m1.StepAndRender(f * 0.032, 0.032, c1, 240, area, 1f, 1f, 1f, 1.0, false, true, 0, 0, false, 640, 360, "idle", IntPtr.Zero, true);
+                m2.StepAndRender(f * 0.032, 0.032, c2, 240, area, 1f, 1f, 1f, 1.0, false, true, 0, 0, false, 640, 360, "idle", IntPtr.Zero, true);
             }
             if (!m1.HasRenderedPixels() || !m2.HasRenderedPixels())
                 throw new InvalidDataException("Multi-pet squad rendered empty frames");
@@ -988,7 +719,7 @@ static class MultiPetSquad
             for (int f = 0; f < 16; f++)
             {
                 tNow += 0.032;
-                m1.StepAndRender(tNow, 0.032, c1, 240, area, 1f, 1f, 1f, 1.0, false, true, 0, 0, 0, false, 640, 360, "victoryDance", new Point(640, 360), IntPtr.Zero, true);
+                m1.StepAndRender(tNow, 0.032, c1, 240, area, 1f, 1f, 1f, 1.0, false, true, 0, 0, false, 640, 360, "victoryDance", IntPtr.Zero, true);
                 if (m1.LastState == "victoryDance") { mirrored = true; break; }
             }
             if (!mirrored)
@@ -1013,7 +744,7 @@ static class MultiPetSquad
             for (int step = 0; step < 960; step++) // 19.2 seconds across first 16.0s quiet interval + 1.9s episode
             {
                 t2 += dt;
-                m1.StepAndRender(t2, dt, c1, 240, area, 1f, 1f, 1f, 1.0, false, false, 0, 0, 0, false, 640, 360, "sit", new Point(640, 360), IntPtr.Zero, true, PetLookOptions.Default, 2);
+                m1.StepAndRender(t2, dt, c1, 240, area, 1f, 1f, 1f, 1.0, false, false, 0, 0, false, 640, 360, "sit", IntPtr.Zero, true, PetLookOptions.Default, 2);
                 string st = m1.LastState;
                 if (st == "backflip" || st == "pounce" || st == "bellyFlop" || st == "victoryDance" || st == "heroHover" || st == "waveHello")
                     throw new InvalidDataException("2-pet squad fired noisy acrobatics '" + st + "' during calm reading!");
@@ -1058,7 +789,7 @@ static class MultiPetSquad
             for (int step = 0; step < 900; step++)
             {
                 t2 += dt;
-                m1.StepAndRender(t2, dt, c1, 240, area, 1f, 1f, 1f, 1.0, false, false, 0, 0, 0, false, 640, 360, "idle", new Point(640, 360), IntPtr.Zero, true, PetLookOptions.Default, 2);
+                m1.StepAndRender(t2, dt, c1, 240, area, 1f, 1f, 1f, 1.0, false, false, 0, 0, false, 640, 360, "idle", IntPtr.Zero, true, PetLookOptions.Default, 2);
                 if (Math.Abs(m1.MemberGlanceTurn) > 0.22 && Math.Abs(m1.LeadGlanceTurn) > 0.15) { midEpisode = true; break; }
             }
             if (!midEpisode)
@@ -1066,7 +797,7 @@ static class MultiPetSquad
             for (int cStep = 0; cStep < 5; cStep++) // 5 * 0.02s = 0.10s
             {
                 t2 += dt;
-                m1.StepAndRender(t2, dt, c1, 240, area, 1f, 1f, 1f, 1.0, false, false, 0, 0, 0, false, 700 + cStep * 18, 360, "run", new Point(760, 360), IntPtr.Zero, true, PetLookOptions.Default, 2);
+                m1.StepAndRender(t2, dt, c1, 240, area, 1f, 1f, 1f, 1.0, false, false, 0, 0, false, 700 + cStep * 18, 360, "run", IntPtr.Zero, true, PetLookOptions.Default, 2);
             }
             if (Math.Abs(m1.MemberGlanceTurn) > 1e-4 || Math.Abs(m1.LeadGlanceTurn) > 1e-4)
                 throw new InvalidDataException("Social glance failed to fade out cleanly within <0.1s on lead movement");
@@ -1085,8 +816,8 @@ static class MultiPetSquad
             for (int step = 0; step < 960; step++)
             {
                 t3 += dt;
-                m1.StepAndRender(t3, dt, c1, 240, area, 1f, 1f, 1f, 1.0, false, false, 0, 0, 0, false, 640, 360, "sit", new Point(640, 360), IntPtr.Zero, true, PetLookOptions.Default, 3);
-                m2.StepAndRender(t3, dt, c2, 240, area, 1f, 1f, 1f, 1.0, false, false, 0, 0, 0, false, 640, 360, "sit", new Point(640, 360), IntPtr.Zero, true, PetLookOptions.Default, 3);
+                m1.StepAndRender(t3, dt, c1, 240, area, 1f, 1f, 1f, 1.0, false, false, 0, 0, false, 640, 360, "sit", IntPtr.Zero, true, PetLookOptions.Default, 3);
+                m2.StepAndRender(t3, dt, c2, 240, area, 1f, 1f, 1f, 1.0, false, false, 0, 0, false, 640, 360, "sit", IntPtr.Zero, true, PetLookOptions.Default, 3);
 
                 if (m2.LeadGlanceTurn != 0.0 || m2.LeadGlanceSmile != 0.0)
                     throw new InvalidDataException("Slot 2 must keep LeadGlance* == 0 to prevent double-summing on lead pet");
@@ -1138,8 +869,8 @@ static class MultiPetSquad
             for (int step = 0; step < 1100; step++)
             {
                 t4 += dt;
-                m1.StepAndRender(t4, dt, c1, 240, area, 1f, 1f, 1f, 1.0, false, true, 0, 0, 0, false, 640, 360, "sleep", new Point(640, 360), IntPtr.Zero, true, PetLookOptions.Default, 3);
-                m2.StepAndRender(t4, dt, c2, 240, area, 1f, 1f, 1f, 1.0, false, true, 0, 0, 0, false, 640, 360, "sleep", new Point(640, 360), IntPtr.Zero, true, PetLookOptions.Default, 3);
+                m1.StepAndRender(t4, dt, c1, 240, area, 1f, 1f, 1f, 1.0, false, true, 0, 0, false, 640, 360, "sleep", IntPtr.Zero, true, PetLookOptions.Default, 3);
+                m2.StepAndRender(t4, dt, c2, 240, area, 1f, 1f, 1f, 1.0, false, true, 0, 0, false, 640, 360, "sleep", IntPtr.Zero, true, PetLookOptions.Default, 3);
                 if (m1.LastState == "sleep") m1EnteredSleep = true;
                 else if (m1EnteredSleep && m1.LastState != "sleep")
                     throw new InvalidDataException("Sleeping companion pet 1 was woken up during calm sleep!");

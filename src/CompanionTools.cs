@@ -6,12 +6,12 @@ using System.IO;
 using System.Text;
 using System.Windows.Forms;
 
-// Stage 3 (Items 14-16): Smart Companion Life
+// Smart Companion Life
 // - Pomodoro Focus/Break + 20-20-20 Eye-Rest + Hydration 3D Companion (6-language localized)
 // - Quick Sticky Notes & Interactive Mini Checklist (checking off a task triggers GPU D3D11 Fireworks!)
 //   * Resizable frameless card (WM_NCHITTEST grip), multi-monitor clamped restore, debounced atomic save, Alt+F4 safe!
 
-// ===================== ITEM 14: POMODORO & WELLNESS 3D COMPANION =====================
+// ===================== POMODORO & WELLNESS 3D COMPANION =====================
 enum PomodoroPhase { Off = 0, Focus = 1, Break = 2 }
 
 sealed class PomodoroManager
@@ -282,7 +282,7 @@ sealed class PomodoroManager
 }
 
 #if !PETCORE
-// ===================== ITEM 15: QUICK STICKY NOTES & MINI CHECKLIST (GPU FIREWORKS!) =====================
+// ===================== QUICK STICKY NOTES & MINI CHECKLIST (GPU FIREWORKS!) =====================
 sealed class StickyNoteData
 {
     public string Id;

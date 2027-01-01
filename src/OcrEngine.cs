@@ -10,7 +10,6 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,7 +20,7 @@ using System.Windows.Forms;
 //   smart bicubic upscaling, median-background padding, and exact inverse BoundingRect mapping.
 // - OcrPostProcessor: CJK inter-character space removal, Latin-CJK spacing preservation, Unicode NFC + CRLF.
 // - WinRtOcrBackend: Tier 1 zero-MB WinRT OCR with explicit language routing & word-level BoundingRects.
-// - OcrCoordinator: Tier 2 -> Tier 1 routing + atomic requestId cancellation (GD5 race-condition proof).
+// - OcrCoordinator: Tier 2 -> Tier 1 routing + atomic requestId cancellation.
 // - QuickTranslateClient: strictly opt-in HTTPS text-only translation (OpenAI-compatible or public endpoint).
 
 public sealed class OcrPreprocessedImage : IDisposable
@@ -221,6 +220,18 @@ public static class OcrImagePreprocessor
         return desired;
     }
 
+    // Maps low..low + span linearly to 12..248.
+    static byte[] ContrastLut(int low, int span, bool inverted)
+    {
+        byte[] lut = new byte[256];
+        for (int i = 0; i < 256; i++)
+        {
+            float t = (float)((inverted ? 255 - i : i) - low) / span;
+            lut[i] = (byte)(int)Math.Round(12f + Math.Min(1f, Math.Max(0f, t)) * 236f);
+        }
+        return lut;
+    }
+
     static unsafe Bitmap CreateNormalized32bpp(
         Bitmap source,
         out bool invertedDarkMode,
@@ -310,20 +321,7 @@ public static class OcrImagePreprocessor
                 int invHigh = 255 - effLow;
                 int invSpan = Math.Max(1, invHigh - invLow);
 
-                byte[] lut = new byte[256];
-                for (int i = 0; i < 256; i++)
-                {
-                    int invY = 255 - i;
-                    float t = (float)(invY - invLow) / invSpan;
-                    if (t < 0f) t = 0f;
-                    else if (t > 1f) t = 1f;
-                    // Gentle S-curve boost on midtones keeps anti-aliased strokes crisp without jaggedness
-                    int mapped = (int)Math.Round(12f + t * 236f);
-                    if (mapped < 12) mapped = 12;
-                    if (mapped > 248) mapped = 248;
-                    lut[i] = (byte)mapped;
-                }
-
+                byte[] lut = ContrastLut(invLow, invSpan, true);
                 int[] histAfter = new int[256];
                 int[] borderAfter = new int[256];
                 int borderAfterCount = 0;
@@ -363,18 +361,7 @@ public static class OcrImagePreprocessor
                 int span = effHigh - effLow;
                 if (span >= 12 && span < 130)
                 {
-                    byte[] lut = new byte[256];
-                    for (int i = 0; i < 256; i++)
-                    {
-                        float t = (float)(i - effLow) / span;
-                        if (t < 0f) t = 0f;
-                        else if (t > 1f) t = 1f;
-                        int mapped = (int)Math.Round(12f + t * 236f);
-                        if (mapped < 12) mapped = 12;
-                        if (mapped > 248) mapped = 248;
-                        lut[i] = (byte)mapped;
-                    }
-
+                    byte[] lut = ContrastLut(effLow, span, false);
                     int[] borderAfterR = new int[256];
                     int[] borderAfterG = new int[256];
                     int[] borderAfterB = new int[256];
@@ -450,6 +437,20 @@ public static class OcrImagePreprocessor
         return 255;
     }
 
+    static void AssertRoundTrip(OcrPreprocessedImage prep, RectangleF src)
+    {
+        RectangleF back = prep.MapToSourceRect(new RectangleF(
+            prep.PadX + src.X * prep.ScaleX,
+            prep.PadY + src.Y * prep.ScaleY,
+            src.Width * prep.ScaleX,
+            src.Height * prep.ScaleY));
+        float error = Math.Max(
+            Math.Max(Math.Abs(back.X - src.X), Math.Abs(back.Y - src.Y)),
+            Math.Max(Math.Abs(back.Width - src.Width), Math.Abs(back.Height - src.Height)));
+        if (error > 1.5f)
+            throw new InvalidOperationException("Inverse BoundingRect error exceeded 1.5px: " + error + " at scale " + prep.ScaleX);
+    }
+
     public static void RunSelfTest()
     {
         // 1. Dark-mode #181820 screenshot with low-contrast IDE text (#5C6476, luma ~100 -> contrast ~76)
@@ -488,17 +489,7 @@ public static class OcrImagePreprocessor
 
                 // Verify inverse BoundingRect round-trip <= 1.5px
                 RectangleF srcBox = new RectangleF(37.5f, 21.25f, 142.0f, 29.5f);
-                RectangleF prepBox = new RectangleF(
-                    prep.PadX + srcBox.X * prep.ScaleX,
-                    prep.PadY + srcBox.Y * prep.ScaleY,
-                    srcBox.Width * prep.ScaleX,
-                    srcBox.Height * prep.ScaleY);
-                RectangleF mapped = prep.MapToSourceRect(prepBox);
-                float maxErr = Math.Max(
-                    Math.Max(Math.Abs(mapped.X - srcBox.X), Math.Abs(mapped.Y - srcBox.Y)),
-                    Math.Max(Math.Abs(mapped.Width - srcBox.Width), Math.Abs(mapped.Height - srcBox.Height)));
-                if (maxErr > 1.5f)
-                    throw new InvalidOperationException("Inverse BoundingRect error exceeded 1.5px: " + maxErr);
+                AssertRoundTrip(prep, srcBox);
             }
         }
 
@@ -525,17 +516,7 @@ public static class OcrImagePreprocessor
                 if (prep.PreparedBitmap.Width > 2500 - 32 || prep.PreparedBitmap.Height > 2500 - 32)
                     throw new InvalidOperationException("Large bitmap exceeded maxDim - 32 clamp.");
                 RectangleF srcBox = new RectangleF(800f, 400f, 320f, 64f);
-                RectangleF prepBox = new RectangleF(
-                    prep.PadX + srcBox.X * prep.ScaleX,
-                    prep.PadY + srcBox.Y * prep.ScaleY,
-                    srcBox.Width * prep.ScaleX,
-                    srcBox.Height * prep.ScaleY);
-                RectangleF mapped = prep.MapToSourceRect(prepBox);
-                float maxErr = Math.Max(
-                    Math.Max(Math.Abs(mapped.X - srcBox.X), Math.Abs(mapped.Y - srcBox.Y)),
-                    Math.Max(Math.Abs(mapped.Width - srcBox.Width), Math.Abs(mapped.Height - srcBox.Height)));
-                if (maxErr > 1.5f)
-                    throw new InvalidOperationException("Downscaled inverse BoundingRect error exceeded 1.5px: " + maxErr);
+                AssertRoundTrip(prep, srcBox);
             }
         }
     }
@@ -804,8 +785,6 @@ public sealed class WinRtOcrBackend : IOcrBackend
 
     public int UiLangId { set { uiLangId = value; } }
 
-    public OcrTierKind Tier { get { return OcrTierKind.Tier1WinRt; } }
-    public OcrPackBackendKind BackendKind { get { return OcrPackBackendKind.None; } }
     public string DisplayName { get { return "Windows OCR (Tier 1)"; } }
 
     public bool IsAvailable
@@ -1015,26 +994,19 @@ public sealed class WinRtOcrBackend : IOcrBackend
         MethodInfo tryCreateFromLang = ocrEngineType.GetMethod("TryCreateFromLanguage");
         MethodInfo tryCreateProfile = ocrEngineType.GetMethod("TryCreateFromUserProfileLanguages");
         SnipUiStrings ui = SnipUiStrings.ForLang(uiLangId);
+        object engine;
 
         if (mode == OcrLangMode.Vietnamese)
         {
             // Check if a native vi* WinRT pack ever exists; on Windows 10/11 it does not.
-            object viLang = FindLanguageByPrefix(availLangs, availTags, new string[] { "vi-VN", "vi" }, out selectedTag);
-            if (viLang != null)
-            {
-                object viEng = tryCreateFromLang.Invoke(null, new object[] { viLang });
-                if (viEng != null) return viEng;
-            }
+            engine = TryLanguages(tryCreateFromLang, availLangs, availTags, new string[] { "vi-VN", "vi" }, out selectedTag);
+            if (engine != null) return engine;
 
             // CRITICAL: NEVER feed Vietnamese into zh-Hans-CN! Route cleanly to en-US and suggest Tier 2.
             suggestTier2 = true;
             warningBanner = ui.OcrTier2PromptVi;
-            object enLang = FindLanguageByPrefix(availLangs, availTags, new string[] { "en-US", "en-GB", "en" }, out selectedTag);
-            if (enLang != null)
-            {
-                object enEng = tryCreateFromLang.Invoke(null, new object[] { enLang });
-                if (enEng != null) return enEng;
-            }
+            engine = TryLanguages(tryCreateFromLang, availLangs, availTags, new string[] { "en-US", "en-GB", "en" }, out selectedTag);
+            if (engine != null) return engine;
 
             // Fallback only to non-CJK Latin language if en* not found
             for (int i = 0; i < availLangs.Count; i++)
@@ -1055,23 +1027,15 @@ public sealed class WinRtOcrBackend : IOcrBackend
             string[] prefs = (uiLangId == 3)
                 ? new string[] { "zh-Hant", "zh-TW", "zh-HK", "zh-Hans", "zh-CN", "zh" }
                 : new string[] { "zh-Hans", "zh-CN", "zh-Hant", "zh-TW", "zh" };
-            object zhLang = FindLanguageByPrefix(availLangs, availTags, prefs, out selectedTag);
-            if (zhLang != null)
-            {
-                object zhEng = tryCreateFromLang.Invoke(null, new object[] { zhLang });
-                if (zhEng != null) return zhEng;
-            }
+            engine = TryLanguages(tryCreateFromLang, availLangs, availTags, prefs, out selectedTag);
+            if (engine != null) return engine;
             suggestTier2 = true;
             warningBanner = string.Format(ui.OcrPackMissingFormat, OcrPackStatus.CreateDefaultPaths().PreferredDropFolderPath);
         }
         else if (mode == OcrLangMode.English)
         {
-            object enLang = FindLanguageByPrefix(availLangs, availTags, new string[] { "en-US", "en-GB", "en" }, out selectedTag);
-            if (enLang != null)
-            {
-                object enEng = tryCreateFromLang.Invoke(null, new object[] { enLang });
-                if (enEng != null) return enEng;
-            }
+            engine = TryLanguages(tryCreateFromLang, availLangs, availTags, new string[] { "en-US", "en-GB", "en" }, out selectedTag);
+            if (engine != null) return engine;
         }
         else // OcrLangMode.Auto
         {
@@ -1096,12 +1060,8 @@ public sealed class WinRtOcrBackend : IOcrBackend
                 prefs = new string[] { "en-US", "en", "zh-Hans" };
             }
 
-            object autoLang = FindLanguageByPrefix(availLangs, availTags, prefs, out selectedTag);
-            if (autoLang != null)
-            {
-                object autoEng = tryCreateFromLang.Invoke(null, new object[] { autoLang });
-                if (autoEng != null) return autoEng;
-            }
+            engine = TryLanguages(tryCreateFromLang, availLangs, availTags, prefs, out selectedTag);
+            if (engine != null) return engine;
         }
 
         // Final fallback: profile language or first available
@@ -1129,6 +1089,12 @@ public sealed class WinRtOcrBackend : IOcrBackend
         return tag.StartsWith("zh", StringComparison.OrdinalIgnoreCase)
             || tag.StartsWith("ja", StringComparison.OrdinalIgnoreCase)
             || tag.StartsWith("ko", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static object TryLanguages(MethodInfo create, List<object> langs, List<string> tags, string[] prefixes, out string matchedTag)
+    {
+        object lang = FindLanguageByPrefix(langs, tags, prefixes, out matchedTag);
+        return lang == null ? null : create.Invoke(null, new object[] { lang });
     }
 
     static object FindLanguageByPrefix(List<object> langs, List<string> tags, string[] prefixes, out string matchedTag)
@@ -2165,13 +2131,7 @@ public static class QuickTranslateClient
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            try
-            {
-                int dark = isDarkTheme ? 1 : 0;
-                if (Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4) != 0)
-                    Native.DwmSetWindowAttribute(Handle, 19, ref dark, 4);
-            }
-            catch (Exception) { }
+            DesktopSense.SetDarkTitleBar(Handle, isDarkTheme);
         }
 
         static int S(float v, float dpi) { return (int)Math.Round(v * dpi); }
@@ -2194,8 +2154,6 @@ public static class OcrCoreSelfTest
 {
     sealed class MockDelayedBackend : IOcrBackend
     {
-        public OcrTierKind Tier { get { return OcrTierKind.Tier1WinRt; } }
-        public OcrPackBackendKind BackendKind { get { return OcrPackBackendKind.None; } }
         public string DisplayName { get { return "MockDelayed"; } }
         public bool IsAvailable { get { return true; } }
 
@@ -2223,7 +2181,7 @@ public static class OcrCoreSelfTest
         // 2. Dark-mode #181820 contrast boost >= 2.5x, zero white border, inverse BoundingRect <= 1.5px
         OcrImagePreprocessor.RunSelfTest();
 
-        // 3. GD5 race-condition test: slow request #1 (240ms) vs fast request #2 (15ms) -> ONLY #2 delivered
+        // 3. Race-condition test: slow request #1 (240ms) vs fast request #2 (15ms) -> ONLY #2 delivered
         OcrCoordinator coord = new OcrCoordinator(new MockDelayedBackend(), null, null, 0);
         List<int> receivedIds = new List<int>();
         List<string> receivedTexts = new List<string>();

@@ -164,7 +164,7 @@ partial class DesktopCat : Form
     Thread renderThread;
     RegisteredWaitHandle showWait;
 
-    // Stage 1-3 Suite Managers (created only when !test; zero overhead in headless --test!)
+    // Suite Managers (created only when !test; zero overhead in headless --test!)
     ClipboardHistoryMonitor clipMonitor;
     bool clipHistoryUsed; // recording starts the first time the history is opened, then with every start
     PetDropShelfForm dropShelf;
@@ -252,9 +252,9 @@ partial class DesktopCat : Form
             }
             if (id == Hotkeys.Studio) { ToggleStudio(); return; }
             if (id == Hotkeys.Pause) { TogglePause(); return; }
-            if (id == Hotkeys.Snip) { LaunchSmartSnip(false); return; }
+            if (id == Hotkeys.Snip) { LaunchSmartSnip(); return; }
             if (id == Hotkeys.Pin) { PinManager.PinFromClipboard(lang); return; }
-            if (id == Hotkeys.Ocr) { LaunchQuickOcr(); return; }
+            if (id == Hotkeys.Ocr) { LaunchSmartSnip(SnipUiStrings.ForLang(lang).TipActionOcr); return; }
             if (id == Hotkeys.Color) { LaunchColorPicker(); return; }
             if (id == Hotkeys.Ruler) { LaunchPixelRuler(); return; }
             if (id == Hotkeys.Clipboard) { LaunchClipboardPopup(); return; }
@@ -625,7 +625,7 @@ partial class DesktopCat : Form
             if (!studio.IsDisposed) studio.SetTopMost(false);
             customSuite.Normal.Path = customCursorPath ?? customSuite.Normal.Path;
             float monDpi = GetMonitorDpi(Cursor.Position);
-            bool isDark = StudioWindow.DetectDarkTheme();
+            bool isDark = SnipThemePalette.DetectSystemDarkTheme();
             using (var dlg = new CustomCursorEditorDialog(customSuite, lang, coat, studioTheme, monDpi, isDark))
             {
                 IWin32Window owner = (!studio.IsDisposed && studio.Visible) ? (IWin32Window)studio : null;
@@ -695,96 +695,54 @@ partial class DesktopCat : Form
         }
     }
 
-    void PublishOverlayHandles(
-        IntPtr h0, IntPtr h1, IntPtr h2, IntPtr h3, IntPtr h4, IntPtr h5,
-        ref IntPtr c0, ref IntPtr c1, ref IntPtr c2, ref IntPtr c3, ref IntPtr c4, ref IntPtr c5)
+    void ClearPublishedOverlays()
     {
-        if (h0 == c0 && h1 == c1 && h2 == c2 && h3 == c3 && h4 == c4 && h5 == c5) return;
-        c0 = h0; c1 = h1; c2 = h2; c3 = h3; c4 = h4; c5 = h5;
-        int n = 0;
-        IntPtr anchor = IntPtr.Zero;
-        if (h0 != IntPtr.Zero) { n++; anchor = h0; }
-        if (h1 != IntPtr.Zero) { n++; anchor = h1; }
-        if (h2 != IntPtr.Zero) { n++; anchor = h2; }
-        if (h3 != IntPtr.Zero) { n++; anchor = h3; }
-        if (h4 != IntPtr.Zero) { n++; anchor = h4; }
-        if (h5 != IntPtr.Zero) { n++; anchor = h5; }
-        if (n == 0)
-        {
-            petOverlayHandles = EmptyHwndArray;
-            Interlocked.Exchange(ref petOverlayAnchorHwnd, 0L);
-            return;
-        }
-        var arr = new IntPtr[n];
-        int k = 0;
-        if (h0 != IntPtr.Zero) arr[k++] = h0;
-        if (h1 != IntPtr.Zero) arr[k++] = h1;
-        if (h2 != IntPtr.Zero) arr[k++] = h2;
-        if (h3 != IntPtr.Zero) arr[k++] = h3;
-        if (h4 != IntPtr.Zero) arr[k++] = h4;
-        if (h5 != IntPtr.Zero) arr[k++] = h5;
-        petOverlayHandles = arr;
-        Interlocked.Exchange(ref petOverlayAnchorHwnd, anchor.ToInt64());
+        petOverlayHandles = EmptyHwndArray;
+        Interlocked.Exchange(ref petOverlayAnchorHwnd, 0L);
     }
 
-    // Strict Win32 topmost stack (top -> bottom):
-    // Primary Pet -> PowerOverlay -> Squad1 -> Squad2 -> LaserOverlay -> ScrollCursorOverlay (-> YarnBall when panels closed)
-    // All calls pass SWP_NOSIZE|SWP_NOMOVE|SWP_NOREDRAW|SWP_NOACTIVATE|SWP_NOSENDCHANGING (0x041B): zero focus steal & zero flicker.
-    static void RaiseOverlayStack(
-        IntPtr petHwnd, bool petVisible,
-        PowerOverlay powerOverlay,
-        SquadMemberOverlay squad1, SquadMemberOverlay squad2,
-        LaserOverlay laserOverlay, ScrollCursorOverlay scrollOverlay,
-        YarnBall yarnBall, bool allowYarnOnTop)
+    // layers runs from front to back, behind the pet.
+    void PublishOverlayHandles(IntPtr pet, PetLayerOverlay[] layers)
     {
-        IntPtr prev = IntPtr.Zero;
-        if (petVisible && petHwnd != IntPtr.Zero)
+        IntPtr[] known = petOverlayHandles;
+        int n = 0;
+        bool same = true;
+        if (pet != IntPtr.Zero) same = known.Length > n++ && known[0] == pet;
+        foreach (PetLayerOverlay layer in layers)
+            if (layer.Active) { same = same && known.Length > n && known[n] == layer.Handle; n++; }
+        if (same && known.Length == n) return;
+        if (n == 0) { ClearPublishedOverlays(); return; }
+
+        var handles = new IntPtr[n];
+        int k = 0;
+        if (pet != IntPtr.Zero) handles[k++] = pet;
+        foreach (PetLayerOverlay layer in layers) if (layer.Active) handles[k++] = layer.Handle;
+        petOverlayHandles = handles;
+        Interlocked.Exchange(ref petOverlayAnchorHwnd, handles[n - 1].ToInt64());
+    }
+
+    static void HideLayers(PetLayerOverlay[] layers)
+    {
+        foreach (PetLayerOverlay layer in layers) layer.HideOverlay();
+    }
+
+    // Puts the pet on top (Zero when it is hidden), each layer right behind the one before, and the yarn ball last
+    // unless an open panel has to stay in front of it. 0x041B: no focus steal and no flicker, as in PetLayerOverlay.Raise.
+    static void RaiseOverlayStack(IntPtr pet, PetLayerOverlay[] layers, YarnBall yarnBall, bool allowYarnOnTop)
+    {
+        if (pet != IntPtr.Zero) Native.SetWindowPos(pet, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
+        IntPtr front = pet;
+        foreach (PetLayerOverlay layer in layers)
         {
-            Native.SetWindowPos(petHwnd, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
-            prev = petHwnd;
+            if (!layer.Active) continue;
+            if (front != IntPtr.Zero) layer.RaiseBehind(front);
+            else layer.Raise();
+            front = layer.Handle;
         }
-        if (powerOverlay != null && powerOverlay.Active && powerOverlay.Handle != IntPtr.Zero)
-        {
-            if (prev != IntPtr.Zero) powerOverlay.RaiseBehind(prev);
-            else powerOverlay.RaiseTopMost();
-            prev = powerOverlay.Handle;
-        }
-        if (squad1 != null && squad1.Active && squad1.Handle != IntPtr.Zero)
-        {
-            if (prev != IntPtr.Zero) squad1.RaiseBehind(prev);
-            else squad1.RaiseTopMost();
-            prev = squad1.Handle;
-        }
-        if (squad2 != null && squad2.Active && squad2.Handle != IntPtr.Zero)
-        {
-            if (prev != IntPtr.Zero) squad2.RaiseBehind(prev);
-            else squad2.RaiseTopMost();
-            prev = squad2.Handle;
-        }
-        if (laserOverlay != null && laserOverlay.Active && laserOverlay.Handle != IntPtr.Zero)
-        {
-            if (prev != IntPtr.Zero) laserOverlay.RaiseBehind(prev);
-            else laserOverlay.Raise();
-            prev = laserOverlay.Handle;
-        }
-        if (scrollOverlay != null && scrollOverlay.Active && scrollOverlay.Handle != IntPtr.Zero)
-        {
-            if (prev != IntPtr.Zero) scrollOverlay.RaiseBehind(prev);
-            else scrollOverlay.Raise();
-            prev = scrollOverlay.Handle;
-        }
-        if (yarnBall != null && yarnBall.Present)
-        {
-            if (allowYarnOnTop)
-            {
-                if (prev != IntPtr.Zero) yarnBall.RaiseBehind(prev);
-                else yarnBall.Raise();
-            }
-            else
-            {
-                yarnBall.DemoteBelowTopMost();
-            }
-        }
+        if (!yarnBall.Present) return;
+        if (!allowYarnOnTop) yarnBall.DemoteBelowTopMost();
+        else if (front != IntPtr.Zero) yarnBall.RaiseBehind(front);
+        else yarnBall.Raise();
     }
 
     void OpenOrFocusStudio()
@@ -805,7 +763,7 @@ partial class DesktopCat : Form
         for (int i = 0; i < allScreens.Length; i++) allWorks[i] = allScreens[i].WorkingArea;
         float monDpi = GetMonitorDpi(pt);
         Rectangle work = Screen.FromPoint(pt).WorkingArea;
-        studio.OpenPositioned(pt, work, BuildStudioState(monDpi), hasSavedStudioPos, savedStudioX, savedStudioY, allWorks, GetMonitorDpi);
+        studio.OpenPositioned(work, BuildStudioState(monDpi), hasSavedStudioPos, savedStudioX, savedStudioY, allWorks, GetMonitorDpi);
         studioVisibleFlag = true;
         UpdateStudioBounds(studio.Bounds);
     }
@@ -1116,9 +1074,9 @@ partial class DesktopCat : Form
             SyncStudio();
             if (turningOn && !paused && !hidePet) EnqueueDemo("meow");
         };
-        trayCatMenu.SnipRequested += delegate { LaunchSmartSnip(false); };
+        trayCatMenu.SnipRequested += delegate { LaunchSmartSnip(); };
         trayCatMenu.PinClipboardRequested += delegate { PinManager.PinFromClipboard(lang); };
-        trayCatMenu.OcrRequested += delegate { LaunchQuickOcr(); };
+        trayCatMenu.OcrRequested += delegate { LaunchSmartSnip(SnipUiStrings.ForLang(lang).TipActionOcr); };
         trayCatMenu.StickyNoteRequested += delegate { StickyNoteManager.CreateNewNote(null, lang); };
         trayCatMenu.OpenStudioRequested += delegate { OpenOrFocusStudio(); };
         trayCatMenu.QuitRequested += delegate { Close(); };
@@ -1248,14 +1206,14 @@ partial class DesktopCat : Form
         studio.PauseToggled += delegate { TogglePause(); };
         studio.QuitRequested += delegate { Close(); };
 
-        // Wire Stage 1-3 Suite Events from Studio Tab 5 ("Công cụ")
-        studio.SnipRequested += delegate { studio.HidePanel(); LaunchSmartSnip(false); };
+        // Wire Suite Events from Studio Tab 5 ("Công cụ")
+        studio.SnipRequested += delegate { studio.HidePanel(); LaunchSmartSnip(); };
         studio.PinClipboardRequested += delegate { PinManager.PinFromClipboard(lang); };
         studio.CaptureHistoryRequested += delegate { LaunchCaptureHistory(); };
-        studio.GifRecordRequested += delegate { studio.HidePanel(); LaunchSmartSnip(true); };
+        studio.GifRecordRequested += delegate { studio.HidePanel(); LaunchSmartSnip(SnipUiStrings.ForLang(lang).TipActionGif); };
         studio.CaptureWithPetToggled += delegate { captureWithPet = !captureWithPet; SaveOptions(); SyncStudio(); };
         studio.DropShelfRequested += delegate { ToggleDropShelf(); };
-        studio.OcrRequested += delegate { studio.HidePanel(); LaunchQuickOcr(); };
+        studio.OcrRequested += delegate { studio.HidePanel(); LaunchSmartSnip(SnipUiStrings.ForLang(lang).TipActionOcr); };
         studio.ColorPickerRequested += delegate { studio.HidePanel(); LaunchColorPicker(); };
         studio.PixelRulerRequested += delegate { studio.HidePanel(); LaunchPixelRuler(); };
         studio.ClipboardHistoryRequested += delegate { LaunchClipboardPopup(); };
@@ -1701,7 +1659,7 @@ partial class DesktopCat : Form
         }
     }
 
-    void LaunchSmartSnip(bool startGifAfterSelect)
+    void LaunchSmartSnip(string tip = null)
     {
         if (test || IsDisposed || TryActivateExistingOverlay()) return;
         Bitmap frozen = null;
@@ -1715,8 +1673,7 @@ partial class DesktopCat : Form
             TrackCaptureOverlay(form);
             form.Show();
             form.Activate();
-            if (startGifAfterSelect)
-                ShowCompanionBubble(SnipUiStrings.ForLang(lang).TipActionGif, 3.0);
+            if (tip != null) ShowCompanionBubble(tip, 3.0);
         }
         catch (Exception)
         {
@@ -1741,28 +1698,6 @@ partial class DesktopCat : Form
         }
     }
 
-    void LaunchQuickOcr()
-    {
-        if (test || IsDisposed || TryActivateExistingOverlay()) return;
-        Bitmap frozen = null;
-        try
-        {
-            Rectangle vb;
-            List<SnipWindowEntry> wins;
-            frozen = CaptureScreenForTool(out vb, out wins);
-            SnipOverlayFormV2 form = CreateWiredSnipOverlay(frozen, vb, wins, false);
-            frozen = null;
-            TrackCaptureOverlay(form);
-            form.Show();
-            form.Activate();
-            ShowCompanionBubble(SnipUiStrings.ForLang(lang).TipActionOcr, 3.0);
-        }
-        catch (Exception)
-        {
-            if (frozen != null) frozen.Dispose();
-        }
-    }
-
     void OpenOcrInteractive(Bitmap bmp, bool startTranslate, bool autoCopyOnOpen)
     {
         if (bmp == null) return;
@@ -1777,7 +1712,7 @@ partial class DesktopCat : Form
         }
         ocrCoordinator.UiLangId = lang;
 
-        // Lightweight per-window coordinator sharing stateless/thread-safe backends so concurrent OCR windows never starve each other (GD5 isolation).
+        // Lightweight per-window coordinator sharing stateless/thread-safe backends so concurrent OCR windows never starve each other.
         var windowCoordinator = new OcrCoordinator(ocrWinRtBackend, ocrNeuralBackend, ocrPackLocator, lang);
 
         Bitmap scanClone = null;
@@ -2200,46 +2135,9 @@ partial class DesktopCat : Form
 
     static bool Down(int button) { return Native.GetAsyncKeyState(button) < 0; }
 
-    static unsafe void ClearDibRect(IntPtr bits, int side, Rectangle dirty)
-    {
-        if (bits == IntPtr.Zero || side <= 0 || dirty.IsEmpty) return;
-        int x0 = Math.Max(0, dirty.Left), y0 = Math.Max(0, dirty.Top);
-        int x1 = Math.Min(side - 1, dirty.Right - 1), y1 = Math.Min(side - 1, dirty.Bottom - 1);
-        if (x0 > x1 || y0 > y1) return;
-
-        int span = x1 - x0 + 1;
-        int* basePtr = (int*)bits;
-        if (span == side)
-        {
-            int total = side * (y1 - y0 + 1);
-            long* p = (long*)(basePtr + y0 * side);
-            int quads = total >> 1;
-            while (quads >= 8)
-            {
-                p[0] = 0; p[1] = 0; p[2] = 0; p[3] = 0;
-                p[4] = 0; p[5] = 0; p[6] = 0; p[7] = 0;
-                p += 8; quads -= 8;
-            }
-            while (quads-- > 0) *p++ = 0;
-            if ((total & 1) != 0) *(int*)p = 0;
-            return;
-        }
-        for (int y = y0; y <= y1; y++)
-        {
-            int* row = basePtr + y * side + x0;
-            int n = span;
-            while (n >= 4) { row[0] = 0; row[1] = 0; row[2] = 0; row[3] = 0; row += 4; n -= 4; }
-            while (n-- > 0) *row++ = 0;
-        }
-    }
-
     void RenderLoop()
     {
         if (!test) DesktopSense.timeBeginPeriod(1);
-        IntPtr dc = IntPtr.Zero, dib = IntPtr.Zero, dibPixels = IntPtr.Zero, prevObj = IntPtr.Zero;
-        Bitmap bitmap = null;
-        Graphics bmpGraphics = null;
-        int side = 0;
         Rectangle prevDirty = Rectangle.Empty;
         IntPtr monitor = IntPtr.Zero;
         float dpi = 1f;
@@ -2251,25 +2149,10 @@ partial class DesktopCat : Form
         bool surfaceResetPending = false;
         int wheelAcc = 0, hWheelAcc = 0, rawMouseEvents = 0, rawLeftClicks = 0, rawRightClicks = 0, rawMidClicks = 0;
         byte[] rawBuf = new byte[64];
-        IntPtr pubH0 = IntPtr.Zero, pubH1 = IntPtr.Zero, pubH2 = IntPtr.Zero, pubH3 = IntPtr.Zero, pubH4 = IntPtr.Zero, pubH5 = IntPtr.Zero;
-        Action clearPublishedOverlays = delegate
-        {
-            PublishOverlayHandles(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
-                ref pubH0, ref pubH1, ref pubH2, ref pubH3, ref pubH4, ref pubH5);
-        };
-
-        Action releaseSurface = delegate
-        {
-            if (bmpGraphics != null) { bmpGraphics.Dispose(); bmpGraphics = null; }
-            if (bitmap != null) { bitmap.Dispose(); bitmap = null; }
-            if (dc != IntPtr.Zero) { Native.SelectObject(dc, prevObj); Native.DeleteObject(dib); Native.DeleteDC(dc); dc = IntPtr.Zero; }
-            dib = IntPtr.Zero; prevObj = IntPtr.Zero; dibPixels = IntPtr.Zero;
-            side = 0;
-            prevDirty = Rectangle.Empty;
-        };
 
         try
         {
+            using (var surface = new LayeredSurface())
             using (var win = new OverlayHostWindow())
             using (var laserOverlay = new LaserOverlay())
             using (var scrollOverlay = new ScrollCursorOverlay())
@@ -2279,14 +2162,15 @@ partial class DesktopCat : Form
             using (var squad1 = new SquadMemberOverlay(1))
             using (var squad2 = new SquadMemberOverlay(2))
             {
+                var layers = new PetLayerOverlay[] { powerOverlay, squad1, squad2, laserOverlay, scrollOverlay }; // front to back
                 win.OnSurfaceReset = delegate { surfaceResetPending = true; };
                 win.OnNcDestroy = delegate
                 {
                     visible = false;
                     affinitySynced = false;
                     surfaceResetPending = true;
-                    clearPublishedOverlays();
-                    releaseSurface();
+                    ClearPublishedOverlays();
+                    surface.Release();
                 };
                 if (!test && Characters.EffectivePower(coat, powerOverride) != PowerKind.None) D3D11SparkRenderer.Prepare();
                 var keys = new KeySense();
@@ -2354,8 +2238,6 @@ partial class DesktopCat : Form
                     if (paused || hideForCaptureNow)
                     {
                         if (visible) { Native.ShowWindow(win.Handle, 0); visible = false; }
-                        squad1.HideOverlay();
-                        squad2.HideOverlay();
                         if (paused && yarnBall.Present)
                         {
                             yarnBall.Remove();
@@ -2366,10 +2248,8 @@ partial class DesktopCat : Form
                         {
                             yarnBall.SetTemporarilyHidden(true);
                         }
-                        laserOverlay.HideOverlay();
-                        scrollOverlay.HideOverlay();
-                        powerOverlay.HideOverlay();
-                        clearPublishedOverlays();
+                        HideLayers(layers);
+                        ClearPublishedOverlays();
                         if (hideForCaptureNow) captureSyncAck.Set();
                         if (paused) ready = false;
                         wheelAcc = hWheelAcc = 0;
@@ -2379,7 +2259,7 @@ partial class DesktopCat : Form
                         continue;
                     }
 
-                    // Safe cursor position lookup (BUG-01 fix: fall back to GetCursorPos when hidden while typing!)
+                    // Safe cursor position lookup (falls back to GetCursorPos when the cursor is hidden while typing)
                     var cursor = new CursorState { size = Marshal.SizeOf(typeof(CursorState)) };
                     bool gotInfo = GetCursorInfo(ref cursor);
                     bool curVis = gotInfo && cursor.flags == 1;
@@ -2430,7 +2310,7 @@ partial class DesktopCat : Form
                         {
                             laserOverlay.HideOverlay();
                             scrollOverlay.HideOverlay();
-                            clearPublishedOverlays();
+                            ClearPublishedOverlays();
                             wheelAcc = hWheelAcc = 0;
                             overlayRaiseEvent.WaitOne(80);
                             lastTime = clock.Elapsed.TotalSeconds;
@@ -2450,20 +2330,16 @@ partial class DesktopCat : Form
                                 Interlocked.Exchange(ref overlayRaiseRequested, 0) != 0 || nowTick > raiseAt;
                             if (needRaiseHide)
                             {
-                                RaiseOverlayStack(IntPtr.Zero, false, null, null, null, laserOverlay, scrollOverlay, null, false);
+                                RaiseOverlayStack(IntPtr.Zero, layers, yarnBall, false);
                                 raiseAt = nowTick + 0.5;
                             }
-                            PublishOverlayHandles(
-                                IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
-                                laserOverlay.Active ? laserOverlay.Handle : IntPtr.Zero,
-                                scrollOverlay.Active ? scrollOverlay.Handle : IntPtr.Zero,
-                                ref pubH0, ref pubH1, ref pubH2, ref pubH3, ref pubH4, ref pubH5);
+                            PublishOverlayHandles(IntPtr.Zero, layers);
                             if (DesktopSense.DwmFlush() != 0) overlayRaiseEvent.WaitOne(12);
                         }
                         else
                         {
                             laserOverlay.HideOverlay();
-                            clearPublishedOverlays();
+                            ClearPublishedOverlays();
                             overlayRaiseEvent.WaitOne(80);
                         }
                         lastTime = clock.Elapsed.TotalSeconds;
@@ -2473,12 +2349,8 @@ partial class DesktopCat : Form
                     if (!test && !gotPos)
                     {
                         if (visible && win.Handle != IntPtr.Zero) { Native.ShowWindow(win.Handle, 0); visible = false; }
-                        laserOverlay.HideOverlay();
-                        scrollOverlay.HideOverlay();
-                        powerOverlay.HideOverlay();
-                        squad1.HideOverlay();
-                        squad2.HideOverlay();
-                        clearPublishedOverlays();
+                        HideLayers(layers);
+                        ClearPublishedOverlays();
                         yarnBall.SetTemporarilyHidden(true);
                         ready = false;
                         wheelAcc = hWheelAcc = 0;
@@ -2524,12 +2396,8 @@ partial class DesktopCat : Form
                     if (!test && hearing == HearingLevel.Elsewhere)
                     {
                         if (visible) { Native.ShowWindow(win.Handle, 0); visible = false; }
-                        laserOverlay.HideOverlay();
-                        scrollOverlay.HideOverlay();
-                        powerOverlay.HideOverlay();
-                        squad1.HideOverlay();
-                        squad2.HideOverlay();
-                        clearPublishedOverlays();
+                        HideLayers(layers);
+                        ClearPublishedOverlays();
                         yarnBall.SetTemporarilyHidden(true);
                         effects.Stop();
                         wheelAcc = hWheelAcc = 0;
@@ -2582,12 +2450,8 @@ partial class DesktopCat : Form
                     if (!test && fullscreenNow && fadeAlpha < 0.005)
                     {
                         if (visible) { Native.ShowWindow(win.Handle, 0); visible = false; }
-                        laserOverlay.HideOverlay();
-                        scrollOverlay.HideOverlay();
-                        powerOverlay.HideOverlay();
-                        squad1.HideOverlay();
-                        squad2.HideOverlay();
-                        clearPublishedOverlays();
+                        HideLayers(layers);
+                        ClearPublishedOverlays();
                         yarnBall.SetTemporarilyHidden(true);
                         effects.Stop();
                         wheelAcc = hWheelAcc = 0;
@@ -2835,7 +2699,7 @@ partial class DesktopCat : Form
                     }
 
                     IntPtr mon = Native.MonitorFromPoint(input.pointer, 2);
-                    // BUG-02 fix: do NOT reset pet on monitor crossing! Smoothly update DPI and let Kitten rescale!
+                    // Crossing to another monitor must not reset the pet: update the DPI and let Kitten rescale.
                     input.reset |= !ready;
                     int szIdx = Math.Max(0, Math.Min(sizeScales.Length - 1, selected));
                     float scale = sizeScales[szIdx];
@@ -2846,21 +2710,11 @@ partial class DesktopCat : Form
                         uint dxM, dyM;
                         dpi = !test && Native.GetDpiForMonitor(mon, 0, out dxM, out dyM) == 0 ? dxM / 96f : 1f;
                     }
-                    int wantSide = Math.Max(140, Math.Min(1280, (int)Math.Ceiling(232 * scale * dpi)));
-                    if (wantSide != side || dc == IntPtr.Zero)
+                    int side = Math.Max(140, Math.Min(1280, (int)Math.Ceiling(232 * scale * dpi)));
+                    if (!surface.Fits(side, side))
                     {
-                        releaseSurface();
-                        side = wantSide;
-                        dc = Native.CreateCompatibleDC(IntPtr.Zero);
-                        var hdr = new Native.Header { size = 40, width = side, height = -side, planes = 1, depth = 32 };
-                        dib = Native.CreateDIBSection(dc, ref hdr, 0, out dibPixels, IntPtr.Zero, 0);
-                        if (dib == IntPtr.Zero) throw new Win32Exception();
-                        prevObj = Native.SelectObject(dc, dib);
-                        bitmap = new Bitmap(side, side, side * 4, PixelFormat.Format32bppPArgb, dibPixels);
-                        bmpGraphics = Graphics.FromImage(bitmap);
-                        bmpGraphics.SmoothingMode = SmoothingMode.AntiAlias;
-                        bmpGraphics.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                        bmpGraphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        if (!surface.Allocate(side, side)) throw new Win32Exception();
+                        prevDirty = Rectangle.Empty;
                     }
                     bool effCaptureHide = hideFromCapture && !tempExposeForCapture;
                     if (surfaceResetPending)
@@ -2875,12 +2729,12 @@ partial class DesktopCat : Form
                     menuShrink += (targetShrink - menuShrink) * (1.0 - Math.Exp(-12.0 * dt));
 
                     DesktopSense.FlushGdi();
-                    ClearDibRect(dibPixels, side, prevDirty);
+                    surface.Clear(prevDirty);
                     Pose pose;
                     prevDirty = stage.RenderFrame(
-                        dibPixels, side, bmpGraphics, area, scale, dpi, (float)menuShrink,
+                        surface.Pixels, side, surface.Painter, area, scale, dpi, (float)menuShrink,
                         coat, showBones, allowSleep, test, idleToyMode, lang, studioTheme, input, out pose);
-                    bmpGraphics.Flush(FlushIntention.Sync);
+                    surface.Painter.Flush(FlushIntention.Sync);
                     DesktopSense.FlushGdi();
 
                     if (!fullscreenNow)
@@ -2907,10 +2761,10 @@ partial class DesktopCat : Form
                         int sqCnt = squadCount;
                         PetLookOptions squadLook = PetLookOptions.Create(shadingMode, outlineStyle, -1, -1, coatVariant, customMarkRgb);
                         if (sqCnt >= 2)
-                            squad1.StepAndRender(now, dt, MultiPetSquad.PickCompanionCoat(coat, 1), side, area, scale, dpi, (float)menuShrink, fadeAlpha, showBones, allowSleep, idleToyMode, lang, studioTheme, effCaptureHide, stage.PetScreenX, stage.PetScreenY, pose.state, cursor.pos, win.Handle, false, squadLook, sqCnt);
+                            squad1.StepAndRender(now, dt, MultiPetSquad.PickCompanionCoat(coat, 1), side, area, scale, dpi, (float)menuShrink, fadeAlpha, showBones, allowSleep, lang, studioTheme, effCaptureHide, stage.PetScreenX, stage.PetScreenY, pose.state, win.Handle, false, squadLook, sqCnt);
                         else squad1.Deactivate();
                         if (sqCnt >= 3)
-                            squad2.StepAndRender(now, dt, MultiPetSquad.PickCompanionCoat(coat, 2), side, area, scale, dpi, (float)menuShrink, fadeAlpha, showBones, allowSleep, idleToyMode, lang, studioTheme, effCaptureHide, stage.PetScreenX, stage.PetScreenY, pose.state, cursor.pos, win.Handle, false, squadLook, sqCnt);
+                            squad2.StepAndRender(now, dt, MultiPetSquad.PickCompanionCoat(coat, 2), side, area, scale, dpi, (float)menuShrink, fadeAlpha, showBones, allowSleep, lang, studioTheme, effCaptureHide, stage.PetScreenX, stage.PetScreenY, pose.state, win.Handle, false, squadLook, sqCnt);
                         else squad2.Deactivate();
                     }
 
@@ -2922,16 +2776,13 @@ partial class DesktopCat : Form
                         scrollOverlay.Step(cursor.pos, input.time, dpi, frameVWheel, frameHWheel, frameMidScroll, studioTheme, coat, scrollCueEnabled, effCaptureHide);
                     }
 
-                    var sz = new Size(side, side);
-                    var srcPt = Point.Empty;
                     byte op = (byte)(test ? 0 : Math.Round(255.0 * Math.Max(0.0, Math.Min(1.0, fadeAlpha))));
-                    var blend = new Native.Blend { opacity = op, alpha = 1 };
-                    if (!Native.UpdateLayeredWindow(win.Handle, IntPtr.Zero, ref pose.origin, ref sz, dc, ref srcPt, 0, ref blend, 2))
+                    if (!surface.Present(win.Handle, pose.origin, op))
                     {
                         // Hide stale HWND cleanly on transient UAC/desktop-switch failure so an empty square never sticks!
                         if (test) throw new Win32Exception(Marshal.GetLastWin32Error());
                         if (visible) { Native.ShowWindow(win.Handle, 0); visible = false; }
-                        clearPublishedOverlays();
+                        ClearPublishedOverlays();
                         overlayRaiseEvent.WaitOne(60);
                         lastTime = clock.Elapsed.TotalSeconds;
                         continue;
@@ -2949,57 +2800,36 @@ partial class DesktopCat : Form
                         lastCapHide = effCaptureHide;
                         affinitySynced = true;
                         if (Native.SetWindowDisplayAffinity(win.Handle, effCaptureHide ? 0x11u : 0x00u))
-                            Native.UpdateLayeredWindow(win.Handle, IntPtr.Zero, ref pose.origin, ref sz, dc, ref srcPt, 0, ref blend, 2);
-                        laserOverlay.SetCaptureHide(effCaptureHide);
-                        scrollOverlay.SetCaptureHide(effCaptureHide);
-                        powerOverlay.SetCaptureHide(effCaptureHide);
+                            surface.Present(win.Handle, pose.origin, op);
+                        foreach (PetLayerOverlay layer in layers) layer.SetCaptureHide(effCaptureHide);
                         yarnBall.SetCaptureHide(effCaptureHide);
-                        squad1.SetCaptureHide(effCaptureHide);
-                        squad2.SetCaptureHide(effCaptureHide);
                     }
                     if (!test && tempExposeForCapture) captureSyncAck.Set();
                     if (guard.Covering)
                     {
-                        guard.Cover(win.Handle, dc, pose.origin);
-                        powerOverlay.CoverIn(guard);
-                        squad1.CoverIn(guard);
-                        squad2.CoverIn(guard);
-                        laserOverlay.CoverIn(guard);
-                        scrollOverlay.CoverIn(guard);
+                        guard.Cover(win.Handle, surface.Dc, pose.origin);
+                        foreach (PetLayerOverlay layer in layers) layer.CoverIn(guard);
                         guard.FrameCovered();
                     }
 
                     if (!test && visible)
                     {
-                        bool anyJustShown = justBecameVisible
-                            || powerOverlay.ConsumeJustShown()
-                            || squad1.ConsumeJustShown()
-                            || squad2.ConsumeJustShown()
-                            || laserOverlay.ConsumeJustShown()
-                            || scrollOverlay.ConsumeJustShown()
-                            || yarnBall.ConsumeJustShown();
+                        bool anyJustShown = justBecameVisible;
+                        foreach (PetLayerOverlay layer in layers) anyJustShown = anyJustShown || layer.ConsumeJustShown();
+                        anyJustShown = anyJustShown || yarnBall.ConsumeJustShown();
                         bool raiseNow = anyJustShown || Interlocked.Exchange(ref overlayRaiseRequested, 0) != 0 || now > raiseAt;
                         if (raiseNow)
                         {
-                            RaiseOverlayStack(
-                                win.Handle, true, powerOverlay, squad1, squad2,
-                                laserOverlay, scrollOverlay, yarnBall, !studioVisibleFlag && !trayMenuVisibleFlag);
+                            RaiseOverlayStack(win.Handle, layers, yarnBall, !studioVisibleFlag && !trayMenuVisibleFlag);
                             raiseAt = now + 0.5;
                         }
-                        PublishOverlayHandles(
-                            win.Handle,
-                            powerOverlay.Active ? powerOverlay.Handle : IntPtr.Zero,
-                            squad1.Active ? squad1.Handle : IntPtr.Zero,
-                            squad2.Active ? squad2.Handle : IntPtr.Zero,
-                            laserOverlay.Active ? laserOverlay.Handle : IntPtr.Zero,
-                            scrollOverlay.Active ? scrollOverlay.Handle : IntPtr.Zero,
-                            ref pubH0, ref pubH1, ref pubH2, ref pubH3, ref pubH4, ref pubH5);
+                        PublishOverlayHandles(win.Handle, layers);
                     }
 
                     frameCount++;
                     if (test)
                     {
-                        VerifyTestFrame(pose, bitmap, side);
+                        VerifyTestFrame(pose, surface.Picture, side);
                         if (++testCount >= TestFrames)
                         {
                             RunEndOfTestAssertions();
@@ -3023,8 +2853,7 @@ partial class DesktopCat : Form
         }
         finally
         {
-            clearPublishedOverlays();
-            releaseSurface();
+            ClearPublishedOverlays();
             if (!test)
             {
                 DesktopSense.ReleaseCom();
@@ -3279,7 +3108,7 @@ partial class DesktopCat : Form
         CursorToys.VerifyAll13RolesSelfTest();
         ScrollCursorOverlay.RunSelfTest();
 
-        // 9. Verify Mảng C: 12 advanced gestures x 4 group coats (0px top clip!), live bongoOnType, live reversal drift, Tab 2 Pages 0 & 1
+        // 9. Verify 12 advanced gestures x 4 group coats (0px top clip!), live bongoOnType, live reversal drift, Tab 2 Pages 0 & 1
         string[] advKeys = { "backflip", "drift", "stalk", "chaseTail", "waveHello", "sneeze", "bigYawn", "bellyFlop", "victoryDance", "edgePeek", "bongoPaws", "heroHover" };
         double[] advMidSec = { 0.56, 0.32, 1.35, 1.10, 1.05, 0.90, 1.05, 1.30, 1.20, 1.20, 0.50, 1.25 };
         int[] repCoats = { Characters.PawBlack, Characters.Usagi, Characters.Snowball, Characters.Frostbun, Characters.Tideguin, Characters.Galewolf, Characters.Prismbara };
@@ -3891,6 +3720,26 @@ partial class DesktopCat : Form
         base.Dispose(disposing);
     }
 
+    static void SheetTitle(Graphics g, string title, Font font, StringFormat format, int width, int height, Color back)
+    {
+        using (var brush = new SolidBrush(back)) g.FillRectangle(brush, 0, 0, width, height);
+        g.DrawString(title, font, Brushes.White, new RectangleF(0, 0, width, height), format);
+    }
+
+    // A cell of a sheet: left half light, right half dark, so that a pet is seen on both.
+    static void SplitTile(Graphics g, int x, int y, int width, int height, int bodyHeight, Color light, Color dark, Color line)
+    {
+        using (var brush = new SolidBrush(light)) g.FillRectangle(brush, x, y, width / 2, bodyHeight);
+        using (var brush = new SolidBrush(dark)) g.FillRectangle(brush, x + width / 2, y, width / 2, bodyHeight);
+        using (var pen = new Pen(line, 1f)) g.DrawRectangle(pen, x, y, width, height);
+    }
+
+    static void TileLabel(Graphics g, string text, Font font, StringFormat format, RectangleF r, Color back, Color ink, float inset)
+    {
+        using (var brush = new SolidBrush(back)) g.FillRectangle(brush, r.X + 1, r.Y, r.Width - 2, r.Height);
+        using (var brush = new SolidBrush(ink)) g.DrawString(text, font, brush, new RectangleF(r.X + inset, r.Y, r.Width - inset * 2, r.Height), format);
+    }
+
     static void DumpVisualGallery(string outDir)
     {
         Directory.CreateDirectory(outDir);
@@ -3908,17 +3757,13 @@ partial class DesktopCat : Form
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.Clear(Color.FromArgb(245, 243, 238));
-                using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, 48);
-                using (var wb = new SolidBrush(Color.White))
-                    g.DrawString("MyCursorPet 3D — All 42 Real-Time 3D Characters (Cats · Chiikawa · Đẳng Cấp Thú Cưng · 12 Siêu Anh Hùng · Hoang Dã)", titleF, wb, new RectangleF(0, 0, sheet.Width, 48), fmtC);
+                SheetTitle(g, "MyCursorPet 3D — All 42 Real-Time 3D Characters (Cats · Chiikawa · Đẳng Cấp Thú Cưng · 12 Siêu Anh Hùng · Hoang Dã)", titleF, fmtC, sheet.Width, 48, Color.FromArgb(30, 29, 36));
 
                 for (int i = 0; i < Characters.Count; i++)
                 {
                     int c = i % cols, r = i / cols;
                     int x0 = c * cellW, y0 = 48 + r * cellH;
-                    using (var lb = new SolidBrush(Color.FromArgb(250, 248, 244))) g.FillRectangle(lb, x0, y0, cellW / 2, cellH - 28);
-                    using (var db = new SolidBrush(Color.FromArgb(32, 34, 42))) g.FillRectangle(db, x0 + cellW / 2, y0, cellW / 2, cellH - 28);
-                    using (var pen = new Pen(Color.FromArgb(210, 206, 200), 1f)) g.DrawRectangle(pen, x0, y0, cellW, cellH);
+                    SplitTile(g, x0, y0, cellW, cellH, cellH - 28, Color.FromArgb(250, 248, 244), Color.FromArgb(32, 34, 42), Color.FromArgb(210, 206, 200));
 
                     Posture pose = Moves.Idle(0.15);
                     pose.yaw = -0.32; pose.smile = 0.65; pose.blush = 0.45; pose.spark = 0.5;
@@ -3930,9 +3775,7 @@ partial class DesktopCat : Form
                     cat.Draw(g, i, pose, 0.5, false);
                     g.Restore(st);
 
-                    using (var bar = new SolidBrush(Color.FromArgb(255, 253, 250))) g.FillRectangle(bar, x0 + 1, y0 + cellH - 28, cellW - 2, 27);
-                    using (var tb = new SolidBrush(Color.FromArgb(36, 32, 30)))
-                        g.DrawString(string.Format("{0:D2}. {1}", i + 1, loc.Coats[i]), lblF, tb, new RectangleF(x0, y0 + cellH - 28, cellW, 27), fmtC);
+                    TileLabel(g, string.Format("{0:D2}. {1}", i + 1, loc.Coats[i]), lblF, fmtC, new RectangleF(x0, y0 + cellH - 28, cellW, 27), Color.FromArgb(255, 253, 250), Color.FromArgb(36, 32, 30), 0f);
                 }
                 sheet.Save(Path.Combine(outDir, "gallery_all_characters.png"), ImageFormat.Png);
             }
@@ -3970,17 +3813,13 @@ partial class DesktopCat : Form
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.Clear(Color.FromArgb(245, 243, 238));
-                using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, 44);
-                using (var wb = new SolidBrush(Color.White))
-                    g.DrawString("Snowball (Đẳng Cấp Thú Cưng) 1:1 Movie Audit — 8 Iconic Expressions & Behaviors", titleF, wb, new RectangleF(0, 0, sheet.Width, 44), fmtC);
+                SheetTitle(g, "Snowball (Đẳng Cấp Thú Cưng) 1:1 Movie Audit — 8 Iconic Expressions & Behaviors", titleF, fmtC, sheet.Width, 44, Color.FromArgb(30, 29, 36));
 
                 for (int i = 0; i < 8; i++)
                 {
                     int c = i % 4, r = i / 4;
                     int x0 = c * sbW, y0 = 44 + r * sbH;
-                    using (var lb = new SolidBrush(Color.FromArgb(248, 246, 242))) g.FillRectangle(lb, x0, y0, sbW / 2, sbH - 26);
-                    using (var db = new SolidBrush(Color.FromArgb(34, 38, 48))) g.FillRectangle(db, x0 + sbW / 2, y0, sbW / 2, sbH - 26);
-                    using (var pen = new Pen(Color.FromArgb(200, 196, 190), 1f)) g.DrawRectangle(pen, x0, y0, sbW, sbH);
+                    SplitTile(g, x0, y0, sbW, sbH, sbH - 26, Color.FromArgb(248, 246, 242), Color.FromArgb(34, 38, 48), Color.FromArgb(200, 196, 190));
 
                     Posture pose = Moves.Idle(0.15);
                     bool bones = false;
@@ -4000,9 +3839,7 @@ partial class DesktopCat : Form
                     cat.Draw(g, Characters.Snowball, pose, 0.5, bones);
                     g.Restore(st);
 
-                    using (var bar = new SolidBrush(Color.FromArgb(255, 253, 250))) g.FillRectangle(bar, x0 + 1, y0 + sbH - 26, sbW - 2, 25);
-                    using (var tb = new SolidBrush(Color.FromArgb(36, 32, 30)))
-                        g.DrawString(sbNames[i], lblF, tb, new RectangleF(x0, y0 + sbH - 26, sbW, 25), fmtC);
+                    TileLabel(g, sbNames[i], lblF, fmtC, new RectangleF(x0, y0 + sbH - 26, sbW, 25), Color.FromArgb(255, 253, 250), Color.FromArgb(36, 32, 30), 0f);
                 }
                 sheet.Save(Path.Combine(outDir, "snowball_closeup_3d.png"), ImageFormat.Png);
             }
@@ -4019,9 +3856,7 @@ partial class DesktopCat : Form
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.Clear(Color.FromArgb(20, 22, 31));
-                using (var hdr = new SolidBrush(Color.FromArgb(14, 15, 22))) g.FillRectangle(hdr, 0, 0, sheet.Width, 48);
-                using (var wb = new SolidBrush(Color.White))
-                    g.DrawString("12 Superheroes + 12 Live " + D3D11SparkRenderer.Shared.BackendName + " Elemental Powers (Split Light #F5F7FA / Dark #14161F)", titleF, wb, new RectangleF(0, 0, sheet.Width, 48), fmtC);
+                SheetTitle(g, "12 Superheroes + 12 Live " + D3D11SparkRenderer.Shared.BackendName + " Elemental Powers (Split Light #F5F7FA / Dark #14161F)", titleF, fmtC, sheet.Width, 48, Color.FromArgb(14, 15, 22));
 
                 for (int i = 0; i < allHeroes.Length; i++)
                 {
@@ -4146,9 +3981,7 @@ partial class DesktopCat : Form
                         cat.Draw(g, cid, pose, 0.6, false);
                         g.Restore(st);
 
-                        using (var bar = new SolidBrush(Color.FromArgb(16, 18, 26))) g.FillRectangle(bar, x0 + 1, y0 + bodyH, cW - 2, 27);
-                        using (var tb = new SolidBrush(Color.FromArgb(236, 240, 248)))
-                            g.DrawString(loc.Coats[cid] + " — " + newSixSub[r], lblF, tb, new RectangleF(x0, y0 + bodyH, cW, 27), fmtC);
+                        TileLabel(g, loc.Coats[cid] + " — " + newSixSub[r], lblF, fmtC, new RectangleF(x0, y0 + bodyH, cW, 27), Color.FromArgb(16, 18, 26), Color.FromArgb(236, 240, 248), 0f);
                     }
                 }
                 sheet.Save(Path.Combine(outDir, "gallery_vfx_cinematic_6new.png"), ImageFormat.Png);
@@ -4177,17 +4010,13 @@ partial class DesktopCat : Form
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Color.FromArgb(246, 244, 240));
-            using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, 44);
-            using (var wb = new SolidBrush(Color.White))
-                g.DrawString("All " + propTotal + " Signature Prop Cursors + 7 Classic Toys (Red Cross = Verified Opaque Hotspot)", titleF, wb, new RectangleF(0, 0, sheet.Width, 44), fmtC);
+            SheetTitle(g, "All " + propTotal + " Signature Prop Cursors + 7 Classic Toys (Red Cross = Verified Opaque Hotspot)", titleF, fmtC, sheet.Width, 44, Color.FromArgb(30, 29, 36));
 
             for (int i = 0; i < totalTiles; i++)
             {
                 int c = i % pCols, r = i / pCols;
                 int x0 = c * pW, y0 = 44 + r * pH;
-                using (var lb = new SolidBrush(Color.FromArgb(250, 248, 244))) g.FillRectangle(lb, x0, y0, pW / 2, pH - 40);
-                using (var db = new SolidBrush(Color.FromArgb(34, 36, 46))) g.FillRectangle(db, x0 + pW / 2, y0, pW / 2, pH - 40);
-                using (var pen = new Pen(Color.FromArgb(206, 202, 196), 1f)) g.DrawRectangle(pen, x0, y0, pW, pH);
+                SplitTile(g, x0, y0, pW, pH, pH - 40, Color.FromArgb(250, 248, 244), Color.FromArgb(34, 36, 46), Color.FromArgb(206, 202, 196));
 
                 int toyId = i < propTotal ? CursorToys.Signature : classicToys[i - propTotal];
                 int charId = i < propTotal ? Math.Max(0, propSampleChars[i]) : Characters.Chiikawa;
@@ -4215,7 +4044,7 @@ partial class DesktopCat : Form
             sheet.Save(Path.Combine(outDir, "gallery_cursors_props.png"), ImageFormat.Png);
         }
 
-        // 7. Studio UI snapshots across 5 tabs, 3 themes & Mảng D features
+        // 7. Studio UI snapshots across 5 tabs, 3 themes
         using (var stWin = new StudioWindow())
         {
             using (var s0 = stWin.Snapshot(new StudioWindow.State { Coat = Characters.Snowball, Size = 2, Volume = 60, OpacityIndex = 4, Lang = 0, CursorToy = CursorToys.Signature, IdleToyMode = IdleToys.Any, Theme = 0, CustomFurRgb = -1, CustomEyeRgb = -1, ReactionMask = ReactionFlags.All, MarkerRgb = -1, MarkerSizeStep = 1, Yarn = true, HideFromCapture = true, LaserTrail = true, ToyReaction = true, HideWhileTyping = true, HideOnFullscreen = true, ShrinkOnMenu = true, AllowSleep = true, ReactSystem = true, Dpi = 1.25f }, 0, false))
@@ -4295,18 +4124,14 @@ partial class DesktopCat : Form
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.Clear(Color.FromArgb(245, 243, 238));
-                using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, 48);
-                using (var wb = new SolidBrush(Color.White))
-                    g.DrawString("MyCursorPet 3D — 6 New Wild 3D Animals (Group 5 · Mảng D Showcase)", titleF, wb, new RectangleF(0, 0, sheet.Width, 48), fmtC);
+                SheetTitle(g, "MyCursorPet 3D — 6 New Wild 3D Animals (Group 5 · Mảng D Showcase)", titleF, fmtC, sheet.Width, 48, Color.FromArgb(30, 29, 36));
 
                 for (int i = 0; i < 6; i++)
                 {
                     int cid = Characters.RedFox + i;
                     int c = i % wCols, r = i / wCols;
                     int x0 = c * wW, y0 = 48 + r * wH;
-                    using (var lb = new SolidBrush(Color.FromArgb(250, 248, 244))) g.FillRectangle(lb, x0, y0, wW / 2, wH - 42);
-                    using (var db = new SolidBrush(Color.FromArgb(32, 34, 42))) g.FillRectangle(db, x0 + wW / 2, y0, wW / 2, wH - 42);
-                    using (var pen = new Pen(Color.FromArgb(206, 202, 196), 1f)) g.DrawRectangle(pen, x0, y0, wW, wH);
+                    SplitTile(g, x0, y0, wW, wH, wH - 42, Color.FromArgb(250, 248, 244), Color.FromArgb(32, 34, 42), Color.FromArgb(206, 202, 196));
 
                     Posture pose = Moves.Idle(0.18);
                     pose.yaw = -0.32; pose.smile = 0.72; pose.blush = 0.45; pose.spark = 0.55;
@@ -4367,17 +4192,13 @@ partial class DesktopCat : Form
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.Clear(Color.FromArgb(245, 243, 238));
-                using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, 46);
-                using (var wb = new SolidBrush(Color.White))
-                    g.DrawString("MyCursorPet 3D — Look Studio (Soft 3D · Flat · Velvet · 4 Outlines · Custom Fur & Eye RGB)", titleF, wb, new RectangleF(0, 0, sheet.Width, 46), fmtC);
+                SheetTitle(g, "MyCursorPet 3D — Look Studio (Soft 3D · Flat · Velvet · 4 Outlines · Custom Fur & Eye RGB)", titleF, fmtC, sheet.Width, 46, Color.FromArgb(30, 29, 36));
 
                 for (int i = 0; i < 12; i++)
                 {
                     int c = i % lCols, r = i / lCols;
                     int x0 = c * lW, y0 = 46 + r * lH;
-                    using (var lb = new SolidBrush(Color.FromArgb(250, 248, 244))) g.FillRectangle(lb, x0, y0, lW / 2, lH - 32);
-                    using (var db = new SolidBrush(Color.FromArgb(32, 34, 42))) g.FillRectangle(db, x0 + lW / 2, y0, lW / 2, lH - 32);
-                    using (var pen = new Pen(Color.FromArgb(206, 202, 196), 1f)) g.DrawRectangle(pen, x0, y0, lW, lH);
+                    SplitTile(g, x0, y0, lW, lH, lH - 32, Color.FromArgb(250, 248, 244), Color.FromArgb(32, 34, 42), Color.FromArgb(206, 202, 196));
 
                     Posture pose = Moves.Idle(0.16);
                     pose.yaw = -0.26; pose.smile = 0.72; pose.blush = 0.45; pose.spark = 0.5;
@@ -4432,9 +4253,7 @@ partial class DesktopCat : Form
                     {
                         int x0 = cvLeft + v * cvW;
                         int bodyH = cvH - 28;
-                        using (var lb = new SolidBrush(Color.FromArgb(250, 248, 244))) g.FillRectangle(lb, x0, y0, cvW / 2, bodyH);
-                        using (var db = new SolidBrush(Color.FromArgb(32, 34, 42))) g.FillRectangle(db, x0 + cvW / 2, y0, cvW / 2, bodyH);
-                        using (var pen = new Pen(Color.FromArgb(206, 202, 196), 1f)) g.DrawRectangle(pen, x0, y0, cvW, cvH);
+                        SplitTile(g, x0, y0, cvW, cvH, bodyH, Color.FromArgb(250, 248, 244), Color.FromArgb(32, 34, 42), Color.FromArgb(206, 202, 196));
 
                         Posture pose = Moves.Idle(0.16);
                         pose.yaw = -0.38; pose.smile = 0.72; pose.blush = 0.45; pose.spark = 0.5;
@@ -4473,17 +4292,13 @@ partial class DesktopCat : Form
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.Clear(Color.FromArgb(245, 243, 238));
-            using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, 46);
-            using (var wb = new SolidBrush(Color.White))
-                g.DrawString("MyCursorPet 3D — 12 Advanced Procedural 3D Gestures (Mảng C Showcase)", titleF, wb, new RectangleF(0, 0, sheet.Width, 46), fmtC);
+            SheetTitle(g, "MyCursorPet 3D — 12 Advanced Procedural 3D Gestures (Mảng C Showcase)", titleF, fmtC, sheet.Width, 46, Color.FromArgb(30, 29, 36));
 
             for (int i = 0; i < 12; i++)
             {
                 int c = i % agCols, r = i / agCols;
                 int x0 = c * agW, y0 = 46 + r * agH;
-                using (var lb = new SolidBrush(Color.FromArgb(250, 248, 244))) g.FillRectangle(lb, x0, y0, agW / 2, agH - 38);
-                using (var db = new SolidBrush(Color.FromArgb(32, 34, 42))) g.FillRectangle(db, x0 + agW / 2, y0, agW / 2, agH - 38);
-                using (var pen = new Pen(Color.FromArgb(206, 202, 196), 1f)) g.DrawRectangle(pen, x0, y0, agW, agH);
+                SplitTile(g, x0, y0, agW, agH, agH - 38, Color.FromArgb(250, 248, 244), Color.FromArgb(32, 34, 42), Color.FromArgb(206, 202, 196));
 
                 int cid = advCoats[i];
                 Posture pose;
@@ -4593,17 +4408,13 @@ partial class DesktopCat : Form
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.Clear(Color.FromArgb(245, 243, 238));
-            using (var hdr = new SolidBrush(Color.FromArgb(30, 29, 36))) g.FillRectangle(hdr, 0, 0, sheet.Width, hdrH);
-            using (var wb = new SolidBrush(Color.White))
-                g.DrawString("Rakko (Chiikawa) — 6-View RakkoCapeSword Zero-Clip Audit", titleF, wb, new RectangleF(0, 0, sheet.Width, hdrH), fmtC);
+            SheetTitle(g, "Rakko (Chiikawa) — 6-View RakkoCapeSword Zero-Clip Audit", titleF, fmtC, sheet.Width, hdrH, Color.FromArgb(30, 29, 36));
 
             for (int i = 0; i < 6; i++)
             {
                 int c = i % rCols, r = i / rCols;
                 int x0 = c * rW, y0 = hdrH + r * rH;
-                using (var lb = new SolidBrush(Color.FromArgb(248, 246, 242))) g.FillRectangle(lb, x0, y0, rW / 2, rH - 26);
-                using (var db = new SolidBrush(Color.FromArgb(34, 38, 48))) g.FillRectangle(db, x0 + rW / 2, y0, rW / 2, rH - 26);
-                using (var pen = new Pen(Color.FromArgb(200, 196, 190), 1f)) g.DrawRectangle(pen, x0, y0, rW, rH);
+                SplitTile(g, x0, y0, rW, rH, rH - 26, Color.FromArgb(248, 246, 242), Color.FromArgb(34, 38, 48), Color.FromArgb(200, 196, 190));
 
                 Posture pose;
                 if (i == 0) { pose = Moves.Idle(0.12); pose.yaw = 0.0; }
@@ -4620,9 +4431,7 @@ partial class DesktopCat : Form
                 cat.Draw(g, Characters.Rakko, pose, 0.5, false);
                 g.Restore(st);
 
-                using (var bar = new SolidBrush(Color.FromArgb(255, 253, 250))) g.FillRectangle(bar, x0 + 1, y0 + rH - 26, rW - 2, 25);
-                using (var tb = new SolidBrush(Color.FromArgb(36, 32, 30)))
-                    g.DrawString(labels[i], lblF, tb, new RectangleF(x0, y0 + rH - 26, rW, 25), fmtC);
+                TileLabel(g, labels[i], lblF, fmtC, new RectangleF(x0, y0 + rH - 26, rW, 25), Color.FromArgb(255, 253, 250), Color.FromArgb(36, 32, 30), 0f);
             }
             sheet.Save(path, ImageFormat.Png);
         }
@@ -4644,9 +4453,7 @@ partial class DesktopCat : Form
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.Clear(Color.White);
-            using (var hdr = new SolidBrush(Color.FromArgb(24, 24, 30))) g.FillRectangle(hdr, 0, 0, sheet.Width, hdrH);
-            using (var wb = new SolidBrush(Color.White))
-                g.DrawString("12 Superheroes — Black Silhouette Distinctness Test (3/4 View, -35°, No Outline)", titleF, wb, new RectangleF(0, 0, sheet.Width, hdrH), fmtC);
+            SheetTitle(g, "12 Superheroes — Black Silhouette Distinctness Test (3/4 View, -35°, No Outline)", titleF, fmtC, sheet.Width, hdrH, Color.FromArgb(24, 24, 30));
 
             cg.SmoothingMode = SmoothingMode.AntiAlias;
             cg.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -4682,9 +4489,7 @@ partial class DesktopCat : Form
                 using (var wb = new SolidBrush(Color.White)) g.FillRectangle(wb, x0, y0, sW, bodyH);
                 g.DrawImage(cellBmp, x0, y0);
                 using (var pen = new Pen(Color.FromArgb(215, 215, 220), 1f)) g.DrawRectangle(pen, x0, y0, sW, sH);
-                using (var bar = new SolidBrush(Color.FromArgb(248, 248, 250))) g.FillRectangle(bar, x0 + 1, y0 + bodyH, sW - 2, 27);
-                using (var tb = new SolidBrush(Color.FromArgb(24, 24, 30)))
-                    g.DrawString(string.Format("{0:D2}. {1}", i + 1, loc.Coats[cid]), lblF, tb, new RectangleF(x0 + 2, y0 + bodyH, sW - 4, 27), fmtC);
+                TileLabel(g, string.Format("{0:D2}. {1}", i + 1, loc.Coats[cid]), lblF, fmtC, new RectangleF(x0, y0 + bodyH, sW, 27), Color.FromArgb(248, 248, 250), Color.FromArgb(24, 24, 30), 2f);
             }
             sheet.Save(path, ImageFormat.Png);
         }

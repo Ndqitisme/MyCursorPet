@@ -687,24 +687,6 @@ public sealed class SnipUndoSnapshot
     }
 }
 
-public interface ISnipAnnotationStore
-{
-    int Count { get; }
-    bool CanUndo { get; }
-    bool CanRedo { get; }
-    int NextStepNumber { get; }
-    SnipAnnotationItem GetAt(int index);
-    void PushUndoSnapshot(Rectangle selectionRect);
-    void Add(SnipAnnotationItem item, Rectangle selectionRect);
-    void RemoveAt(int index, Rectangle selectionRect);
-    void Clear(Rectangle selectionRect);
-    void ResetStepNumber(int startAt);
-    void OffsetAll(float dx, float dy);
-    bool Undo(ref Rectangle selectionRect);
-    bool Redo(ref Rectangle selectionRect);
-    int HitTest(PointF imagePt, float hitRadiusPx);
-}
-
 public sealed class SnipCallbacks
 {
     public Action<Bitmap, OcrLangMode, Action<OcrDocumentResult>> RequestOcrAsync;
@@ -849,8 +831,6 @@ public sealed class OcrPackStatus
 
 public interface IOcrPackLocator
 {
-    string PortableFolderPath { get; }
-    string LocalAppDataFolderPath { get; }
     OcrPackStatus GetStatus();
     OcrPackStatus Rescan();
     string OpenOcrFolder();
@@ -894,8 +874,6 @@ public sealed class OcrDocumentResult
 
 public interface IOcrBackend
 {
-    OcrTierKind Tier { get; }
-    OcrPackBackendKind BackendKind { get; }
     string DisplayName { get; }
     bool IsAvailable { get; }
     OcrDocumentResult Recognize(Bitmap sourceImage, OcrLangMode mode, int requestId);

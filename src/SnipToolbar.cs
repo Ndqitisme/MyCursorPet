@@ -49,7 +49,7 @@ public static class SnipToolbarRenderer
     public static SnipToolbarLayout ComputeLayout(SnipToolbarState state, Rectangle selRect, Rectangle monitorClientRect)
     {
         if (state == null) state = new SnipToolbarState();
-        float dpi = ClampDpi(state.Dpi);
+        float dpi = SnipIcons.ClampDpi(state.Dpi);
         SnipUiStrings str = SnipUiStrings.ForLang(state.LangId);
 
         Rectangle mon = monitorClientRect;
@@ -315,7 +315,7 @@ public static class SnipToolbarRenderer
         SnipToolbarLayout layout = ComputeLayout(state, selRect, monitorClientRect);
         if (g == null) return layout;
 
-        float dpi = ClampDpi(state.Dpi);
+        float dpi = SnipIcons.ClampDpi(state.Dpi);
         SnipThemePalette pal = SnipThemePalette.Create(state.IsDarkTheme, state.StudioTheme);
 
         GraphicsState sv = g.Save();
@@ -351,7 +351,7 @@ public static class SnipToolbarRenderer
             return;
 
         if (state == null) state = new SnipToolbarState();
-        float dpi = ClampDpi(state.Dpi);
+        float dpi = SnipIcons.ClampDpi(state.Dpi);
         SnipThemePalette pal = SnipThemePalette.Create(state.IsDarkTheme, state.StudioTheme);
         SnipUiStrings str = SnipUiStrings.ForLang(state.LangId);
 
@@ -465,16 +465,7 @@ public static class SnipToolbarRenderer
         DrawFloatingSurface(g, layout.MainBarRect, radius, pal.SurfaceBg, pal.SurfaceBorder, pal, dpi);
 
         // Hairline group dividers (1 x 18 px)
-        float divTop = layout.MainBarRect.Y + (layout.MainBarRect.Height - MainDividerHeight * dpi) * 0.5f;
-        float divBot = divTop + MainDividerHeight * dpi;
-        using (Pen divPen = new Pen(pal.GroupDivider, Math.Max(1f, 1f * dpi)))
-        {
-            for (int i = 0; i < layout.MainDividerXs.Count; i++)
-            {
-                float dx = layout.MainDividerXs[i];
-                g.DrawLine(divPen, dx, divTop, dx, divBot);
-            }
-        }
+        DrawDividers(g, layout.MainDividerXs, layout.MainBarRect, MainDividerHeight * dpi, pal, dpi);
 
         // Buttons
         for (int i = 0; i < layout.MainItems.Count; i++)
@@ -672,6 +663,13 @@ public static class SnipToolbarRenderer
         }
     }
 
+    static void DrawDividers(Graphics g, List<float> xs, RectangleF bar, float height, SnipThemePalette pal, float dpi)
+    {
+        float top = bar.Y + (bar.Height - height) * 0.5f;
+        using (Pen pen = new Pen(pal.GroupDivider, Math.Max(1f, 1f * dpi)))
+            foreach (float x in xs) g.DrawLine(pen, x, top, x, top + height);
+    }
+
     static void DrawSubBar(
         Graphics g,
         SnipToolbarLayout layout,
@@ -685,16 +683,7 @@ public static class SnipToolbarRenderer
         DrawFloatingSurface(g, layout.SubBarRect, radius, pal.SubSurfaceBg, pal.SurfaceBorder, pal, dpi);
 
         // Sub-bar dividers (1 x 16 px)
-        float divTop = layout.SubBarRect.Y + (layout.SubBarRect.Height - SubDividerHeight * dpi) * 0.5f;
-        float divBot = divTop + SubDividerHeight * dpi;
-        using (Pen divPen = new Pen(pal.GroupDivider, Math.Max(1f, 1f * dpi)))
-        {
-            for (int i = 0; i < layout.SubDividerXs.Count; i++)
-            {
-                float dx = layout.SubDividerXs[i];
-                g.DrawLine(divPen, dx, divTop, dx, divBot);
-            }
-        }
+        DrawDividers(g, layout.SubDividerXs, layout.SubBarRect, SubDividerHeight * dpi, pal, dpi);
 
         SnipPrimaryGroup subGroup = state.EffectiveSubBarGroup();
         SnipUiStrings str = SnipUiStrings.ForLang(state.LangId);
@@ -736,7 +725,7 @@ public static class SnipToolbarRenderer
         }
     }
 
-    static void DrawSubIconButton(Graphics g, SnipToolbarHit item, SnipThemePalette pal, bool hovered, bool pressed, float dpi)
+    static void DrawSubButtonBack(Graphics g, SnipToolbarHit item, SnipThemePalette pal, bool hovered, bool pressed, float dpi)
     {
         float btnR = SubBtnRadius * dpi;
         if (item.Active)
@@ -755,6 +744,11 @@ public static class SnipToolbarRenderer
             using (SolidBrush bg = new SolidBrush(pressed ? pal.BtnPressedBg : pal.BtnHoverBg))
                 g.FillPath(bg, pill);
         }
+    }
+
+    static void DrawSubIconButton(Graphics g, SnipToolbarHit item, SnipThemePalette pal, bool hovered, bool pressed, float dpi)
+    {
+        DrawSubButtonBack(g, item, pal, hovered, pressed, dpi);
 
         Color iconCol = item.Active ? pal.ActiveIcon : pal.IconPrimary;
         float iconSz = SubIconSize * dpi;
@@ -768,23 +762,7 @@ public static class SnipToolbarRenderer
 
     static void DrawStrokeDotButton(Graphics g, SnipToolbarHit item, bool isPrivacyBrush, SnipThemePalette pal, bool hovered, bool pressed, float dpi)
     {
-        float btnR = SubBtnRadius * dpi;
-        if (item.Active)
-        {
-            using (GraphicsPath pill = SnipIcons.CreateRoundedRectPath(item.Bounds, btnR))
-            using (SolidBrush bg = new SolidBrush(pal.ActiveBg))
-            using (Pen border = new Pen(pal.ActiveBorder, Math.Max(1f, 1f * dpi)))
-            {
-                g.FillPath(bg, pill);
-                g.DrawPath(border, pill);
-            }
-        }
-        else if (hovered)
-        {
-            using (GraphicsPath pill = SnipIcons.CreateRoundedRectPath(item.Bounds, btnR))
-            using (SolidBrush bg = new SolidBrush(pressed ? pal.BtnPressedBg : pal.BtnHoverBg))
-                g.FillPath(bg, pill);
-        }
+        DrawSubButtonBack(g, item, pal, hovered, pressed, dpi);
 
         float[] diameters = isPrivacyBrush ? new float[] { 6.0f, 9.5f, 13.0f } : new float[] { 5.0f, 8.2f, 11.6f };
         int idx = (item.VariantIndex >= 0 && item.VariantIndex < diameters.Length) ? item.VariantIndex : 1;
@@ -799,23 +777,7 @@ public static class SnipToolbarRenderer
 
     static void DrawTextSizePill(Graphics g, SnipToolbarHit item, SnipThemePalette pal, SnipUiStrings str, bool hovered, bool pressed, float dpi)
     {
-        float btnR = SubBtnRadius * dpi;
-        if (item.Active)
-        {
-            using (GraphicsPath pill = SnipIcons.CreateRoundedRectPath(item.Bounds, btnR))
-            using (SolidBrush bg = new SolidBrush(pal.ActiveBg))
-            using (Pen border = new Pen(pal.ActiveBorder, Math.Max(1f, 1f * dpi)))
-            {
-                g.FillPath(bg, pill);
-                g.DrawPath(border, pill);
-            }
-        }
-        else if (hovered)
-        {
-            using (GraphicsPath pill = SnipIcons.CreateRoundedRectPath(item.Bounds, btnR))
-            using (SolidBrush bg = new SolidBrush(pressed ? pal.BtnPressedBg : pal.BtnHoverBg))
-                g.FillPath(bg, pill);
-        }
+        DrawSubButtonBack(g, item, pal, hovered, pressed, dpi);
 
         string[] labels = { "S", "M", "L" };
         int idx = (item.VariantIndex >= 0 && item.VariantIndex < labels.Length) ? item.VariantIndex : 1;
@@ -949,30 +911,21 @@ public static class SnipToolbarRenderer
             SnipIconId[] icons = { SnipIconId.Rect, SnipIconId.RoundRect, SnipIconId.Ellipse, SnipIconId.Line };
             string[] tips = { str.TipShapeRect, str.TipShapeRoundRect, str.TipShapeEllipse, str.TipShapeLine };
             AddVariantButtons(layout, ref x, y, varW, h, varGap, group, icons, tips, (int)state.ShapeVar);
-            AddSubDivider(layout, ref x, dpi);
-            AddStrokeDots(layout, ref x, y, h, group, state.StrokeStep, str, dpi);
-            AddSubDivider(layout, ref x, dpi);
-            AddColorSwatches(layout, ref x, y, h, group, state.ColorIndex, dpi);
+            AddStrokeAndColor(layout, ref x, y, h, group, state, str, dpi);
         }
         else if (group == SnipPrimaryGroup.Arrow)
         {
             SnipIconId[] icons = { SnipIconId.Arrow, SnipIconId.CurvedArrow };
             string[] tips = { str.TipArrowStraight, str.TipArrowCurved };
             AddVariantButtons(layout, ref x, y, varW, h, varGap, group, icons, tips, (int)state.ArrowVar);
-            AddSubDivider(layout, ref x, dpi);
-            AddStrokeDots(layout, ref x, y, h, group, state.StrokeStep, str, dpi);
-            AddSubDivider(layout, ref x, dpi);
-            AddColorSwatches(layout, ref x, y, h, group, state.ColorIndex, dpi);
+            AddStrokeAndColor(layout, ref x, y, h, group, state, str, dpi);
         }
         else if (group == SnipPrimaryGroup.Pen)
         {
             SnipIconId[] icons = { SnipIconId.Pen, SnipIconId.Highlighter };
             string[] tips = { str.TipPenFreehand, str.TipPenHighlighter };
             AddVariantButtons(layout, ref x, y, varW, h, varGap, group, icons, tips, (int)state.PenVar);
-            AddSubDivider(layout, ref x, dpi);
-            AddStrokeDots(layout, ref x, y, h, group, state.StrokeStep, str, dpi);
-            AddSubDivider(layout, ref x, dpi);
-            AddColorSwatches(layout, ref x, y, h, group, state.ColorIndex, dpi);
+            AddStrokeAndColor(layout, ref x, y, h, group, state, str, dpi);
         }
         else if (group == SnipPrimaryGroup.Privacy)
         {
@@ -1060,6 +1013,14 @@ public static class SnipToolbarRenderer
             });
             x += w + (i < icons.Length - 1 ? gap : 0f);
         }
+    }
+
+    static void AddStrokeAndColor(SnipToolbarLayout layout, ref float x, float y, float h, SnipPrimaryGroup group, SnipToolbarState state, SnipUiStrings str, float dpi)
+    {
+        AddSubDivider(layout, ref x, dpi);
+        AddStrokeDots(layout, ref x, y, h, group, state.StrokeStep, str, dpi);
+        AddSubDivider(layout, ref x, dpi);
+        AddColorSwatches(layout, ref x, y, h, group, state.ColorIndex, dpi);
     }
 
     static void AddStrokeDots(
@@ -1300,18 +1261,11 @@ public static class SnipToolbarRenderer
         return tipRect.IntersectsWith(otherBar);
     }
 
-    static float ClampDpi(float dpi)
-    {
-        if (dpi < 0.75f) return 1f;
-        if (dpi > 4f) return 4f;
-        return dpi;
-    }
-
     // ===================== VISUAL COMPARISON SHEET =====================
 
     public static Bitmap RenderDemoComparison(int coatId, float dpi = 1.25f)
     {
-        float d = ClampDpi(dpi);
+        float d = SnipIcons.ClampDpi(dpi);
         int width = (int)Math.Round(960f * d);
         int halfH = (int)Math.Round(332f * d);
         int galleryH = (int)Math.Round(188f * d);
@@ -1489,6 +1443,19 @@ public static class SnipToolbarRenderer
         g.DrawString(caption, font, brush, selRect.Left + 12f * dpi, selRect.Top + 7f * dpi);
     }
 
+    static void DrawIconChip(Graphics g, SnipIconId id, RectangleF tile, float iconSize, SnipThemePalette pal, float dpi)
+    {
+        using (var path = SnipIcons.CreateRoundedRectPath(tile, 6f * dpi))
+        using (var back = new SolidBrush(pal.SurfaceBg))
+        using (var border = new Pen(pal.SurfaceBorder, 1f))
+        {
+            g.FillPath(back, path);
+            g.DrawPath(border, path);
+        }
+        Color ink = id == SnipIconId.Cancel ? pal.CancelIcon : id == SnipIconId.Confirm ? pal.ConfirmIcon : pal.IconPrimary;
+        SnipIcons.DrawIcon(g, id, CenterRect(tile, iconSize), ink, dpi, 3);
+    }
+
     static void DrawIconSpecimenStrip(Graphics g, Rectangle band, float dpi)
     {
         using (var bg = new SolidBrush(Color.FromArgb(255, 248, 246, 242)))
@@ -1524,27 +1491,11 @@ public static class SnipToolbarRenderer
 
                 // Light chip
                 var lightTile = new RectangleF(cx + 2f * dpi, cy, tileSz, tileSz);
-                using (var lp = SnipIcons.CreateRoundedRectPath(lightTile, 6f * dpi))
-                using (var lb = new SolidBrush(lightPal.SurfaceBg))
-                using (var lpen = new Pen(lightPal.SurfaceBorder, 1f))
-                {
-                    g.FillPath(lb, lp);
-                    g.DrawPath(lpen, lp);
-                }
-                Color lIconCol = (id == SnipIconId.Cancel) ? lightPal.CancelIcon : ((id == SnipIconId.Confirm) ? lightPal.ConfirmIcon : lightPal.IconPrimary);
-                SnipIcons.DrawIcon(g, id, CenterRect(lightTile, iconSz), lIconCol, dpi, 3);
+                DrawIconChip(g, id, lightTile, iconSz, lightPal, dpi);
 
                 // Dark chip right beside it
                 var darkTile = new RectangleF(lightTile.Right + 2f * dpi, cy, tileSz, tileSz);
-                using (var dp = SnipIcons.CreateRoundedRectPath(darkTile, 6f * dpi))
-                using (var db = new SolidBrush(darkPal.SurfaceBg))
-                using (var dpen = new Pen(darkPal.SurfaceBorder, 1f))
-                {
-                    g.FillPath(db, dp);
-                    g.DrawPath(dpen, dp);
-                }
-                Color dIconCol = (id == SnipIconId.Cancel) ? darkPal.CancelIcon : ((id == SnipIconId.Confirm) ? darkPal.ConfirmIcon : darkPal.IconPrimary);
-                SnipIcons.DrawIcon(g, id, CenterRect(darkTile, iconSz), dIconCol, dpi, 3);
+                DrawIconChip(g, id, darkTile, iconSz, darkPal, dpi);
 
                 var lblR = new RectangleF(cx, lightTile.Bottom + 2f * dpi, cellW - 2f * dpi, 24f * dpi);
                 using (var lb = new SolidBrush(Color.FromArgb(255, 92, 84, 78)))

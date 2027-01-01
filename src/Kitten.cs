@@ -2121,7 +2121,7 @@ internal sealed partial class Kitten
         p.idleToyKind=activeIdleToy;
         p.idleToyTime=idleToyClock;
         p.idleToyShow=idleToyFade;
-        // Stage 3 Companion overlays (zero impact when musicPeak==0 & flags false!)
+        // Companion overlays (zero impact when musicPeak==0 & flags false!)
         p.musicPeak=f.musicPeak;
         p.wearGlasses=f.wearGlasses;
         p.sweatDrop=f.sweatDrop;

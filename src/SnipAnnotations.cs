@@ -28,7 +28,7 @@ public enum SnipItemHandleKind
     Left = 11
 }
 
-public sealed class SnipAnnotationEngineV2 : ISnipAnnotationStore, IDisposable
+public sealed class SnipAnnotationEngineV2 : IDisposable
 {
     readonly List<SnipAnnotationItem> items = new List<SnipAnnotationItem>();
     readonly Stack<SnipUndoSnapshot> undoStack = new Stack<SnipUndoSnapshot>();
@@ -1358,7 +1358,7 @@ public sealed class SnipAnnotationEngineV2 : ISnipAnnotationStore, IDisposable
                 {
                     float rad = GetRoundRectRadius(r);
                     using (var pen = new Pen(it.Color, w) { LineJoin = LineJoin.Round })
-                    using (var gp = MakeRoundPath(r, rad))
+                    using (var gp = SnipIcons.CreateRoundedRectPath(r, rad))
                         g.DrawPath(pen, gp);
                 }
                 break;
@@ -1583,7 +1583,7 @@ public sealed class SnipAnnotationEngineV2 : ISnipAnnotationStore, IDisposable
                 Color bgCol = lightFg ? Color.FromArgb(208, 22, 24, 32) : Color.FromArgb(228, 255, 255, 255);
                 Color brdCol = lightFg ? Color.FromArgb(135, 255, 255, 255) : Color.FromArgb(150, it.Color.R, it.Color.G, it.Color.B);
 
-                using (var gp = MakeRoundPath(pill, 6f))
+                using (var gp = SnipIcons.CreateRoundedRectPath(pill, 6f))
                 using (var bg = new SolidBrush(bgCol))
                 using (var border = new Pen(brdCol, 1.5f))
                 {
@@ -1772,18 +1772,6 @@ public sealed class SnipAnnotationEngineV2 : ISnipAnnotationStore, IDisposable
     static float GetRoundRectRadius(RectangleF r)
     {
         return Math.Min(14f, Math.Min(r.Width, r.Height) * 0.28f);
-    }
-
-    static GraphicsPath MakeRoundPath(RectangleF r, float rad)
-    {
-        float d = Math.Max(2f, Math.Min(rad * 2f, Math.Min(r.Width, r.Height)));
-        var gp = new GraphicsPath();
-        gp.AddArc(r.X, r.Y, d, d, 180, 90);
-        gp.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        gp.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        gp.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        gp.CloseFigure();
-        return gp;
     }
 
     static bool InflatedContains(RectangleF r, PointF pt, float pad)

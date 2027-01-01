@@ -113,12 +113,10 @@ namespace System.Drawing
         { shape.Reset(); shape.AddEllipse(x, y, w, h); FillPath(brush, shape); }
         public void DrawEllipse(Pen pen, float x, float y, float w, float h)
         { shape.Reset(); shape.AddEllipse(x, y, w, h); DrawPath(pen, shape); }
-        public void FillRectangle(Brush brush, RectangleF r) { FillRectangle(brush, r.X, r.Y, r.Width, r.Height); }
         public void FillRectangle(Brush brush, float x, float y, float w, float h)
         { shape.Reset(); shape.AddRectangle(new RectangleF(x, y, w, h)); FillPath(brush, shape); }
         public void DrawRectangle(Pen pen, float x, float y, float w, float h)
         { shape.Reset(); shape.AddRectangle(new RectangleF(x, y, w, h)); DrawPath(pen, shape); }
-        public void DrawArc(Pen pen, RectangleF r, float start, float sweep) { DrawArc(pen, r.X, r.Y, r.Width, r.Height, start, sweep); }
         public void DrawArc(Pen pen, float x, float y, float w, float h, float start, float sweep)
         { shape.Reset(); shape.AddArc(x, y, w, h, start, sweep); DrawPath(pen, shape); }
         public void DrawLine(Pen pen, float x1, float y1, float x2, float y2)
@@ -256,7 +254,7 @@ namespace System.Drawing.Drawing2D
     internal enum CombineMode { Intersect }
     internal enum SmoothingMode { AntiAlias }
     internal enum InterpolationMode { HighQualityBilinear }
-    internal enum PixelOffsetMode { HighQuality }
+    internal enum PixelOffsetMode { Default, HighQuality }
     internal sealed class GraphicsState { }
 
     internal sealed class LinearGradientBrush : Brush
@@ -315,7 +313,6 @@ namespace System.Drawing.Drawing2D
 
         public void AddLine(float x1, float y1, float x2, float y2) { To(x1, y1); To(x2, y2); }
         public void AddLines(PointF[] points) { foreach (PointF p in points) To(p.X, p.Y); }
-        public void AddPolygon(PointF[] points) { StartFigure(); AddLines(points); CloseFigure(); }
         public void AddRectangle(RectangleF r)
         {
             StartFigure();
@@ -327,7 +324,6 @@ namespace System.Drawing.Drawing2D
             To(x1, y1);
             Commands.Add(Op.Bezier, x2, y2, x3, y3, x4, y4);
         }
-        public void AddBezier(PointF a, PointF b, PointF c, PointF d) { AddBezier(a.X, a.Y, b.X, b.Y, c.X, c.Y, d.X, d.Y); }
         public void AddEllipse(RectangleF r) { AddEllipse(r.X, r.Y, r.Width, r.Height); }
         public void AddEllipse(float x, float y, float w, float h)
         {
@@ -337,7 +333,6 @@ namespace System.Drawing.Drawing2D
             Commands.Add(Op.Ellipse, x + w / 2, y + h / 2, w / 2, h / 2, 0, Math.PI * 2);
             CloseFigure();
         }
-        public void AddArc(RectangleF r, float start, float sweep) { AddArc(r.X, r.Y, r.Width, r.Height, start, sweep); }
         public void AddArc(float x, float y, float w, float h, float start, float sweep)
         {
             double rx = w / 2, ry = h / 2, from = Parametric(start, rx, ry), to = Parametric(start + sweep, rx, ry);

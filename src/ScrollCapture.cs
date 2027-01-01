@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -2167,7 +2166,7 @@ public sealed class ScrollCaptureSessionForm : Form
 
         if (surfaceRadius > 1f)
         {
-            using (GraphicsPath cardPath = MakeRoundPath(surfaceRect, surfaceRadius))
+            using (GraphicsPath cardPath = SnipIcons.CreateRoundedRectPath(surfaceRect, surfaceRadius))
             using (var bg = new SolidBrush(pal.PanelBg))
             using (var border = new Pen(pal.PanelBorder, Math.Max(1f, 1f * s)))
             {
@@ -2223,7 +2222,7 @@ public sealed class ScrollCaptureSessionForm : Form
             using (var titleBr = new SolidBrush(pal.TextPrimary))
                 g.DrawString(ui.ScrollTitle, titleFont, titleBr, dynTitleRect, fmtLeft);
 
-            using (GraphicsPath pillPath = MakeRoundPath(pillRect, pillRect.Height * 0.5f))
+            using (GraphicsPath pillPath = SnipIcons.CreateRoundedRectPath(pillRect, pillRect.Height * 0.5f))
             using (var pBg = new SolidBrush(pillBg))
                 g.FillPath(pBg, pillPath);
 
@@ -2256,7 +2255,7 @@ public sealed class ScrollCaptureSessionForm : Form
             float heightFrac = status.MaxHeightLimit > 0
                 ? Math.Max(0.05f, Math.Min(1f, (float)status.StitchedHeight / (float)status.MaxHeightLimit))
                 : 0.05f;
-            using (GraphicsPath trackPath = MakeRoundPath(L.ProgressBarRect, L.ProgressBarRect.Height * 0.5f))
+            using (GraphicsPath trackPath = SnipIcons.CreateRoundedRectPath(L.ProgressBarRect, L.ProgressBarRect.Height * 0.5f))
             using (var trackBr = new SolidBrush(pal.PanelSubtleBg))
                 g.FillPath(trackBr, trackPath);
             RectangleF fillRect = new RectangleF(
@@ -2265,7 +2264,7 @@ public sealed class ScrollCaptureSessionForm : Form
                 Math.Max(L.ProgressBarRect.Height, L.ProgressBarRect.Width * heightFrac),
                 L.ProgressBarRect.Height);
             Color barCol = (heightFrac >= 0.85f || status.HitBottomOrLimit) ? pal.WarningText : pal.Accent;
-            using (GraphicsPath fillPath = MakeRoundPath(fillRect, fillRect.Height * 0.5f))
+            using (GraphicsPath fillPath = SnipIcons.CreateRoundedRectPath(fillRect, fillRect.Height * 0.5f))
             using (var fillBr = new SolidBrush(barCol))
                 g.FillPath(fillBr, fillPath);
 
@@ -2276,7 +2275,7 @@ public sealed class ScrollCaptureSessionForm : Form
             Color hintBorder = isErr ? pal.CancelIcon : (emphasizeHint ? pal.WarningBorder : pal.PanelBorder);
             Color hintFg = isErr ? pal.DangerText : (emphasizeHint ? pal.WarningText : pal.TextMuted);
 
-            using (GraphicsPath hPath = MakeRoundPath(L.HintBoxRect, rIn))
+            using (GraphicsPath hPath = SnipIcons.CreateRoundedRectPath(L.HintBoxRect, rIn))
             using (var hBg = new SolidBrush(hintBg))
             using (var hPen = new Pen(hintBorder, Math.Max(1f, 1f * s)))
             {
@@ -2295,7 +2294,7 @@ public sealed class ScrollCaptureSessionForm : Form
             float rSegOuter = 7f * s;
             float rSegInner = 5f * s;
             Color segTrayBg = pal.IsDark ? Color.FromArgb(24, 23, 31) : pal.PanelSubtleBg;
-            using (GraphicsPath mgPath = MakeRoundPath(L.ModeGroupRect, rSegOuter))
+            using (GraphicsPath mgPath = SnipIcons.CreateRoundedRectPath(L.ModeGroupRect, rSegOuter))
             using (var mgBg = new SolidBrush(segTrayBg))
             using (var mgPen = new Pen(pal.PanelBorder, Math.Max(1f, 1f * s)))
             {
@@ -2330,14 +2329,14 @@ public sealed class ScrollCaptureSessionForm : Form
         float radius,
         float s)
     {
-        using (GraphicsPath outerPath = MakeRoundPath(L.PreviewOuterRect, radius))
+        using (GraphicsPath outerPath = SnipIcons.CreateRoundedRectPath(L.PreviewOuterRect, radius))
         using (var wellBg = new SolidBrush(pal.PanelSubtleBg))
         {
             g.FillPath(wellBg, outerPath);
         }
 
         GraphicsState clipState = g.Save();
-        using (GraphicsPath innerPath = MakeRoundPath(L.PreviewInnerRect, Math.Max(2f, radius - 1.5f * s)))
+        using (GraphicsPath innerPath = SnipIcons.CreateRoundedRectPath(L.PreviewInnerRect, Math.Max(2f, radius - 1.5f * s)))
         {
             g.SetClip(innerPath);
             if (previewBmp != null)
@@ -2366,7 +2365,7 @@ public sealed class ScrollCaptureSessionForm : Form
                     float thumbH = Math.Max(20f * s, Math.Min(trackH, trackH * (L.PreviewInnerRect.Height / fullScaledH)));
                     float thumbY = L.PreviewInnerRect.Y + trackPad + (trackH - thumbH) * (1f - Math.Max(0f, Math.Min(1f, scrollRatio)));
                     RectangleF thumbRect = new RectangleF(L.PreviewInnerRect.Right - thumbW - trackPad, thumbY, thumbW, thumbH);
-                    using (GraphicsPath tPath = MakeRoundPath(thumbRect, thumbW * 0.5f))
+                    using (GraphicsPath tPath = SnipIcons.CreateRoundedRectPath(thumbRect, thumbW * 0.5f))
                     using (var tBr = new SolidBrush(Color.FromArgb(pal.IsDark ? 180 : 140, pal.TextPrimary)))
                         g.FillPath(tBr, tPath);
                 }
@@ -2404,7 +2403,7 @@ public sealed class ScrollCaptureSessionForm : Form
         }
         g.Restore(clipState);
 
-        using (GraphicsPath outerPath = MakeRoundPath(L.PreviewOuterRect, radius))
+        using (GraphicsPath outerPath = SnipIcons.CreateRoundedRectPath(L.PreviewOuterRect, radius))
         using (var wellPen = new Pen(pal.PanelBorder, Math.Max(1f, 1f * s)))
             g.DrawPath(wellPen, outerPath);
     }
@@ -2428,7 +2427,7 @@ public sealed class ScrollCaptureSessionForm : Form
             // Dark mode elevated controls must be lighter than the recessed tray; light mode uses crisp white.
             Color pillFill = pal.IsDark ? Color.FromArgb(54, 52, 68) : Color.FromArgb(255, 255, 255);
             Color pillBorder = pal.IsDark ? Color.FromArgb(78, 76, 98) : pal.PanelBorder;
-            using (GraphicsPath p = MakeRoundPath(r, radius))
+            using (GraphicsPath p = SnipIcons.CreateRoundedRectPath(r, radius))
             using (var bg = new SolidBrush(pillFill))
             using (var pen = new Pen(pillBorder, Math.Max(1f, 1f * s)))
             {
@@ -2438,7 +2437,7 @@ public sealed class ScrollCaptureSessionForm : Form
         }
         else if (hover)
         {
-            using (GraphicsPath p = MakeRoundPath(r, radius))
+            using (GraphicsPath p = SnipIcons.CreateRoundedRectPath(r, radius))
             using (var bg = new SolidBrush(pal.BtnHoverBg))
                 g.FillPath(bg, p);
         }
@@ -2464,7 +2463,7 @@ public sealed class ScrollCaptureSessionForm : Form
         Color fgCol = paused ? pal.ActiveIcon : pal.TextPrimary;
         if (paused && !hover && !pressed) bgCol = pal.ActiveBg;
 
-        using (GraphicsPath p = MakeRoundPath(r, radius))
+        using (GraphicsPath p = SnipIcons.CreateRoundedRectPath(r, radius))
         using (var bg = new SolidBrush(bgCol))
         using (var pen = new Pen(paused ? pal.ActiveBorder : pal.PanelBorder, Math.Max(1f, 1f * s)))
         {
@@ -2508,7 +2507,7 @@ public sealed class ScrollCaptureSessionForm : Form
         Color iconCol = hover ? pal.CancelIcon : pal.TextMuted;
         Color textCol = hover ? pal.CancelIcon : pal.TextPrimary;
 
-        using (GraphicsPath p = MakeRoundPath(r, radius))
+        using (GraphicsPath p = SnipIcons.CreateRoundedRectPath(r, radius))
         using (var bg = new SolidBrush(bgCol))
         using (var pen = new Pen(borderCol, Math.Max(1f, 1f * s)))
         {
@@ -2547,7 +2546,7 @@ public sealed class ScrollCaptureSessionForm : Form
         if (pressed) fill = AdjustBrightness(fill, pal.IsDark ? 0.93f : 0.85f);
         Color ink = ResolvePrimaryButtonText(pal);
 
-        using (GraphicsPath p = MakeRoundPath(r, radius))
+        using (GraphicsPath p = SnipIcons.CreateRoundedRectPath(r, radius))
         using (var bg = new SolidBrush(fill))
             g.FillPath(bg, p);
 
@@ -2571,7 +2570,7 @@ public sealed class ScrollCaptureSessionForm : Form
         if (showKeycap)
         {
             RectangleF cap = new RectangleF(txtX + txtSz.Width + keyGap - 2f * s, r.Y + (r.Height - keyH) * 0.5f, keyW, keyH);
-            using (GraphicsPath cp = MakeRoundPath(cap, 4f * s))
+            using (GraphicsPath cp = SnipIcons.CreateRoundedRectPath(cap, 4f * s))
             using (var cBg = new SolidBrush(Color.FromArgb(pal.IsDark ? 42 : 48, ink)))
                 g.FillPath(cBg, cp);
             DrawEnterArrowIcon(g, cap, ink, 1.35f * s);
@@ -2590,7 +2589,7 @@ public sealed class ScrollCaptureSessionForm : Form
                 card.Y - spreads[i] * 0.5f + dys[i],
                 card.Width + spreads[i] * 2f,
                 card.Height + spreads[i] * 1.5f);
-            using (GraphicsPath sp = MakeRoundPath(sr, radius + spreads[i] * 0.5f))
+            using (GraphicsPath sp = SnipIcons.CreateRoundedRectPath(sr, radius + spreads[i] * 0.5f))
             using (var br = new SolidBrush(cols[i]))
                 g.FillPath(br, sp);
         }
@@ -2601,7 +2600,7 @@ public sealed class ScrollCaptureSessionForm : Form
         using (var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
         {
             RectangleF frame = new RectangleF(r.X + r.Width * 0.14f, r.Y + r.Height * 0.08f, r.Width * 0.72f, r.Height * 0.84f);
-            using (GraphicsPath fp = MakeRoundPath(frame, r.Width * 0.16f))
+            using (GraphicsPath fp = SnipIcons.CreateRoundedRectPath(frame, r.Width * 0.16f))
                 g.DrawPath(pen, fp);
 
             float cx = r.X + r.Width * 0.5f;
@@ -2689,18 +2688,6 @@ public sealed class ScrollCaptureSessionForm : Form
         int g = Math.Max(0, Math.Min(255, (int)Math.Round(c.G * factor)));
         int b = Math.Max(0, Math.Min(255, (int)Math.Round(c.B * factor)));
         return Color.FromArgb(c.A, r, g, b);
-    }
-
-    static GraphicsPath MakeRoundPath(RectangleF r, float rad)
-    {
-        float d = Math.Max(2f, Math.Min(rad * 2f, Math.Min(r.Width, r.Height)));
-        var gp = new GraphicsPath();
-        gp.AddArc(r.X, r.Y, d, d, 180, 90);
-        gp.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        gp.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        gp.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        gp.CloseFigure();
-        return gp;
     }
 
     public static Bitmap RenderPreviewDemo(bool darkMode, float dpi = 1.25f)
@@ -2802,7 +2789,7 @@ public sealed class ScrollCaptureSessionForm : Form
                 for (int i = 0; i < titles.Length; i++)
                 {
                     RectangleF card = new RectangleF(mx, y, cw, ch);
-                    using (GraphicsPath cp = MakeRoundPath(card, 6f * s))
+                    using (GraphicsPath cp = SnipIcons.CreateRoundedRectPath(card, 6f * s))
                     using (var cbg = new SolidBrush(cardBg))
                     using (var cpen = new Pen(cardBorder, 1f))
                     {

@@ -35,7 +35,7 @@ public static partial class WebPet
     static int coat = Characters.Solalion;
     static float size = 1;
     static int squadCount = 1, toy, powerOverride, idleToy = IdleToys.Any, reactions = ReactionFlags.All, theme;
-    static bool avoidText = true, findSpace = true, keyboard = true, allowSleep = true, clearance, bones, glasses, sleepy;
+    static bool avoidText = true, findSpace = true, keyboard = true, allowSleep = true, clearance, bones, glasses;
     static PetLookOptions look;
     static int language, marker = -1, markerSize = 1;
     static readonly PomodoroManager companion = new PomodoroManager();
@@ -305,8 +305,8 @@ public static partial class WebPet
         sounds.StepSurface(coat, pose.state, stage.PetSpeed, dt, now, (reactions & ReactionFlags.FootstepAudio) != 0);
         foreach (string cue in sounds.Tested) report += " " + cue;
 
-        Companion(squad1, 2, 1, now, dt, side, area, pose.state, cursor);
-        Companion(squad2, 3, 2, now, dt, side, area, pose.state, cursor);
+        Companion(squad1, 2, 1, now, dt, side, area, pose.state);
+        Companion(squad2, 3, 2, now, dt, side, area, pose.state);
         laser.Step(cursor, now, dpr, toy == CursorToys.Laser && kind != 3, false);
 
         PowerKind kindOfPower = Characters.EffectivePower(coat, powerOverride);
@@ -331,13 +331,13 @@ public static partial class WebPet
         return Marshal.UnsafeAddrOfPinnedArrayElement(result, 0).ToInt32();
     }
 
-    static void Companion(SquadMemberOverlay member, int from, int slot, double now, double dt, int side, Rectangle area, string leadState, Point cursor)
+    static void Companion(SquadMemberOverlay member, int from, int slot, double now, double dt, int side, Rectangle area, string leadState)
     {
         if (squadCount < from) { if (member.Active) member.Deactivate(); return; }
         Layer layer = Native.LayerOf(member.Handle);
         if (layer.Drawing != null) layer.Drawing.Start();
-        member.StepAndRender(now, dt, MultiPetSquad.PickCompanionCoat(coat, slot), side, area, size, dpr, 1, 1, bones, allowSleep, idleToy,
-            language, theme, false, stage.PetScreenX, stage.PetScreenY, leadState, cursor, IntPtr.Zero, false, look, squadCount);
+        member.StepAndRender(now, dt, MultiPetSquad.PickCompanionCoat(coat, slot), side, area, size, dpr, 1, 1, bones, allowSleep,
+            language, theme, false, stage.PetScreenX, stage.PetScreenY, leadState, IntPtr.Zero, false, look, squadCount);
     }
 
     static int Collect(List<SparkGpu> list)

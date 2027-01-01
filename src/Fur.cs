@@ -1001,6 +1001,54 @@ internal sealed partial class Cat
         return Blend(color, shadeLo, -shade * velvetLoK);
     }
 
+    static double Along(double qx, double qy, double qz, V origin, V axis)
+    {
+        return (qx - origin.x) * axis.x + (qy - origin.y) * axis.y + (qz - origin.z) * axis.z;
+    }
+
+    static double Away(double qx, double qy, double qz, V centre)
+    {
+        double x = qx - centre.x, y = qy - centre.y, z = qz - centre.z;
+        return Math.Sqrt(x * x + y * y + z * z);
+    }
+
+    // 0..1: how deep a point of the body lies in the soft shadow of the front paws and knees. Each shadow is centred below
+    // and behind its joint (up, back) and has the squared radius `reach`.
+    double ArmShadow(double qx, double qy, double qz, double pawUp, double pawBack, double pawReach, double kneeUp, double kneeBack, double kneeReach, double kneeDepth)
+    {
+        double shadow = 0;
+        for (int a = 0; a < 2; a++)
+        {
+            V c = paws[a] - body.up * pawUp - body.nose * pawBack;
+            double x = qx - c.x, y = qy - c.y, z = qz - c.z;
+            shadow = Math.Max(shadow, 1.0 - (x * x + y * y + z * z) / pawReach);
+            c = knees[a] - body.up * kneeUp - body.nose * kneeBack;
+            x = qx - c.x; y = qy - c.y; z = qz - c.z;
+            shadow = Math.Max(shadow, (1.0 - (x * x + y * y + z * z) / kneeReach) * kneeDepth);
+        }
+        return shadow;
+    }
+
+    int CalicoHead(double tx, double ty, double tz, double outer, double inner)
+    {
+        double w = 1.4 * Math.Sin(.18 * tz);
+        double dxC = tx + 11.5 - w, dyC = ty - 10.2, dzC = tz + 1.5;
+        double dChar = dxC * dxC * (1 / 185.0) + dyC * dyC * (1 / 115.0) + dzC * dzC * (1 / 320.0);
+        double dxG = tx - 11.8 - w, dyG = ty - 9.6, dzG = tz + .5;
+        double dGing = dxG * dxG * (1 / 195.0) + dyG * dyG * (1 / 125.0) + dzG * dzG * (1 / 320.0);
+        double kChar = Ease.Ramp(dChar, outer, inner) * Ease.Ramp(tx, 1.5, -3.0);
+        double kGing = Ease.Ramp(dGing, outer, inner) * Ease.Ramp(tx, -1.5, 3.0);
+        int col = kGing > 0 ? Blend(fur, apricot, kGing) : fur;
+        return kChar > 0 ? Blend(col, stripe, kChar) : col;
+    }
+
+    int WebbedFoot(double qx, double qy, double qz, int leg, int colour, int groove)
+    {
+        double across = Along(qx, qy, qz, pawCenters[leg], pawAxes[leg].side);
+        bool inGroove = Along(qx, qy, qz, pawCenters[leg], pawAxes[leg].nose) > 0.5 && (Math.Abs(across - 1.65) < 0.36 || Math.Abs(across + 1.65) < 0.36);
+        return inGroove ? Blend(colour, groove, 0.52) : colour;
+    }
+
     int CalicoBody(double rx, double ry, double rz)
     {
         double u = (rx * bodyFwd.x + ry * bodyFwd.y + rz * bodyFwd.z) * invLen;
@@ -1146,10 +1194,9 @@ internal sealed partial class Cat
         if (spec.Costume != CostumeKind.None)
         {
             // 1) Crisp high-contrast Elemental Chest Badge & Emblem positioned cleanly for BOTH quadruped Idle and upright Sit!
-            double cx = qx - chest.x, cy = qy - chest.y, cz = qz - chest.z;
-            double cSide = cx * body.side.x + cy * body.side.y + cz * body.side.z;
-            double cUp   = cx * body.up.x   + cy * body.up.y   + cz * body.up.z;
-            double cFwd  = cx * body.nose.x + cy * body.nose.y + cz * body.nose.z;
+            double cSide = Along(qx, qy, qz, chest, body.side);
+            double cUp   = Along(qx, qy, qz, chest, body.up);
+            double cFwd  = Along(qx, qy, qz, chest, body.nose);
             double badgeShiftY = spec.Body == BodyArchetype.Penguin ? 1.8 : Ease.Mix(1.5, 3.2, stand);
             double badgeRad = (spec.Body == BodyArchetype.Bear || spec.Body == BodyArchetype.Capybara) ? 5.2 : 4.8;
             if (cFwd > 4.6)
@@ -1194,10 +1241,9 @@ internal sealed partial class Cat
             }
 
             // 2) Crisp Hero Utility Belt + Visible Buckle (front-belly for upright Sit/Tideguin + twin lateral flank clasps + dorsal clasp for quadruped Idle/Run!)
-            double rxH = qx - hips.x, ryH = qy - hips.y, rzH = qz - hips.z;
-            double uH = (rxH * bodyFwd.x + ryH * bodyFwd.y + rzH * bodyFwd.z) * invLen;
-            double highH = rxH * brow.x + ryH * brow.y + rzH * brow.z;
-            double sideH = rxH * bodyAcr.x + ryH * bodyAcr.y + rzH * bodyAcr.z;
+            double uH = Along(qx, qy, qz, hips, bodyFwd) * invLen;
+            double highH = Along(qx, qy, qz, hips, brow);
+            double sideH = Along(qx, qy, qz, hips, bodyAcr);
             if (uH > .33 && uH < .50)
             {
                 bool beltEdge = uH < .355 || uH > .475;
@@ -1226,26 +1272,7 @@ internal sealed partial class Cat
         if (coat == Characters.Snowball)
         {
             // Subtle volumetric CGI contact ambient-occlusion shadow on Snowball's white belly behind his tiny front arms
-            double occ = 0;
-            for (int a = 0; a < 2; a++)
-            {
-                V pa = paws[a] - body.up * 1.6 - body.nose * 2.0;
-                double dxA = qx - pa.x, dyA = qy - pa.y, dzA = qz - pa.z;
-                double d2A = dxA * dxA + dyA * dyA + dzA * dzA;
-                if (d2A < 48.0)
-                {
-                    double wA = 1.0 - d2A / 48.0;
-                    if (wA > occ) occ = wA;
-                }
-                V ka = knees[a] - body.up * 1.4 - body.nose * 1.6;
-                double dxK = qx - ka.x, dyK = qy - ka.y, dzK = qz - ka.z;
-                double d2K = dxK * dxK + dyK * dyK + dzK * dzK;
-                if (d2K < 36.0)
-                {
-                    double wK = (1.0 - d2K / 36.0) * 0.60;
-                    if (wK > occ) occ = wK;
-                }
-            }
+            double occ = ArmShadow(qx, qy, qz, 1.6, 2.0, 48.0, 1.4, 1.6, 36.0, 0.60);
             int aoCol = (coatVar != 0 || look.HasCustomFur) ? Blend(shadeLo, seam, 0.25) : RGB(0xb8c8de);
             return occ > 0 ? Blend(fur, aoCol, occ * 0.56) : fur;
         }
@@ -1253,26 +1280,7 @@ internal sealed partial class Cat
         if (coat == Characters.Gidget)
         {
             // Volumetric CGI contact ambient-occlusion shadow on Gidget's snow-white cloud belly behind her dainty white front paws (matching Snowball!)
-            double occ = 0;
-            for (int a = 0; a < 2; a++)
-            {
-                V pa = paws[a] - body.up * 1.8 - body.nose * 2.4;
-                double dxA = qx - pa.x, dyA = qy - pa.y, dzA = qz - pa.z;
-                double d2A = dxA * dxA + dyA * dyA + dzA * dzA;
-                if (d2A < 78.0)
-                {
-                    double wA = 1.0 - d2A / 78.0;
-                    if (wA > occ) occ = wA;
-                }
-                V ka = knees[a] - body.up * 1.6 - body.nose * 1.8;
-                double dxK = qx - ka.x, dyK = qy - ka.y, dzK = qz - ka.z;
-                double d2K = dxK * dxK + dyK * dyK + dzK * dzK;
-                if (d2K < 60.0)
-                {
-                    double wK = (1.0 - d2K / 60.0) * 0.65;
-                    if (wK > occ) occ = wK;
-                }
-            }
+            double occ = ArmShadow(qx, qy, qz, 1.8, 2.4, 78.0, 1.6, 1.8, 60.0, 0.65);
             int aoCol = (coatVar != 0 || look.HasCustomFur) ? Blend(shadeLo, seam, 0.25) : RGB(0xc2cde0);
             return occ > 0 ? Blend(fur, aoCol, occ * 0.68) : fur;
         }
@@ -1281,33 +1289,13 @@ internal sealed partial class Cat
         {
             // Soft volumetric contact ambient-occlusion shadow on Chiikawa marshmallow torso right behind/under both front arms
             // so cute stubby waving arms NEVER wash out against white/cream/pink/yellow bodies!
-            double occ = 0;
-            for (int a = 0; a < 2; a++)
-            {
-                V pa = paws[a] - body.up * 1.6 - body.nose * 2.4;
-                double dxA = qx - pa.x, dyA = qy - pa.y, dzA = qz - pa.z;
-                double d2A = dxA * dxA + dyA * dyA + dzA * dzA;
-                if (d2A < 82.0)
-                {
-                    double wA = 1.0 - d2A / 82.0;
-                    if (wA > occ) occ = wA;
-                }
-                V ka = knees[a] - body.up * 1.4 - body.nose * 2.0;
-                double dxK = qx - ka.x, dyK = qy - ka.y, dzK = qz - ka.z;
-                double d2K = dxK * dxK + dyK * dyK + dzK * dzK;
-                if (d2K < 66.0)
-                {
-                    double wK = (1.0 - d2K / 66.0) * 0.72;
-                    if (wK > occ) occ = wK;
-                }
-            }
+            double occ = ArmShadow(qx, qy, qz, 1.6, 2.4, 82.0, 1.4, 2.0, 66.0, 0.72);
             int baseChibi = fur;
             if (coat == Characters.Chiikawa && look.HasCustomMark)
             {
-                double cxC = qx - chest.x, cyC = qy - chest.y, czC = qz - chest.z;
-                double cSideC = cxC * body.side.x + cyC * body.side.y + czC * body.side.z;
-                double cUpC   = cxC * body.up.x   + cyC * body.up.y   + czC * body.up.z;
-                double cFwdC  = cxC * body.nose.x + cyC * body.nose.y + czC * body.nose.z;
+                double cSideC = Along(qx, qy, qz, chest, body.side);
+                double cUpC   = Along(qx, qy, qz, chest, body.up);
+                double cFwdC  = Along(qx, qy, qz, chest, body.nose);
                 double medD = (cSideC * cSideC) / 64.0 + ((cUpC + 2.0) * (cUpC + 2.0)) / 56.0;
                 if (cFwdC > 4.0 && medD < 1.0)
                     baseChibi = Blend(baseChibi, accCol, Ease.Ramp(medD, 1.0, 0.25) * Ease.Ramp(cFwdC, 4.0, 8.0) * 0.62);
@@ -1315,10 +1303,9 @@ internal sealed partial class Cat
             if (coatVar != 0 && (coat == Characters.Usagi || coat == Characters.Momonga || coat == Characters.Rakko ||
                 coat == Characters.Kurimanju || coat == Characters.Shisa || coat == Characters.Furuhonya))
             {
-                double cxC = qx - chest.x, cyC = qy - chest.y, czC = qz - chest.z;
-                double cSideC = cxC * body.side.x + cyC * body.side.y + czC * body.side.z;
-                double cUpC   = cxC * body.up.x   + cyC * body.up.y   + czC * body.up.z;
-                double cFwdC  = cxC * body.nose.x + cyC * body.nose.y + czC * body.nose.z;
+                double cSideC = Along(qx, qy, qz, chest, body.side);
+                double cUpC   = Along(qx, qy, qz, chest, body.up);
+                double cFwdC  = Along(qx, qy, qz, chest, body.nose);
                 if (coatVar == 1)
                 {
                     // Moonlight / Pastel geometric chest bib medallion (distinct even when CustomFur+CustomMark are active!)
@@ -1350,35 +1337,15 @@ internal sealed partial class Cat
         {
             // Soft volumetric cool-lavender contact ambient-occlusion on PawWhite's snowy chest right behind both front paws & knees
             // so snowy white paws stand out crisply instead of blending white-on-white into the chest!
-            double occ = 0;
-            for (int a = 0; a < 2; a++)
-            {
-                V pa = paws[a] - body.up * 1.4 - body.nose * 2.8;
-                double dxA = qx - pa.x, dyA = qy - pa.y, dzA = qz - pa.z;
-                double d2A = dxA * dxA + dyA * dyA + dzA * dzA;
-                if (d2A < 92.0)
-                {
-                    double wA = 1.0 - d2A / 92.0;
-                    if (wA > occ) occ = wA;
-                }
-                V ka = knees[a] - body.up * 1.6 - body.nose * 2.4;
-                double dxK = qx - ka.x, dyK = qy - ka.y, dzK = qz - ka.z;
-                double d2K = dxK * dxK + dyK * dyK + dzK * dzK;
-                if (d2K < 78.0)
-                {
-                    double wK = (1.0 - d2K / 78.0) * 0.78;
-                    if (wK > occ) occ = wK;
-                }
-            }
+            double occ = ArmShadow(qx, qy, qz, 1.4, 2.8, 92.0, 1.6, 2.4, 78.0, 0.78);
             int aoCol = (coatVar != 0 || look.HasCustomFur) ? Blend(shadeLo, seam, 0.25) : RGB(0xc2c5da);
             int whiteCol = occ > 0 ? Blend(fur, aoCol, occ * 0.72) : fur;
             if (coatVar == 2)
             {
                 // Turkish Van: subtle warm amber-peach rump thumbprint near tail root (front paws stay spotless with AO!)
-                double rxV = qx - hips.x, ryV = qy - hips.y, rzV = qz - hips.z;
-                double uV = (rxV * bodyFwd.x + ryV * bodyFwd.y + rzV * bodyFwd.z) * invLen;
-                double highV = rxV * brow.x + ryV * brow.y + rzV * brow.z;
-                double sideV = rxV * bodyAcr.x + ryV * bodyAcr.y + rzV * bodyAcr.z;
+                double uV = Along(qx, qy, qz, hips, bodyFwd) * invLen;
+                double highV = Along(qx, qy, qz, hips, brow);
+                double sideV = Along(qx, qy, qz, hips, bodyAcr);
                 double dVan = (uV + 0.04) * (uV + 0.04) * 14.0 + (highV - 8.0) * (highV - 8.0) / 72.0 + sideV * sideV / 96.0;
                 if (dVan < 1.15)
                     return Blend(whiteCol, apricot, Ease.Ramp(dVan, 1.15, 0.55));
@@ -1394,10 +1361,9 @@ internal sealed partial class Cat
             if (coat == Characters.PawBlack && look.HasCustomMark)
             {
                 // Sleek custom-mark chest locket tuft on PawBlack V0 (0px impact when !HasCustomMark)
-                double cxB = qx - chest.x, cyB = qy - chest.y, czB = qz - chest.z;
-                double cSideB = cxB * body.side.x + cyB * body.side.y + czB * body.side.z;
-                double cUpB   = cxB * body.up.x   + cyB * body.up.y   + czB * body.up.z;
-                double cFwdB  = cxB * body.nose.x + cyB * body.nose.y + czB * body.nose.z;
+                double cSideB = Along(qx, qy, qz, chest, body.side);
+                double cUpB   = Along(qx, qy, qz, chest, body.up);
+                double cFwdB  = Along(qx, qy, qz, chest, body.nose);
                 double locketD = (cSideB * cSideB) / 48.0 + ((cUpB + 1.2) * (cUpB + 1.2)) / 62.0;
                 if (cFwdB > 4.6 && locketD < 1.0)
                     return Blend(fur, stripe, Ease.Ramp(locketD, 1.0, 0.28) * Ease.Ramp(cFwdB, 4.6, 8.2) * 0.92);
@@ -1434,10 +1400,9 @@ internal sealed partial class Cat
                     double mT = u * (coat == Characters.PawSilver ? 3 : 4) + .09 * Math.Sin(high * .25);
                     if (Math.Abs(mT - Math.Round(mT)) < .038 + .16 * Ease.Limit((high + 5) * (1 / 16.0))) baseCoat = stripe;
                 }
-                double cxB = qx - chest.x, cyB = qy - chest.y, czB = qz - chest.z;
-                double cSideB = cxB * body.side.x + cyB * body.side.y + czB * body.side.z;
-                double cUpB   = cxB * body.up.x   + cyB * body.up.y   + czB * body.up.z;
-                double cFwdB  = cxB * body.nose.x + cyB * body.nose.y + czB * body.nose.z;
+                double cSideB = Along(qx, qy, qz, chest, body.side);
+                double cUpB   = Along(qx, qy, qz, chest, body.up);
+                double cFwdB  = Along(qx, qy, qz, chest, body.nose);
                 double bibHalfW = 9.2 * Ease.Limit(0.45 + (cUpB + 9.5) / 19.0);
                 double bibEdge = bibHalfW - Math.Abs(cSideB);
                 if (cFwdB > 4.2 && cUpB > -9.6 && cUpB < 10.5 && bibEdge > -1.2)
@@ -1485,9 +1450,9 @@ internal sealed partial class Cat
         if (coat == Characters.Duke)
         {
             // Duke (1:1 Duke.png!): rich multi-tone VERTICAL shaggy cascading hair-strand shading (chestnut #7A4624 + deep umber clumps #4E2A12 + warm sunlit strands #A06438)!
-            double fwdD = (qx - chest.x) * body.nose.x + (qy - chest.y) * body.nose.y + (qz - chest.z) * body.nose.z;
-            double sideD = (qx - chest.x) * body.side.x + (qy - chest.y) * body.side.y + (qz - chest.z) * body.side.z;
-            double upD = (qx - chest.x) * body.up.x + (qy - chest.y) * body.up.y + (qz - chest.z) * body.up.z;
+            double fwdD = Along(qx, qy, qz, chest, body.nose);
+            double sideD = Along(qx, qy, qz, chest, body.side);
+            double upD = Along(qx, qy, qz, chest, body.up);
             double ang = Math.Atan2(sideD, fwdD + 1e-4);
             double clump = Math.Sin(ang * 13.0 + upD * 0.045) * 0.55 + Math.Sin(ang * 25.0 - upD * 0.06) * 0.45;
             double fine = Math.Sin(ang * 44.0 + upD * 0.09);
@@ -1503,9 +1468,9 @@ internal sealed partial class Cat
         if (coat == Characters.Chloe)
         {
             // Chloe (1:1 Chloe_transparent.png!): 100% SOLID SMOOTH VELVETY RUSSIAN-BLUE GREY (ZERO stripes, ZERO white chest bib!)
-            double upC = (qx - chest.x) * body.up.x + (qy - chest.y) * body.up.y + (qz - chest.z) * body.up.z;
-            double sideC = (qx - chest.x) * body.side.x + (qy - chest.y) * body.side.y + (qz - chest.z) * body.side.z;
-            double fwdC = (qx - chest.x) * body.nose.x + (qy - chest.y) * body.nose.y + (qz - chest.z) * body.nose.z;
+            double upC = Along(qx, qy, qz, chest, body.up);
+            double sideC = Along(qx, qy, qz, chest, body.side);
+            double fwdC = Along(qx, qy, qz, chest, body.nose);
             // Subtle velvety pale-silver sheen across upper chest/shoulders + gentle depth under massive pear belly!
             int col = fur;
             if (fwdC > 6.0 && Math.Abs(sideC) < 16.0 && upC > -12.0)
@@ -1547,8 +1512,8 @@ internal sealed partial class Cat
         if (coat == Characters.Buddy)
         {
             // Buddy (1:1 BuddySmiling.webp!): glossy jet-black Dachshund sausage tube with neat golden-tan chest pips & sleek tan underbelly!
-            double upB = (qx - chest.x) * body.up.x + (qy - chest.y) * body.up.y + (qz - chest.z) * body.up.z;
-            double fwdB = (qx - chest.x) * body.nose.x + (qy - chest.y) * body.nose.y + (qz - chest.z) * body.nose.z;
+            double upB = Along(qx, qy, qz, chest, body.up);
+            double fwdB = Along(qx, qy, qz, chest, body.nose);
             if (fwdB > 4.2 && upB < 2.5 && upB > -6.8 && Math.Abs(Math.Abs(side) - 4.0) < 2.8) return stripe;
             if (high < -6.8) return stripe;
             return fur;
@@ -1558,8 +1523,8 @@ internal sealed partial class Cat
             // Norman (1:1 Norman_transparent.png!): EXACT HORIZONTAL BANDS!
             // Broad solid JET-BLACK / DARK-ESPRESSO horizontal chest/belly band directly below his giant snow-white cheeks,
             // transitioning cleanly into a RICH PROMINENT GINGER-ORANGE LOWER BASE & PLUMP RUMP visible across bottom front!
-            double upN = (qx - hips.x) * body.up.x + (qy - hips.y) * body.up.y + (qz - hips.z) * body.up.z;
-            double fwdN = (qx - hips.x) * body.nose.x + (qy - hips.y) * body.nose.y + (qz - hips.z) * body.nose.z;
+            double upN = Along(qx, qy, qz, hips, body.up);
+            double fwdN = Along(qx, qy, qz, hips, body.nose);
             double bandWave = 0.55 * Math.Sin(side * .15) + 0.40 * Math.Cos(fwdN * .14);
             double bandY = upN + bandWave;
             // Smooth rear calico wrap matching upper head seamlessly at Back 180° (ZERO harsh vertical split!)
@@ -1573,8 +1538,8 @@ internal sealed partial class Cat
         if (coat == Characters.RedFox)
         {
             // RedFox: fiery orange coat with lush creamy-white chest bib & belly!
-            double upF = (qx - chest.x) * body.up.x + (qy - chest.y) * body.up.y + (qz - chest.z) * body.up.z;
-            double fwdF = (qx - chest.x) * body.nose.x + (qy - chest.y) * body.nose.y + (qz - chest.z) * body.nose.z;
+            double upF = Along(qx, qy, qz, chest, body.up);
+            double fwdF = Along(qx, qy, qz, chest, body.nose);
             int foxCol = fur;
             if (coatVar == 1)
             {
@@ -1597,8 +1562,8 @@ internal sealed partial class Cat
         if (coat == Characters.RedPanda)
         {
             // RedPanda: rich cinnamon-rust back & shoulders, deep dark chocolate-brown chest & belly!
-            double upR = (qx - chest.x) * body.up.x + (qy - chest.y) * body.up.y + (qz - chest.z) * body.up.z;
-            double fwdR = (qx - chest.x) * body.nose.x + (qy - chest.y) * body.nose.y + (qz - chest.z) * body.nose.z;
+            double upR = Along(qx, qy, qz, chest, body.up);
+            double fwdR = Along(qx, qy, qz, chest, body.nose);
             double bellyMix = Ease.Ramp(-high, 0.5, 4.2);
             double chestMix = Ease.Ramp(fwdR, 7.2, 11.2) * Ease.Ramp(5.0 - upR, 0.0, 4.0) * Ease.Ramp(11.5 - Math.Abs(side), 0.0, 3.5);
             double m = Math.Max(bellyMix, chestMix);
@@ -1612,8 +1577,8 @@ internal sealed partial class Cat
         if (coat == Characters.GoldenDog)
         {
             // GoldenDog: warm honey-gold coat with lush creamy-gold chest ruff & belly!
-            double upG = (qx - chest.x) * body.up.x + (qy - chest.y) * body.up.y + (qz - chest.z) * body.up.z;
-            double fwdG = (qx - chest.x) * body.nose.x + (qy - chest.y) * body.nose.y + (qz - chest.z) * body.nose.z;
+            double upG = Along(qx, qy, qz, chest, body.up);
+            double fwdG = Along(qx, qy, qz, chest, body.nose);
             double ruff = Ease.Ramp(fwdG, 6.8, 12.2) * Ease.Ramp(12.2 - Math.Abs(side), 0, 4.2) * Ease.Ramp(7.5 - upG, 0, 4.5);
             double belly = Ease.Ramp(-high, 4.0, 8.2) * 0.72;
             double k = Math.Max(ruff, belly);
@@ -1630,9 +1595,9 @@ internal sealed partial class Cat
         if (coat == Characters.Penguin)
         {
             // Emperor Penguin: sleek slate-navy back, snowy white pear belly, warm golden-amber neck gradient!
-            double upP = (qx - chest.x) * body.up.x + (qy - chest.y) * body.up.y + (qz - chest.z) * body.up.z;
-            double sideP = (qx - chest.x) * body.side.x + (qy - chest.y) * body.side.y + (qz - chest.z) * body.side.z;
-            double fwdP = (qx - chest.x) * body.nose.x + (qy - chest.y) * body.nose.y + (qz - chest.z) * body.nose.z;
+            double upP = Along(qx, qy, qz, chest, body.up);
+            double sideP = Along(qx, qy, qz, chest, body.side);
+            double fwdP = Along(qx, qy, qz, chest, body.nose);
             if (fwdP > 2.5)
             {
                 double maxW = 13.8 - Math.Max(0, upP) * 0.24 - Math.Max(0, -upP - 10.0) * 0.25;
@@ -1729,13 +1694,13 @@ internal sealed partial class Cat
             if (coat == Characters.Buddy)
             {
                 V tp = tail[ti];
-                double dy = (qx - tp.x) * body.up.x + (qy - tp.y) * body.up.y + (qz - tp.z) * body.up.z;
+                double dy = Along(qx, qy, qz, tp, body.up);
                 if (dy < -0.6) tcol = stripe;
             }
             else if (coat == Characters.GoldenDog)
             {
                 V tp = tail[ti];
-                double dy = (qx - tp.x) * body.up.x + (qy - tp.y) * body.up.y + (qz - tp.z) * body.up.z;
+                double dy = Along(qx, qy, qz, tp, body.up);
                 if (dy < -0.4) tcol = Blend(tcol, accCol, Ease.Ramp(-dy, 0.4, 3.2) * 0.85);
             }
             return Velvet(tcol, shade);
@@ -1799,12 +1764,9 @@ internal sealed partial class Cat
             if (coat == Characters.Duke)
             {
                 // Gleaming metallic gold "D" chest medal with crisp subtle engraved rim & specular sheen!
-                V dBase = V.Mix(hips, chest, .54);
-                double gLift = Math.Min(hips.Dot(Axes.Camera.up), chest.Dot(Axes.Camera.up)) - p.offset.y;
-                V dFloor = dBase - Axes.Camera.up * Math.Max(0, gLift - 8.4);
-                V mc = V.Mix(dFloor, head, .27) + body.Project(0, 0.4, 27.0);
-                double mx = (qx - mc.x) * body.side.x + (qy - mc.y) * body.side.y + (qz - mc.z) * body.side.z;
-                double my = (qx - mc.x) * body.up.x + (qy - mc.y) * body.up.y + (qz - mc.z) * body.up.z;
+                V mc = MedalCenter();
+                double mx = Along(qx, qy, qz, mc, body.side);
+                double my = Along(qx, qy, qz, mc, body.up);
                 int goldCol = shade > 0 ? Blend(accCol2, RGB(0xfff5c2), shade * 0.56) : Blend(accCol2, RGB(0xa87616), -shade * 0.54);
                 double mr2 = mx * mx + my * my;
                 if (mr2 > 20.0 && mr2 < 27.5) goldCol = Blend(goldCol, RGB(0x9a6b12), 0.55);
@@ -1818,10 +1780,9 @@ internal sealed partial class Cat
             if (coat == Characters.Mel)
             {
                 // Mel (1:1 Mel_tranparent.png!): gleaming brushed silver "MEL" medal hanging clearly on his lower beige belly!
-                V melBase = V.Mix(hips, chest, .66) + body.up * 1.6;
-                V mc = melBase + body.Project(0, -8.8, 24.8);
-                double mx = (qx - mc.x) * body.side.x + (qy - mc.y) * body.side.y + (qz - mc.z) * body.side.z;
-                double my = (qx - mc.x) * body.up.x + (qy - mc.y) * body.up.y + (qz - mc.z) * body.up.z;
+                V mc = MedalCenter();
+                double mx = Along(qx, qy, qz, mc, body.side);
+                double my = Along(qx, qy, qz, mc, body.up);
                 int silCol = shade > 0 ? Blend(accCol2, RGB(0xffffff), shade * 0.58) : Blend(accCol2, RGB(0x98a2b2), -shade * 0.52);
                 double mr2 = mx * mx + my * my;
                 if (mr2 > 19.5 && mr2 < 27.5) silCol = Blend(silCol, RGB(0x747e8e), 0.55);
@@ -1836,10 +1797,9 @@ internal sealed partial class Cat
             if (coat == Characters.Buddy)
             {
                 // Buddy (1:1 BuddySmiling.webp!): shiny brushed silver round dog tag hanging clearly on front chest!
-                V bNeck = V.Mix(chest, head, .38);
-                V mc = bNeck + body.Project(0, -5.4, 10.6);
-                double mx = (qx - mc.x) * body.side.x + (qy - mc.y) * body.side.y + (qz - mc.z) * body.side.z;
-                double my = (qx - mc.x) * body.up.x + (qy - mc.y) * body.up.y + (qz - mc.z) * body.up.z;
+                V mc = MedalCenter();
+                double mx = Along(qx, qy, qz, mc, body.side);
+                double my = Along(qx, qy, qz, mc, body.up);
                 int silCol = shade > 0 ? Blend(accCol2, RGB(0xffffff), shade * 0.62) : Blend(accCol2, RGB(0x8a95a6), -shade * 0.55);
                 double mr2 = mx * mx + my * my;
                 if (mr2 > 8.5 && mr2 < 13.5) silCol = Blend(silCol, RGB(0x6b7485), 0.55);
@@ -1852,7 +1812,7 @@ internal sealed partial class Cat
             if (coat == Characters.Snowball)
             {
                 // Concave warm dusty-rose inner ear depth gradient (deeper cozy rose in center/base, soft blush toward rim!)
-                double dy = ((qx - head.x) * face.up.x + (qy - head.y) * face.up.y + (qz - head.z) * face.up.z) * invHead;
+                double dy = Along(qx, qy, qz, head, face.up) * invHead;
                 double depthMix = Ease.Ramp(dy, 48.0, 22.0);
                 int rimPink = (coatVar != 0 || look.HasCustomMark) ? accCol3 : RGB(0xeca4b2);
                 int deepPink = (coatVar != 0 || look.HasCustomMark) ? Blend(accCol3, RGB(0x5a3044), 0.36) : RGB(0xb86a78);
@@ -2143,8 +2103,7 @@ internal sealed partial class Cat
                 if (leg < 2)
                 {
                     // Tideguin: cobalt hydro-flippers with glowing aqua speed cuffs!
-                    double pdx = qx - pw.x, pdy = qy - pw.y, pdz = qz - pw.z;
-                    double d = Math.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+                    double d = Away(qx, qy, qz, pw);
                     if (d < 6.4) lcol = accCol;
                     else if (d < 8.0) lcol = pupil;
                     else lcol = stripe;
@@ -2152,20 +2111,12 @@ internal sealed partial class Cat
                 else
                 {
                     // Tideguin: vibrant coral-orange webbed feet matching his coral beak!
-                    V pc = pawCenters[leg];
-                    Axes pa = pawAxes[leg];
-                    double px = qx - pc.x, py = qy - pc.y, pz = qz - pc.z;
-                    double lx = px * pa.side.x + py * pa.side.y + pz * pa.side.z;
-                    double lz = px * pa.nose.x + py * pa.nose.y + pz * pa.nose.z;
-                    lcol = accCol2;
-                    if (lz > 0.5 && (Math.Abs(lx - 1.65) < 0.36 || Math.Abs(lx + 1.65) < 0.36))
-                        lcol = Blend(accCol2, RGB(0x9a4208), 0.52);
+                    lcol = WebbedFoot(qx, qy, qz, leg, accCol2, RGB(0x9a4208));
                 }
             }
             else
             {
-                double pdx = qx - pw.x, pdy = qy - pw.y, pdz = qz - pw.z;
-                double d = Math.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+                double d = Away(qx, qy, qz, pw);
                 // Crisp Superhero Gloves & Boots with sleek contrasting cuff band (all 4 paws!)
                 int cuffCol = coat == Characters.Frostbun ? RGB(0xe6f8ff) : accCol2;
                 if (d < 9.4) lcol = accCol;
@@ -2177,47 +2128,38 @@ internal sealed partial class Cat
         else if (coat == Characters.PawWhite && leg < 2)
         {
             // Delicate cool-lavender underside contour on PawWhite's snowy front paws for crisp 3D depth!
-            V pc = pawCenters[leg];
-            double pdx = qx - pc.x, pdy = qy - pc.y, pdz = qz - pc.z;
-            double down = pdx * body.up.x + pdy * body.up.y + pdz * body.up.z;
+            double down = Along(qx, qy, qz, pawCenters[leg], body.up);
             if (down < -0.2)
                 lcol = Blend(fur, RGB(0xc2c5dc), Ease.Ramp(-down, 0.2, 3.4) * 0.68);
         }
         else if (coat == Characters.Rakko)
         {
             // Canon Rakko: crisp dark espresso sea-otter arms & feet (tight clean shoulder transition, zero muddy smudge over white cape!)
-            double pdx = qx - pw.x, pdy = qy - pw.y, pdz = qz - pw.z;
-            double d = Math.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+            double d = Away(qx, qy, qz, pw);
             lcol = Blend(fur, stripe, Ease.Ramp(d, 11.4, 8.8));
         }
         else if (coat >= Characters.Chiikawa && coat <= Characters.Furuhonya && leg < 2)
         {
             // Subtle volumetric underside contour on Chibi marshmallow front arms so they read cleanly in 3D!
-            V pc = pawCenters[leg];
-            double pdx = qx - pc.x, pdy = qy - pc.y, pdz = qz - pc.z;
-            double down = pdx * body.up.x + pdy * body.up.y + pdz * body.up.z;
+            double down = Along(qx, qy, qz, pawCenters[leg], body.up);
             if (down < -0.2)
                 lcol = Blend(fur, shadeLo, Ease.Ramp(-down, 0.2, 3.0) * 0.65);
         }
         else if (coat == Characters.Buddy)
         {
-            double pdx = qx - pw.x, pdy = qy - pw.y, pdz = qz - pw.z;
-            double d = Math.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+            double d = Away(qx, qy, qz, pw);
             lcol = Blend(fur, stripe, Ease.Ramp(d, 13.5, 6.2));
         }
         else if (coat == Characters.Norman)
         {
             // Norman (1:1 Norman_transparent.png!): tiny dusty pink-grey toes barely peeking at bottom front!
-            double pdx = qx - pw.x, pdy = qy - pw.y, pdz = qz - pw.z;
-            double d = Math.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+            double d = Away(qx, qy, qz, pw);
             lcol = Blend(stripe, RGB(0xc8a4a2), Ease.Ramp(d, 8.0, 3.2));
         }
         else if (coat == Characters.Gidget && leg < 2)
         {
             // Crisp volumetric CGI contour shading on Gidget's dainty white front paws so they NEVER wash out into her white fluff!
-            V pc = pawCenters[leg];
-            double pdx = qx - pc.x, pdy = qy - pc.y, pdz = qz - pc.z;
-            double down = pdx * body.up.x + pdy * body.up.y + pdz * body.up.z;
+            double down = Along(qx, qy, qz, pawCenters[leg], body.up);
             if (down < -0.2)
                 lcol = Blend(fur, RGB(0xbbc8dc), Ease.Ramp(-down, 0.2, 3.4) * 0.72);
         }
@@ -2226,10 +2168,9 @@ internal sealed partial class Cat
             // Soft Illumination CGI shading + delicate finger separation on Snowball's tiny white bunny hands
             V pc = pawCenters[leg];
             Axes pa = pawAxes[leg];
-            double pdx = qx - pc.x, pdy = qy - pc.y, pdz = qz - pc.z;
-            double down = pdx * body.up.x + pdy * body.up.y + pdz * body.up.z;
-            double fwd = pdx * pa.nose.x + pdy * pa.nose.y + pdz * pa.nose.z;
-            double sideP = pdx * pa.side.x + pdy * pa.side.y + pdz * pa.side.z;
+            double down = Along(qx, qy, qz, pc, body.up);
+            double fwd = Along(qx, qy, qz, pc, pa.nose);
+            double sideP = Along(qx, qy, qz, pc, pa.side);
             if (down < -0.3)
                 lcol = Blend(fur, RGB(0xb8c8df), Ease.Ramp(-down, 0.3, 3.2) * 0.58);
             if (fwd > 1.5 && down > -1.8 && down < 1.8 && (Math.Abs(sideP - 0.95) < 0.26 || Math.Abs(sideP + 0.95) < 0.26))
@@ -2238,15 +2179,12 @@ internal sealed partial class Cat
         else if (coat == Characters.Chloe)
         {
             // Chloe (1:1 Chloe_transparent.png!): solid sleek velvety Russian-blue paws (subtle slate shading, no bright white socks!)
-            V pc = pawCenters[leg];
-            double pdx = qx - pc.x, pdy = qy - pc.y, pdz = qz - pc.z;
-            double down = pdx * body.up.x + pdy * body.up.y + pdz * body.up.z;
+            double down = Along(qx, qy, qz, pawCenters[leg], body.up);
             lcol = down < -0.2 ? Blend(fur, shadeLo, Ease.Ramp(-down, 0.2, 2.8) * 0.48) : fur;
         }
         else if (coat == Siamese)
         {
-            double pdx = qx - pw.x, pdy = qy - pw.y, pdz = qz - pw.z;
-            double along = Math.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+            double along = Away(qx, qy, qz, pw);
             int topFur = rootBlend > 0 ? Blend(fur, TrunkCoat(qx, qy, qz), rootBlend) : fur;
             if (coatVar == 1)
             {
@@ -2271,8 +2209,7 @@ internal sealed partial class Cat
         }
         else if (IsOtherClassicCat(coat) && coatVar != 0)
         {
-            double pdx = qx - pw.x, pdy = qy - pw.y, pdz = qz - pw.z;
-            double along = Math.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+            double along = Away(qx, qy, qz, pw);
             int topFur = rootBlend > 0 ? Blend(fur, TrunkCoat(qx, qy, qz), rootBlend * .85) : fur;
             if (coatVar == 1)
             {
@@ -2281,7 +2218,7 @@ internal sealed partial class Cat
                 double sockLim = leg < 2 ? 11.4 : 12.6;
                 double sockK = Ease.Ramp(along, sockLim + 1.8, sockLim - 1.4);
                 V pc = pawCenters[leg];
-                double down = (qx - pc.x) * body.up.x + (qy - pc.y) * body.up.y + (qz - pc.z) * body.up.z;
+                double down = Along(qx, qy, qz, pc, body.up);
                 if (sockK > 0.25 && down < -0.2)
                     sockCol = Blend(sockCol, RGB(0xc5cadc), Ease.Ramp(-down, 0.2, 3.4) * 0.62);
                 lcol = Blend(topFur, sockCol, sockK);
@@ -2303,7 +2240,7 @@ internal sealed partial class Cat
             if (rootBlend > 0) lcol = Blend(fur, TrunkCoat(qx, qy, qz), rootBlend * .85);
             if (leg >= 2)
             {
-                double t = (qx - pw.x) * body.up.x + (qy - pw.y) * body.up.y + (qz - pw.z) * body.up.z;
+                double t = Along(qx, qy, qz, pw, body.up);
                 if (t > 5 && t < 16 && Math.Abs(t - 11) > 2 && Math.Abs(t - 11) < 3.25 && Math.Abs(mdx * body.side.x + mdy * body.side.y + mdz * body.side.z) > 4.5)
                     lcol = stripe;
             }
@@ -2319,8 +2256,7 @@ internal sealed partial class Cat
         else if (coat == Characters.RedFox)
         {
             // RedFox: signature dark charcoal socks on all 4 paws!
-            double pdx = qx - pw.x, pdy = qy - pw.y, pdz = qz - pw.z;
-            double d = Math.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+            double d = Away(qx, qy, qz, pw);
             lcol = Blend(fur, stripe, Ease.Ramp(d, 14.8, 8.2));
         }
         else if (coat == Characters.RedPanda)
@@ -2334,8 +2270,8 @@ internal sealed partial class Cat
             {
                 // Glossy vibrant coral-vermilion pincers with warm peach-cream inner pincer ridge (gleaming gold ridge & tip on V2!)
                 V pc = pawCenters[leg];
-                double down = (qx - pc.x) * body.up.x + (qy - pc.y) * body.up.y + (qz - pc.z) * body.up.z;
-                double fwdP = (qx - pc.x) * body.nose.x + (qy - pc.y) * body.nose.y + (qz - pc.z) * body.nose.z;
+                double down = Along(qx, qy, qz, pc, body.up);
+                double fwdP = Along(qx, qy, qz, pc, body.nose);
                 if (coatVar == 2 && fwdP > 3.2)
                     lcol = Blend(accCol, accCol2, Ease.Ramp(fwdP, 3.2, 6.2) * 0.85);
                 else
@@ -2348,14 +2284,12 @@ internal sealed partial class Cat
         }
         else if (coat == Characters.GoldenDog)
         {
-            double pdx = qx - pw.x, pdy = qy - pw.y, pdz = qz - pw.z;
-            double d = Math.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+            double d = Away(qx, qy, qz, pw);
             lcol = Blend(fur, accCol, Ease.Ramp(d, 11.5, 4.5) * 0.42);
         }
         else if (coat == Characters.Capybara)
         {
-            double pdx = qx - pw.x, pdy = qy - pw.y, pdz = qz - pw.z;
-            double d = Math.Sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
+            double d = Away(qx, qy, qz, pw);
             lcol = Blend(fur, stripe, Ease.Ramp(d, 13.0, 5.5) * 0.78);
         }
         else if (coat == Characters.Penguin)
@@ -2363,21 +2297,13 @@ internal sealed partial class Cat
             if (leg < 2)
             {
                 // Emperor Penguin flippers: glossy slate-navy outer blade with delicate pale ice-white inner edge!
-                double pdx = qx - m.x, pdy = qy - m.y, pdz = qz - m.z;
-                double sideIn = (leg == 0 ? -1.0 : 1.0) * (pdx * body.side.x + pdy * body.side.y + pdz * body.side.z);
+                double sideIn = (leg == 0 ? -1.0 : 1.0) * Along(qx, qy, qz, m, body.side);
                 lcol = sideIn > 1.0 ? Blend(fur, RGB(0xdbe8f7), Ease.Ramp(sideIn, 1.0, 4.5) * 0.45) : fur;
             }
             else
             {
                 // Vibrant Emperor Penguin orange webbed feet with subtle dark-orange toe-webbing grooves!
-                V pc = pawCenters[leg];
-                Axes pa = pawAxes[leg];
-                double px = qx - pc.x, py = qy - pc.y, pz = qz - pc.z;
-                double lx = px * pa.side.x + py * pa.side.y + pz * pa.side.z;
-                double lz = px * pa.nose.x + py * pa.nose.y + pz * pa.nose.z;
-                lcol = accCol;
-                if (lz > 0.5 && (Math.Abs(lx - 1.65) < 0.36 || Math.Abs(lx + 1.65) < 0.36))
-                    lcol = Blend(accCol, RGB(0xa84c08), 0.52);
+                lcol = WebbedFoot(qx, qy, qz, leg, accCol, RGB(0xa84c08));
             }
         }
 
@@ -2671,15 +2597,7 @@ internal sealed partial class Cat
             int col = fur;
             if (coat == Characters.PawCalico)
             {
-                double w = 1.4 * Math.Sin(.18 * tz);
-                double dxC = tx + 11.5 - w, dyC = ty - 10.2, dzC = tz + 1.5;
-                double dChar = dxC * dxC * (1 / 185.0) + dyC * dyC * (1 / 115.0) + dzC * dzC * (1 / 320.0);
-                double dxG = tx - 11.8 - w, dyG = ty - 9.6, dzG = tz + .5;
-                double dGing = dxG * dxG * (1 / 195.0) + dyG * dyG * (1 / 125.0) + dzG * dzG * (1 / 320.0);
-                double kChar = Ease.Ramp(dChar, 1.38, .58) * Ease.Ramp(tx, 1.5, -3.0);
-                double kGing = Ease.Ramp(dGing, 1.38, .58) * Ease.Ramp(tx, -1.5, 3.0);
-                col = kGing > 0 ? Blend(col, apricot, kGing) : col;
-                col = kChar > 0 ? Blend(col, stripe, kChar) : col;
+                col = CalicoHead(tx, ty, tz, 1.38, .58);
                 if (coatVar == 2 && ty > 5.0 && tz > 1.0)
                 {
                     // Torbie crown hood so the bright forehead star/blaze pops crisply!
@@ -2731,17 +2649,7 @@ internal sealed partial class Cat
             return col;
         }
         if (coat == Characters.PawCalico)
-        {
-            double w = 1.4 * Math.Sin(.18 * tz);
-            double dxC = tx + 11.5 - w, dyC = ty - 10.2, dzC = tz + 1.5;
-            double dChar = dxC * dxC * (1 / 185.0) + dyC * dyC * (1 / 115.0) + dzC * dzC * (1 / 320.0);
-            double dxG = tx - 11.8 - w, dyG = ty - 9.6, dzG = tz + .5;
-            double dGing = dxG * dxG * (1 / 195.0) + dyG * dyG * (1 / 125.0) + dzG * dzG * (1 / 320.0);
-            double kChar = Ease.Ramp(dChar, 1.28, .62) * Ease.Ramp(tx, 1.5, -3.0);
-            double kGing = Ease.Ramp(dGing, 1.28, .62) * Ease.Ramp(tx, -1.5, 3.0);
-            int col = kGing > 0 ? Blend(fur, apricot, kGing) : fur;
-            return kChar > 0 ? Blend(col, stripe, kChar) : col;
-        }
+            return CalicoHead(tx, ty, tz, 1.28, .62);
         if ((coat == Characters.PawOrange || coat == Characters.PawSilver || coat == Characters.PawTabby) && tz > 5.6)
         {
             if ((coat == Characters.PawSilver || coat == Characters.PawTabby) && ty < -2.4 && tx * tx * (1 / 72.4) + (ty + 7.2) * (ty + 7.2) * (1 / 16.6) < 1) return muzzle;

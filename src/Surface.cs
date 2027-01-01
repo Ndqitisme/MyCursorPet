@@ -263,33 +263,37 @@ internal sealed partial class Cat
                 int sr = (45 * sa + 127) / 255;
                 int sg = (32 * sa + 127) / 255;
                 int sb = (31 * sa + 127) / 255;
-                int bg = *dst;
-                if (bg == 0)
-                {
-                    *dst = (sa << 24) | (sr << 16) | (sg << 8) | sb;
-                }
-                else
-                {
-                    int isa = 255 - sa;
-                    int da = sa + ((((bg >> 24) & 255) * isa + 127) / 255);
-                    int dr = sr + ((((bg >> 16) & 255) * isa + 127) / 255);
-                    int dg = sg + ((((bg >> 8) & 255) * isa + 127) / 255);
-                    int db = sb + (((bg & 255) * isa + 127) / 255);
-                    if (da > 255) da = 255; if (dr > 255) dr = 255; if (dg > 255) dg = 255; if (db > 255) db = 255;
-                    *dst = (da << 24) | (dr << 16) | (dg << 8) | db;
-                }
+                *dst = Over(*dst, sa, sr, sg, sb);
             }
         }
     }
 
+    // Source-over for premultiplied pixels.
+    static int Over(int bg, int sa, int sr, int sg, int sb)
+    {
+        if (bg == 0) return (sa << 24) | (sr << 16) | (sg << 8) | sb;
+        int isa = 255 - sa;
+        int da = sa + ((((bg >> 24) & 255) * isa + 127) / 255);
+        int dr = sr + ((((bg >> 16) & 255) * isa + 127) / 255);
+        int dg = sg + ((((bg >> 8) & 255) * isa + 127) / 255);
+        int db = sb + (((bg & 255) * isa + 127) / 255);
+        if (da > 255) da = 255; if (dr > 255) dr = 255; if (dg > 255) dg = 255; if (db > 255) db = 255;
+        return (da << 24) | (dr << 16) | (dg << 8) | db;
+    }
+
+    // Where the hips (x1, y1) and the chest (x2, y2) cast their shadow. Returns how much it shrinks with height.
+    double BodyOnFloor(out float x1, out float y1, out float x2, out float y2)
+    {
+        double l = hips.Dot(Axes.Camera.up), r = chest.Dot(Axes.Camera.up);
+        x1 = (float)(hips.x + l * .23); y1 = (float)(Axes.Below * (hips.Dot(Axes.Camera.nose) + l * .08));
+        x2 = (float)(chest.x + r * .23); y2 = (float)(Axes.Below * (chest.Dot(Axes.Camera.nose) + r * .08));
+        return 1 / (1 + Math.Max(0, Math.Min(l, r) - 22) * .012);
+    }
+
     unsafe void ShadowDirect(int* pDstBase, int dstW, int dstH, float drawX, float drawY, float unit, ref int dMinX, ref int dMinY, ref int dMaxX, ref int dMaxY)
     {
-        V a = hips, b = chest;
-        double l = a.Dot(Axes.Camera.up), r = b.Dot(Axes.Camera.up);
-        float x1 = (float)(a.x + l * .23), y1 = (float)(Axes.Below * (a.Dot(Axes.Camera.nose) + l * .08));
-        float x2 = (float)(b.x + r * .23), y2 = (float)(Axes.Below * (b.Dot(Axes.Camera.nose) + r * .08));
-        double alt = Math.Max(0, Math.Min(l, r) - 22);
-        double shrink = 1.0 / (1.0 + alt * .012);
+        float x1, y1, x2, y2;
+        double shrink = BodyOnFloor(out x1, out y1, out x2, out y2);
         int bodyAlpha = Math.Max(8, (int)Math.Round(22 * shrink));
         float cx = drawX + (x1 + x2) * .5f * unit;
         float cy = drawY + (y1 + y2) * .5f * unit;
@@ -379,28 +383,7 @@ internal sealed partial class Cat
             dirtyX0 = xMin - pad; dirtyX1 = xMax + pad;
             dirtyY0 = yMin - pad; dirtyY1 = yMax + pad;
 
-            float k = 1f / samples;
-            int gap = Math.Max(1, (int)Math.Round(.6 * samples));
-            int gapW = gap * w;
-            float nz = 2f * k;
-            int spanY = yMax - yMin + 1;
-            int area = spanY * (xMax - xMin + 1);
-            // High threshold eliminates ThreadPool wakeups on standard sizes (60-144Hz win!)
-            if (area >= 72000 && Environment.ProcessorCount >= 4)
-            {
-                int chunks = Math.Min(4, spanY / 16);
-                int step = (spanY + chunks - 1) / chunks;
-                Parallel.For(0, chunks, c =>
-                {
-                    int ys = yMin + c * step;
-                    int ye = Math.Min(yMax, ys + step - 1);
-                    if (ys <= ye) PaintRows(ys, ye, gap, gapW, k, nz, sampledCols, sampledRows);
-                });
-            }
-            else
-            {
-                PaintRows(yMin, yMax, gap, gapW, k, nz, sampledCols, sampledRows);
-            }
+            PaintAll(sampledCols, sampledRows);
 
             if (dx0 <= dx1 && dy0 <= dy1)
             {
@@ -447,21 +430,7 @@ internal sealed partial class Cat
                             }
                             else
                             {
-                                int bg = *dst;
-                                if (bg == 0)
-                                {
-                                    *dst = (sa << 24) | (sr << 16) | (sg << 8) | sb;
-                                }
-                                else
-                                {
-                                    int isa = 255 - sa;
-                                    int da = sa + ((((bg >> 24) & 255) * isa + 127) / 255);
-                                    int dr = sr + ((((bg >> 16) & 255) * isa + 127) / 255);
-                                    int dg = sg + ((((bg >> 8) & 255) * isa + 127) / 255);
-                                    int db = sb + (((bg & 255) * isa + 127) / 255);
-                                    if (da > 255) da = 255; if (dr > 255) dr = 255; if (dg > 255) dg = 255; if (db > 255) db = 255;
-                                    *dst = (da << 24) | (dr << 16) | (dg << 8) | db;
-                                }
+                                *dst = Over(*dst, sa, sr, sg, sb);
                             }
                         }
                     }
@@ -618,6 +587,32 @@ internal sealed partial class Cat
         }
     }
 
+    void PaintAll(bool[] cols, bool[] rows)
+    {
+        float k = 1f / samples;
+        int gap = Math.Max(1, (int)Math.Round(.6 * samples));
+        int gapW = gap * w;
+        float nz = 2f * k;
+        int spanY = yMax - yMin + 1;
+        int area = spanY * (xMax - xMin + 1);
+        // Below this area, waking pool threads costs more than it saves.
+        if (area >= 72000 && Environment.ProcessorCount >= 4)
+        {
+            int chunks = Math.Min(4, spanY / 16);
+            int step = (spanY + chunks - 1) / chunks;
+            Parallel.For(0, chunks, c =>
+            {
+                int ys = yMin + c * step;
+                int ye = Math.Min(yMax, ys + step - 1);
+                if (ys <= ye) PaintRows(ys, ye, gap, gapW, k, nz, cols, rows);
+            });
+        }
+        else
+        {
+            PaintRows(yMin, yMax, gap, gapW, k, nz, cols, rows);
+        }
+    }
+
     static double CreaseWeightFast(byte i, byte j, float dz, bool snowFrontArm, bool gidgetFrontPaw, bool chibiFrontArm, bool heroLimb, bool whiteCatPaw, bool wildLimb)
     {
         if (j == 0 || i == j || j == Ear || i == Ear || (i >= Tail && j >= Tail)) return 0;
@@ -761,28 +756,7 @@ internal sealed partial class Cat
         dirtyX0 = xMin - pad; dirtyX1 = xMax + pad;
         dirtyY0 = yMin - pad; dirtyY1 = yMax + pad;
 
-        float k = 1f / samples;
-        int gap = Math.Max(1, (int)Math.Round(.6 * samples));
-        int gapW = gap * w;
-        float nz = 2f * k;
-
-        int spanY = yMax - yMin + 1;
-        int area = spanY * (xMax - xMin + 1);
-        if (area >= 72000 && Environment.ProcessorCount >= 4)
-        {
-            int chunks = Math.Min(4, spanY / 16);
-            int step = (spanY + chunks - 1) / chunks;
-            Parallel.For(0, chunks, c =>
-            {
-                int ys = yMin + c * step;
-                int ye = Math.Min(yMax, ys + step - 1);
-                if (ys <= ye) PaintRows(ys, ye, gap, gapW, k, nz, null, null);
-            });
-        }
-        else
-        {
-            PaintRows(yMin, yMax, gap, gapW, k, nz, null, null);
-        }
+        PaintAll(null, null);
 
         int padU = 4;
         int innerL = Math.Max(0, (xMin - outPad - 2) / samples);

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -271,15 +270,7 @@ internal static class CursorToys
     {
         lock (Sync)
         {
-            if (!applied) return;
-            applied = false;
-            lastAppliedFullPack = false;
-            currentId = Default;
-            try { SystemParametersInfo(SPI_SETCURSORS, 0, IntPtr.Zero, 0); }
-            catch (Exception) { }
-            DeleteFilesBestEffort(activeTempAnis);
-            activeTempAnis.Clear();
-            ForceImmediateVisualRefresh();
+            if (applied) ForceRestoreSystemCursors();
         }
     }
 
@@ -309,6 +300,38 @@ internal static class CursorToys
             DestroyCursor(hCur);
             return false;
         }
+        return true;
+    }
+
+    static void InstallDrawing(uint ocrId, Bitmap drawing, int hotX, int hotY)
+    {
+        using (drawing) InstallSlotHandle(ocrId, CreateCursorFromBitmap(drawing, hotX, hotY));
+    }
+
+    delegate Bitmap RoleDrawing(int size, Color main, Color light, out int hotX, out int hotY);
+
+    // The user's own file for the role if it has one that loads, else our drawing.
+    static void InstallRole(uint ocrId, CustomCursorSlot custom, RoleDrawing draw, int size, Color main, Color light, List<string> batchTracker)
+    {
+        IntPtr own = BuildHandleForCustomSlot(ocrId, custom, size, batchTracker);
+        if (own != IntPtr.Zero)
+        {
+            InstallSlotHandle(ocrId, own);
+            return;
+        }
+        int hx, hy;
+        Bitmap drawing = draw(size, main, light, out hx, out hy);
+        if (custom != null && custom.HasCustomHotspot) custom.ResolveHotspot(size, hx, hy, out hx, out hy);
+        InstallDrawing(ocrId, drawing, hx, hy);
+    }
+
+    // The hotspot stored in a cursor, scaled to the size we install.
+    static bool NativeHotspot(IntPtr cursor, int size, out int x, out int y)
+    {
+        int w, h;
+        if (!AniCursorEncoder.ReadNativeHotspot(cursor, out x, out y, out w, out h)) return false;
+        if (w > 0 && w != size) x = (int)Math.Round(x * (size / (double)w));
+        if (h > 0 && h != size) y = (int)Math.Round(y * (size / (double)h));
         return true;
     }
 
@@ -345,34 +368,18 @@ internal static class CursorToys
             using (var bmp = LoadCustomBitmap(path, size))
             {
                 if (bmp == null) return IntPtr.Zero;
-                int autoX, autoY;
+                int autoX = 0, autoY = 0;
+                bool native = false;
                 if (ext == ".cur" || ext == ".ani")
                 {
                     IntPtr probe = LoadImage(IntPtr.Zero, path, IMAGE_CURSOR, size, size, LR_LOADFROMFILE);
-                    int nhx, nhy, nw, nh;
-                    bool gotNative = false;
                     if (probe != IntPtr.Zero)
                     {
-                        try
-                        {
-                            if (AniCursorEncoder.ReadNativeHotspot(probe, out nhx, out nhy, out nw, out nh))
-                            {
-                                autoX = nw > 0 && nw != size ? (int)Math.Round(nhx * (size / (double)nw)) : nhx;
-                                autoY = nh > 0 && nh != size ? (int)Math.Round(nhy * (size / (double)nh)) : nhy;
-                                gotNative = true;
-                            }
-                            else { autoX = 0; autoY = 0; }
-                        }
+                        try { native = NativeHotspot(probe, size, out autoX, out autoY); }
                         finally { DestroyCursor(probe); }
                     }
-                    else { autoX = 0; autoY = 0; }
-                    if (!gotNative)
-                    {
-                        Point autoHot = DetectHotspot(bmp);
-                        autoX = autoHot.X; autoY = autoHot.Y;
-                    }
                 }
-                else
+                if (!native)
                 {
                     Point autoHot = DetectHotspot(bmp);
                     autoX = autoHot.X; autoY = autoHot.Y;
@@ -394,16 +401,7 @@ internal static class CursorToys
         bool hasCustomSuite = suite != null && (suite.HasAnyExplicitFile() || suite.HasAnyCustomHotspot());
         if (toyId <= Default || toyId >= Count)
         {
-            if (applied)
-            {
-                applied = false;
-                lastAppliedFullPack = false;
-                currentId = Default;
-                SystemParametersInfo(SPI_SETCURSORS, 0, IntPtr.Zero, 0);
-                DeleteFilesBestEffort(activeTempAnis);
-                activeTempAnis.Clear();
-                ForceImmediateVisualRefresh();
-            }
+            if (applied) ForceRestoreSystemCursors();
             return true;
         }
 
@@ -447,14 +445,7 @@ internal static class CursorToys
                     {
                         int autoX, autoY;
                         string normExt = Path.GetExtension(normalSlot.Path).ToLowerInvariant();
-                        int nhx, nhy, nw, nh;
-                        if ((normExt == ".cur" || normExt == ".ani") && hNormal != IntPtr.Zero &&
-                            AniCursorEncoder.ReadNativeHotspot(hNormal, out nhx, out nhy, out nw, out nh))
-                        {
-                            autoX = nw > 0 && nw != size ? (int)Math.Round(nhx * (size / (double)nw)) : nhx;
-                            autoY = nh > 0 && nh != size ? (int)Math.Round(nhy * (size / (double)nh)) : nhy;
-                        }
-                        else
+                        if ((normExt != ".cur" && normExt != ".ani") || hNormal == IntPtr.Zero || !NativeHotspot(hNormal, size, out autoX, out autoY))
                         {
                             Point p = DetectHotspot(baseImg);
                             autoX = p.X; autoY = p.Y;
@@ -493,20 +484,21 @@ internal static class CursorToys
                 lightCol = Color.FromArgb(255, Math.Min(255, mainCol.R + 62), Math.Min(255, mainCol.G + 62), Math.Min(255, mainCol.B + 62));
             }
 
-            bool applyAllRoles = fullPack || (toyId == Custom && suite != null && suite.HasAnyNonNormalOverride());
+            CustomCursorSuite own = toyId == Custom ? suite : null;
+            bool applyAllRoles = fullPack || (own != null && own.HasAnyNonNormalOverride());
 
             // 2. OCR_APPSTARTING: animated 12-frame .ani (or user's explicit AppStarting override!)
             IntPtr hAppStart = IntPtr.Zero;
-            if (toyId == Custom && suite != null && suite.Get(CursorRole.AppStarting).HasFile)
-                hAppStart = BuildHandleForCustomSlot(OCR_APPSTARTING, suite.Get(CursorRole.AppStarting), size, nextTemps);
+            if (own != null && own.Get(CursorRole.AppStarting).HasFile)
+                hAppStart = BuildHandleForCustomSlot(OCR_APPSTARTING, own.Get(CursorRole.AppStarting), size, nextTemps);
             else if (applyAllRoles && baseImg != null)
             {
                 int ahx, ahy;
                 Bitmap[] aFrames = CursorRoleRenderer.RenderAnimatedAppStarting(baseImg, baseHotX, baseHotY, size, mainCol, lightCol, out ahx, out ahy);
                 try
                 {
-                    if (toyId == Custom && suite != null && suite.Get(CursorRole.AppStarting).HasCustomHotspot)
-                        suite.Get(CursorRole.AppStarting).ResolveHotspot(size, ahx, ahy, out ahx, out ahy);
+                    if (own != null && own.Get(CursorRole.AppStarting).HasCustomHotspot)
+                        own.Get(CursorRole.AppStarting).ResolveHotspot(size, ahx, ahy, out ahx, out ahy);
                     byte[] ani = AniCursorEncoder.EncodeAni(aFrames, ahx, ahy, 4, null);
                     hAppStart = LoadAniBytesAsHandle(OCR_APPSTARTING, ani, size, nextTemps);
                 }
@@ -521,16 +513,16 @@ internal static class CursorToys
             {
                 // OCR_WAIT (animated 12-frame .ani!)
                 IntPtr hWait = IntPtr.Zero;
-                if (toyId == Custom && suite != null && suite.Get(CursorRole.Wait).HasFile)
-                    hWait = BuildHandleForCustomSlot(OCR_WAIT, suite.Get(CursorRole.Wait), size, nextTemps);
+                if (own != null && own.Get(CursorRole.Wait).HasFile)
+                    hWait = BuildHandleForCustomSlot(OCR_WAIT, own.Get(CursorRole.Wait), size, nextTemps);
                 else
                 {
                     int whx, why;
                     Bitmap[] wFrames = CursorRoleRenderer.RenderAnimatedWait(size, mainCol, lightCol, out whx, out why);
                     try
                     {
-                        if (toyId == Custom && suite != null && suite.Get(CursorRole.Wait).HasCustomHotspot)
-                            suite.Get(CursorRole.Wait).ResolveHotspot(size, whx, why, out whx, out why);
+                        if (own != null && own.Get(CursorRole.Wait).HasCustomHotspot)
+                            own.Get(CursorRole.Wait).ResolveHotspot(size, whx, why, out whx, out why);
                         byte[] ani = AniCursorEncoder.EncodeAni(wFrames, whx, why, 4, null);
                         hWait = LoadAniBytesAsHandle(OCR_WAIT, ani, size, nextTemps);
                     }
@@ -538,73 +530,21 @@ internal static class CursorToys
                 }
                 InstallSlotHandle(OCR_WAIT, hWait);
 
-                // OCR_HAND
-                IntPtr hHand = (toyId == Custom && suite != null && suite.Get(CursorRole.Hand).HasFile)
-                    ? BuildHandleForCustomSlot(OCR_HAND, suite.Get(CursorRole.Hand), size, nextTemps)
-                    : IntPtr.Zero;
-                if (hHand == IntPtr.Zero)
-                {
-                    int hx, hy;
-                    using (var b = CursorRoleRenderer.RenderHand(size, mainCol, lightCol, out hx, out hy))
-                    {
-                        if (toyId == Custom && suite != null && suite.Get(CursorRole.Hand).HasCustomHotspot)
-                            suite.Get(CursorRole.Hand).ResolveHotspot(size, hx, hy, out hx, out hy);
-                        hHand = CreateCursorFromBitmap(b, hx, hy);
-                    }
-                }
-                InstallSlotHandle(OCR_HAND, hHand);
-
-                // OCR_IBEAM
-                IntPtr hIBeam = (toyId == Custom && suite != null && suite.Get(CursorRole.IBeam).HasFile)
-                    ? BuildHandleForCustomSlot(OCR_IBEAM, suite.Get(CursorRole.IBeam), size, nextTemps)
-                    : IntPtr.Zero;
-                if (hIBeam == IntPtr.Zero)
-                {
-                    int hx, hy;
-                    using (var b = CursorRoleRenderer.RenderIBeam(size, mainCol, lightCol, out hx, out hy))
-                    {
-                        if (toyId == Custom && suite != null && suite.Get(CursorRole.IBeam).HasCustomHotspot)
-                            suite.Get(CursorRole.IBeam).ResolveHotspot(size, hx, hy, out hx, out hy);
-                        hIBeam = CreateCursorFromBitmap(b, hx, hy);
-                    }
-                }
-                InstallSlotHandle(OCR_IBEAM, hIBeam);
-
-                // OCR_SIZEALL (Move / 4-way Scroll)
-                IntPtr hSizeAll = (toyId == Custom && suite != null && suite.Get(CursorRole.SizeAll).HasFile)
-                    ? BuildHandleForCustomSlot(OCR_SIZEALL, suite.Get(CursorRole.SizeAll), size, nextTemps)
-                    : IntPtr.Zero;
-                if (hSizeAll == IntPtr.Zero)
-                {
-                    int hx, hy;
-                    using (var b = CursorRoleRenderer.RenderSizeAll(size, mainCol, lightCol, out hx, out hy))
-                    {
-                        if (toyId == Custom && suite != null && suite.Get(CursorRole.SizeAll).HasCustomHotspot)
-                            suite.Get(CursorRole.SizeAll).ResolveHotspot(size, hx, hy, out hx, out hy);
-                        hSizeAll = CreateCursorFromBitmap(b, hx, hy);
-                    }
-                }
-                InstallSlotHandle(OCR_SIZEALL, hSizeAll);
+                InstallRole(OCR_HAND, own != null ? own.Get(CursorRole.Hand) : null, CursorRoleRenderer.RenderHand, size, mainCol, lightCol, nextTemps);
+                InstallRole(OCR_IBEAM, own != null ? own.Get(CursorRole.IBeam) : null, CursorRoleRenderer.RenderIBeam, size, mainCol, lightCol, nextTemps);
+                InstallRole(OCR_SIZEALL, own != null ? own.Get(CursorRole.SizeAll) : null, CursorRoleRenderer.RenderSizeAll, size, mainCol, lightCol, nextTemps);
 
                 if (fullPack)
                 {
                     int hx, hy;
-                    using (var b = CursorRoleRenderer.RenderCross(size, mainCol, lightCol, out hx, out hy))
-                        InstallSlotHandle(OCR_CROSS, CreateCursorFromBitmap(b, hx, hy));
-                    using (var b = CursorRoleRenderer.RenderUpArrow(size, mainCol, lightCol, out hx, out hy))
-                        InstallSlotHandle(OCR_UP, CreateCursorFromBitmap(b, hx, hy));
-                    using (var b = CursorRoleRenderer.RenderResizeArrow(size, 0f, mainCol, lightCol, out hx, out hy))
-                        InstallSlotHandle(OCR_SIZEWE, CreateCursorFromBitmap(b, hx, hy));
-                    using (var b = CursorRoleRenderer.RenderResizeArrow(size, 90f, mainCol, lightCol, out hx, out hy))
-                        InstallSlotHandle(OCR_SIZENS, CreateCursorFromBitmap(b, hx, hy));
-                    using (var b = CursorRoleRenderer.RenderResizeArrow(size, 45f, mainCol, lightCol, out hx, out hy))
-                        InstallSlotHandle(OCR_SIZENWSE, CreateCursorFromBitmap(b, hx, hy));
-                    using (var b = CursorRoleRenderer.RenderResizeArrow(size, 135f, mainCol, lightCol, out hx, out hy))
-                        InstallSlotHandle(OCR_SIZENESW, CreateCursorFromBitmap(b, hx, hy));
-                    using (var b = CursorRoleRenderer.RenderNo(toyId == Custom ? baseImg : null, size, out hx, out hy))
-                        InstallSlotHandle(OCR_NO, CreateCursorFromBitmap(b, hx, hy));
-                    using (var b = CursorRoleRenderer.RenderHelp(baseImg, baseHotX, baseHotY, size, mainCol, lightCol, out hx, out hy))
-                        InstallSlotHandle(OCR_HELP, CreateCursorFromBitmap(b, hx, hy));
+                    InstallDrawing(OCR_CROSS, CursorRoleRenderer.RenderCross(size, mainCol, lightCol, out hx, out hy), hx, hy);
+                    InstallDrawing(OCR_UP, CursorRoleRenderer.RenderUpArrow(size, mainCol, lightCol, out hx, out hy), hx, hy);
+                    InstallDrawing(OCR_SIZEWE, CursorRoleRenderer.RenderResizeArrow(size, 0f, mainCol, lightCol, out hx, out hy), hx, hy);
+                    InstallDrawing(OCR_SIZENS, CursorRoleRenderer.RenderResizeArrow(size, 90f, mainCol, lightCol, out hx, out hy), hx, hy);
+                    InstallDrawing(OCR_SIZENWSE, CursorRoleRenderer.RenderResizeArrow(size, 45f, mainCol, lightCol, out hx, out hy), hx, hy);
+                    InstallDrawing(OCR_SIZENESW, CursorRoleRenderer.RenderResizeArrow(size, 135f, mainCol, lightCol, out hx, out hy), hx, hy);
+                    InstallDrawing(OCR_NO, CursorRoleRenderer.RenderNo(toyId == Custom ? baseImg : null, size, out hx, out hy), hx, hy);
+                    InstallDrawing(OCR_HELP, CursorRoleRenderer.RenderHelp(baseImg, baseHotX, baseHotY, size, mainCol, lightCol, out hx, out hy), hx, hy);
                 }
             }
 
@@ -878,7 +818,7 @@ internal static class CursorToys
         return new Point(Math.Min(w - 1, Math.Max(0, bx)), Math.Min(h - 1, Math.Max(0, by)));
     }
 
-    // Properly initialized 32bpp BGRA color bitmap + 1bpp AND-mask (1=transparent, 0=opaque) — fixes BUG-04!
+    // Properly initialized 32bpp BGRA color bitmap + 1bpp AND-mask (1=transparent, 0=opaque).
     static IntPtr CreateCursorFromBitmap(Bitmap bmp, int hotX, int hotY)
     {
         int w = bmp.Width, h = bmp.Height;
@@ -935,7 +875,7 @@ internal static class CursorToys
         }
     }
 
-    // Guarantees the click hotspot ALWAYS lands on a visible opaque pixel (never transparent empty space — fixes BUG-08!).
+    // Guarantees the click hotspot ALWAYS lands on a visible opaque pixel, never on transparent empty space.
     internal static void SnapHotspotToOpaque(Bitmap bmp, ref int hx, ref int hy)
     {
         int w = bmp.Width, h = bmp.Height;
@@ -2593,7 +2533,7 @@ internal static class CursorToys
 }
 
 // Thread-safe pure-NativeWindow click-through layered laser trail (owned strictly by VSync render thread!)
-internal sealed class LaserOverlay : NativeWindow, IDisposable
+internal sealed class LaserOverlay : PetLayerOverlay
 {
     struct TrailPt { public float X, Y; public double Time; }
 
@@ -2604,147 +2544,19 @@ internal sealed class LaserOverlay : NativeWindow, IDisposable
     readonly TrailPt[] pts = new TrailPt[MaxPts];
     readonly Pen outerPen = new Pen(Color.Red, 4f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
     readonly Pen innerPen = new Pen(Color.Pink, 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-    int ptCount, bufW, bufH, smallFrames;
-    IntPtr dc, dib, dibPixels, prevObj;
-    Bitmap bmp;
-    Graphics bmpG;
-    Point lastOrigin;
-    Size lastSize;
-    bool visible, affinityApplied, currentHide, justShown;
+    int ptCount;
     double lastIdlePaint = -1;
 
-    public bool Active { get { return visible; } }
-
-    public void CoverIn(SpaceGuard guard) { if (visible) guard.Cover(Handle, dc, lastOrigin); }
-
-    public bool ConsumeJustShown()
-    {
-        bool v = justShown;
-        justShown = false;
-        return v;
-    }
-
-    void EnsureWindow()
-    {
-        if (Handle != IntPtr.Zero) return;
-        visible = false;
-        affinityApplied = false;
-        CreateHandle(new CreateParams
-        {
-            Caption = "MyCursorPet Laser",
-            Style = unchecked((int)0x80000000),
-            ExStyle = 0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000
-        });
-        DesktopSense.HardenLayeredHwnd(Handle);
-    }
-
-    protected override void WndProc(ref Message m)
-    {
-        if (m.Msg == 0x0082) // WM_NCDESTROY
-        {
-            visible = false;
-            affinityApplied = false;
-            ReleaseSurface();
-        }
-        if (DesktopSense.HandleLayeredWndProc(ref m, Handle, true, null)) return;
-        base.WndProc(ref m);
-    }
-
-    void EnsureSurface(int w, int h)
-    {
-        if (w == bufW && h == bufH && dc != IntPtr.Zero) return;
-        ReleaseSurface();
-        dc = Native.CreateCompatibleDC(IntPtr.Zero);
-        if (dc == IntPtr.Zero) return;
-        var hdr = new Native.Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
-        dib = Native.CreateDIBSection(dc, ref hdr, 0, out dibPixels, IntPtr.Zero, 0);
-        if (dib == IntPtr.Zero)
-        {
-            Native.DeleteDC(dc);
-            dc = IntPtr.Zero;
-            dibPixels = IntPtr.Zero;
-            return;
-        }
-        prevObj = Native.SelectObject(dc, dib);
-        bmp = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, dibPixels);
-        bmpG = Graphics.FromImage(bmp);
-        bmpG.SmoothingMode = SmoothingMode.AntiAlias;
-        bmpG.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        bufW = w; bufH = h;
-    }
-
-    unsafe void ClearSurface()
-    {
-        if (dibPixels == IntPtr.Zero || bufW <= 0 || bufH <= 0) return;
-        int total = bufW * bufH;
-        long* p = (long*)dibPixels;
-        int quads = total >> 1;
-        while (quads-- > 0) *p++ = 0;
-        if ((total & 1) != 0) *(int*)p = 0;
-    }
-
-    void ReleaseSurface()
-    {
-        if (bmpG != null) { bmpG.Dispose(); bmpG = null; }
-        if (bmp != null) { bmp.Dispose(); bmp = null; }
-        if (dc != IntPtr.Zero)
-        {
-            Native.SelectObject(dc, prevObj);
-            Native.DeleteObject(dib);
-            Native.DeleteDC(dc);
-            dc = IntPtr.Zero; dib = IntPtr.Zero; dibPixels = IntPtr.Zero;
-        }
-        bufW = bufH = 0;
-    }
-
-    public void HideOverlay()
+    public override void HideOverlay()
     {
         ptCount = 0;
-        if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
-    }
-
-    public void SetCaptureHide(bool hide)
-    {
-        currentHide = hide;
-        if (visible && Handle != IntPtr.Zero)
-        {
-            affinityApplied = true;
-            if (Native.SetWindowDisplayAffinity(Handle, hide ? 0x11u : 0x00u) && dc != IntPtr.Zero && lastSize.Width > 0 && lastSize.Height > 0)
-            {
-                var origin = lastOrigin;
-                var size = lastSize;
-                var src = Point.Empty;
-                var blend = new Native.Blend { opacity = 255, alpha = 1 };
-                if (!Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
-                {
-                    Native.ShowWindow(Handle, 0);
-                    visible = false;
-                }
-            }
-        }
-        else affinityApplied = false;
-    }
-
-    public void Raise()
-    {
-        if (visible && Handle != IntPtr.Zero)
-            Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
-    }
-
-    public void RaiseBehind(IntPtr afterHwnd)
-    {
-        if (visible && Handle != IntPtr.Zero && afterHwnd != IntPtr.Zero)
-        {
-            if (!DesktopSense.IsWindowTopMost(Handle))
-                Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
-            Native.SetWindowPos(Handle, afterHwnd, 0, 0, 0, 0, 0x041B);
-        }
+        base.HideOverlay();
     }
 
     public void Step(Point cursorPos, double time, float dpi, bool enabled, bool hideFromCapture)
     {
         if (!enabled) { HideOverlay(); return; }
-        EnsureWindow();
+        EnsureWindow("MyCursorPet Laser");
 
         bool moved = ptCount == 0 ||
             Math.Abs(pts[ptCount - 1].X - cursorPos.X) + Math.Abs(pts[ptCount - 1].Y - cursorPos.Y) >= 2f;
@@ -2764,7 +2576,7 @@ internal sealed class LaserOverlay : NativeWindow, IDisposable
         if (ptCount > 0) pts[keep++] = pts[ptCount - 1];
         ptCount = keep;
 
-        if (ptCount <= 1 && lastIdlePaint > 0 && time - lastIdlePaint < 0.05 && affinityApplied && currentHide == hideFromCapture) return;
+        if (ptCount <= 1 && lastIdlePaint > 0 && time - lastIdlePaint < 0.05 && CaptureIs(hideFromCapture)) return;
         lastIdlePaint = ptCount <= 1 ? time : -1;
 
         float pad = Math.Max(26f, 28f * dpi);
@@ -2778,36 +2590,17 @@ internal sealed class LaserOverlay : NativeWindow, IDisposable
             if (pts[i].Y + pad > maxY) maxY = pts[i].Y + pad;
         }
 
-        // Quantize to 64px buckets with shrink hysteresis so 60-144Hz pointer motion NEVER thrashes DIBs!
-        int rawW = Math.Min(MaxBox, Math.Max(64, (int)Math.Ceiling(maxX - minX)));
-        int rawH = Math.Min(MaxBox, Math.Max(64, (int)Math.Ceiling(maxY - minY)));
-        int wantW = Math.Min(MaxBox, ((rawW + 63) / 64) * 64);
-        int wantH = Math.Min(MaxBox, ((rawH + 63) / 64) * 64);
-        int w = wantW, h = wantH;
-        if (bufW > 0 && bufH > 0 && wantW <= bufW && wantH <= bufH)
-        {
-            if (wantW < bufW - 64 || wantH < bufH - 64)
-            {
-                if (++smallFrames < 120) { w = bufW; h = bufH; }
-                else smallFrames = 0;
-            }
-            else
-            {
-                smallFrames = 0;
-                w = bufW; h = bufH;
-            }
-        }
-        else smallFrames = 0;
-
+        Size size = SteadySize(maxX - minX, maxY - minY, MaxBox);
+        int w = size.Width, h = size.Height;
         int ox = (int)Math.Floor((minX + maxX) * 0.5f - w * 0.5f);
         int oy = (int)Math.Floor((minY + maxY) * 0.5f - h * 0.5f);
         if (maxX - minX > MaxBox) ox = cursorPos.X - w / 2;
         if (maxY - minY > MaxBox) oy = cursorPos.Y - h / 2;
 
-        EnsureSurface(w, h);
-        if (bmpG == null || dc == IntPtr.Zero) return;
+        if (!surface.Ensure(w, h)) return;
+        Graphics g = surface.Painter;
         DesktopSense.FlushGdi();
-        ClearSurface();
+        surface.Clear();
 
         for (int i = 1; i < ptCount; i++)
         {
@@ -2819,10 +2612,10 @@ internal sealed class LaserOverlay : NativeWindow, IDisposable
             float prog = (float)i / Math.Max(1, ptCount - 1);
             outerPen.Color = Color.FromArgb((int)(92 * fade * prog), 255, 36, 52);
             outerPen.Width = (3.2f + 7.2f * prog) * dpi;
-            bmpG.DrawLine(outerPen, x0, y0, x1, y1);
+            g.DrawLine(outerPen, x0, y0, x1, y1);
             innerPen.Color = Color.FromArgb((int)(185 * fade * prog), 255, 165, 175);
             innerPen.Width = (1.2f + 2.8f * prog) * dpi;
-            bmpG.DrawLine(innerPen, x0, y0, x1, y1);
+            g.DrawLine(innerPen, x0, y0, x1, y1);
         }
 
         float cx = cursorPos.X - ox, cy = cursorPos.Y - oy;
@@ -2834,42 +2627,19 @@ internal sealed class LaserOverlay : NativeWindow, IDisposable
             {
                 pgb.CenterColor = Color.FromArgb(105, 255, 32, 48);
                 pgb.SurroundColors = new[] { Color.FromArgb(0, 255, 20, 38) };
-                bmpG.FillPath(pgb, gp);
+                g.FillPath(pgb, gp);
             }
         }
 
-        bmpG.Flush(FlushIntention.Sync);
+        g.Flush(FlushIntention.Sync);
         DesktopSense.FlushGdi();
-        var origin = new Point(ox, oy);
-        var size = new Size(w, h);
-        var src = Point.Empty;
-        var blend = new Native.Blend { opacity = 255, alpha = 1 };
-        if (Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
-        {
-            lastOrigin = origin;
-            lastSize = size;
-            if (!visible) { Native.ShowWindow(Handle, 8); visible = true; justShown = true; }
-            if (!affinityApplied || currentHide != hideFromCapture)
-            {
-                currentHide = hideFromCapture;
-                affinityApplied = true;
-                if (Native.SetWindowDisplayAffinity(Handle, hideFromCapture ? 0x11u : 0x00u))
-                    Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2);
-            }
-        }
-        else if (visible)
-        {
-            Native.ShowWindow(Handle, 0);
-            visible = false;
-        }
+        Present(new Point(ox, oy), 255, hideFromCapture, IntPtr.Zero);
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
-        ReleaseSurface();
+        base.Dispose();
         outerPen.Dispose();
         innerPen.Dispose();
-        if (Handle != IntPtr.Zero) DestroyHandle();
-        visible = false;
     }
 }

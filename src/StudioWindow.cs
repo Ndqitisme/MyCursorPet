@@ -7,7 +7,68 @@ using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
-using Microsoft.Win32;
+
+internal sealed class StudioColors
+{
+    public readonly bool Dark;
+    public readonly Color Bg, TitleBg, StagePane, Card, CardHover, Border, Accent, AccentSoft, AccentInk, AccentText;
+    public readonly Color Teal, TealSoft, TealInk, TealText, Ink, Muted;
+
+    public StudioColors(bool darkMode, int theme)
+    {
+        Dark = darkMode;
+        Teal = darkMode ? Color.FromArgb(15, 118, 110) : Color.FromArgb(13, 148, 136);
+        TealSoft = darkMode ? Color.FromArgb(24, 62, 62) : Color.FromArgb(232, 250, 248);
+        TealInk = Color.White;
+        TealText = darkMode ? Color.FromArgb(94, 234, 212) : Teal;
+
+        if (theme == 1) // Red Yarn (#C23A54)
+        {
+            Bg = darkMode ? Color.FromArgb(30, 22, 27) : Color.FromArgb(251, 243, 236);
+            TitleBg = darkMode ? Color.FromArgb(38, 28, 34) : Color.FromArgb(255, 250, 246);
+            StagePane = darkMode ? Color.FromArgb(34, 25, 31) : Color.FromArgb(244, 234, 224);
+            Card = darkMode ? Color.FromArgb(46, 35, 42) : Color.FromArgb(255, 253, 251);
+            CardHover = darkMode ? Color.FromArgb(62, 46, 56) : Color.FromArgb(255, 242, 245);
+            Border = darkMode ? Color.FromArgb(78, 58, 68) : Color.FromArgb(228, 212, 206);
+            Accent = darkMode ? Color.FromArgb(222, 86, 112) : Color.FromArgb(194, 58, 84);
+            AccentSoft = darkMode ? Color.FromArgb(76, 34, 46) : Color.FromArgb(254, 232, 237);
+            AccentInk = Color.White;
+            AccentText = darkMode ? Color.FromArgb(255, 184, 198) : Color.FromArgb(150, 32, 56);
+            Ink = darkMode ? Color.FromArgb(246, 238, 238) : Color.FromArgb(42, 28, 32);
+            Muted = darkMode ? Color.FromArgb(174, 154, 162) : Color.FromArgb(124, 102, 108);
+        }
+        else if (theme == 2) // Golden Cat (#E5B437)
+        {
+            Bg = darkMode ? Color.FromArgb(28, 26, 22) : Color.FromArgb(255, 250, 236);
+            TitleBg = darkMode ? Color.FromArgb(36, 34, 28) : Color.FromArgb(255, 253, 245);
+            StagePane = darkMode ? Color.FromArgb(32, 30, 25) : Color.FromArgb(247, 238, 212);
+            Card = darkMode ? Color.FromArgb(44, 41, 34) : Color.FromArgb(255, 254, 249);
+            CardHover = darkMode ? Color.FromArgb(58, 53, 42) : Color.FromArgb(255, 247, 220);
+            Border = darkMode ? Color.FromArgb(74, 68, 54) : Color.FromArgb(226, 214, 178);
+            Accent = Color.FromArgb(229, 180, 55);
+            AccentSoft = darkMode ? Color.FromArgb(68, 56, 28) : Color.FromArgb(254, 243, 205);
+            AccentInk = Color.FromArgb(30, 24, 14);
+            AccentText = darkMode ? Color.FromArgb(252, 218, 108) : Color.FromArgb(126, 84, 6);
+            Ink = darkMode ? Color.FromArgb(246, 242, 232) : Color.FromArgb(38, 32, 22);
+            Muted = darkMode ? Color.FromArgb(172, 164, 144) : Color.FromArgb(118, 108, 86);
+        }
+        else // Warm Amber (default)
+        {
+            Bg = darkMode ? Color.FromArgb(26, 25, 32) : Color.FromArgb(248, 246, 241);
+            TitleBg = darkMode ? Color.FromArgb(34, 32, 42) : Color.FromArgb(255, 253, 250);
+            StagePane = darkMode ? Color.FromArgb(30, 28, 37) : Color.FromArgb(242, 239, 233);
+            Card = darkMode ? Color.FromArgb(40, 38, 49) : Color.FromArgb(255, 254, 252);
+            CardHover = darkMode ? Color.FromArgb(52, 49, 64) : Color.FromArgb(255, 247, 239);
+            Border = darkMode ? Color.FromArgb(66, 62, 78) : Color.FromArgb(224, 217, 208);
+            Accent = darkMode ? Color.FromArgb(242, 152, 74) : Color.FromArgb(234, 126, 54);
+            AccentSoft = darkMode ? Color.FromArgb(66, 48, 38) : Color.FromArgb(255, 240, 224);
+            AccentInk = darkMode ? Color.FromArgb(28, 22, 16) : Color.White;
+            AccentText = darkMode ? Color.FromArgb(252, 184, 118) : Color.FromArgb(148, 66, 18);
+            Ink = darkMode ? Color.FromArgb(242, 239, 236) : Color.FromArgb(44, 38, 35);
+            Muted = darkMode ? Color.FromArgb(164, 158, 174) : Color.FromArgb(120, 110, 102);
+        }
+    }
+}
 
 // MyCursorPet 3D Studio — frameless control panel with a live 60fps 360-degree rotatable 3D stage:
 // - 42 real-time 3D characters across 5 groups (Cats, Chiikawa, Secret Life of Pets, Superheroes, Wild)
@@ -90,7 +151,7 @@ sealed class StudioWindow : Form
     public event Action<int, int> PositionCommitted;
     public event Action PauseToggled;
     public event Action QuitRequested;
-    // Stage 1-3 Tools Tab Events
+    // Tools Tab Events
     public event Action SnipRequested;
     public event Action PinClipboardRequested;
     public event Action CaptureHistoryRequested;
@@ -426,8 +487,7 @@ sealed class StudioWindow : Form
             return;
         }
 
-        Color bg, titleBg, stagePane, card, cardHover, border, accent, accentSoft, accentInk, accentText, teal, tealSoft, tealInk, ink, muted;
-        GetThemeColors(dark, current.Theme, out bg, out titleBg, out stagePane, out card, out cardHover, out border, out accent, out accentSoft, out accentInk, out accentText, out teal, out tealSoft, out tealInk, out ink, out muted);
+        var tone = new StudioColors(dark, current.Theme);
         Locale loc = Locale.Get(current.Lang);
         string fam = String.IsNullOrEmpty(loc.FontFamily) ? "Segoe UI" : loc.FontFamily;
         float sc = Math.Max(0.75f, dpi);
@@ -443,8 +503,8 @@ sealed class StudioWindow : Form
             if (oldFont != null) oldFont.Dispose();
         }
 
-        langSearchBox.BackColor = card;
-        langSearchBox.ForeColor = ink;
+        langSearchBox.BackColor = tone.Card;
+        langSearchBox.ForeColor = tone.Ink;
 
         float rx = LeftW + 20f;
         float rw = LogicalW - LeftW - 40f;
@@ -563,30 +623,14 @@ sealed class StudioWindow : Form
         }
         if (variantThumbs[variant] != null) return variantThumbs[variant];
         if (miniThumbCat == null) miniThumbCat = new Cat(1);
-        var bmp = new Bitmap(56, 56, PixelFormat.Format32bppPArgb);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.Clear(Color.Transparent);
-            Posture p = Moves.Idle(0.12);
-            p.yaw = bucket * (Math.PI * 2.0 / 36.0);
-            p.smile = 0.7;
-            p.blush = 0.45;
-            p.spark = 0.35;
-            float scMul, yFrac;
-            GetPortraitFraming(charId, out scMul, out yFrac);
-            g.TranslateTransform(28f, 45f + (scMul < 1f ? 3f : 0f));
-            float sc = 0.43f * (scMul > 1f ? 1.10f : scMul < 0.85f ? 0.90f : 1f);
-            g.ScaleTransform(sc, sc);
-            PetLookOptions varLook = PetLookOptions.Create(
-                current.ShadingMode, current.OutlineStyle,
-                current.CustomFurRgb, current.CustomEyeRgb,
-                variant, current.CustomMarkRgb);
-            miniThumbCat.Draw(g, charId, p, 0.25, false, current.Lang, current.Theme, varLook);
-        }
-        variantThumbs[variant] = bmp;
-        return bmp;
+        float scMul, yFrac;
+        Characters.GetPortraitFraming(charId, out scMul, out yFrac);
+        PetLookOptions varLook = PetLookOptions.Create(
+            current.ShadingMode, current.OutlineStyle,
+            current.CustomFurRgb, current.CustomEyeRgb,
+            variant, current.CustomMarkRgb);
+        return variantThumbs[variant] = DrawPortrait(miniThumbCat, charId, 56, 0.43f * (scMul > 1f ? 1.10f : scMul < 0.85f ? 0.90f : 1f),
+            45f + (scMul < 1f ? 3f : 0f), PortraitPose(bucket * (Math.PI * 2.0 / 36.0), 0.7, 0.35), current.Lang, current.Theme, varLook);
     }
 
     void DrawVariantStripContents(Graphics g)
@@ -614,71 +658,6 @@ sealed class StudioWindow : Form
         if (ShouldKeepSystemArrowCursor() && Cursor == Cursors.Hand)
             Cursor = Cursors.Default;
         CursorToys.ForceImmediateVisualRefresh();
-    }
-
-    public static void GetPortraitFraming(int charId, out float scaleMul, out float yFrac)
-    {
-        CharacterSpec spec = Characters.Get(charId);
-        if (spec.Ears == EarKind.SnowballEars || spec.Ears == EarKind.UsagiBunny || spec.Ears == EarKind.BunnyTall)
-        {
-            scaleMul = 0.78f;
-            yFrac = 0.99f;
-        }
-        else if (charId == Characters.Galewolf)
-        {
-            scaleMul = 0.80f;
-            yFrac = 0.98f;
-        }
-        else if (charId == Characters.Prismbara)
-        {
-            scaleMul = 0.94f;
-            yFrac = 0.97f;
-        }
-        else if (charId == Characters.Solalion)
-        {
-            scaleMul = 0.86f;
-            yFrac = 0.97f;
-        }
-        else if (charId == Characters.Pulsechip)
-        {
-            scaleMul = 0.88f;
-            yFrac = 0.97f;
-        }
-        else if (charId == Characters.Tideguin || charId == Characters.Bloompan)
-        {
-            scaleMul = 0.93f;
-            yFrac = 0.97f;
-        }
-        else if (spec.Accessory == AccKind.SantaHat || spec.Ears == EarKind.FoxTall)
-        {
-            scaleMul = 0.86f;
-            yFrac = 0.98f;
-        }
-        else if (spec.Body == BodyArchetype.GuineaPig || spec.Body == BodyArchetype.DachshundLong)
-        {
-            scaleMul = 1.18f;
-            yFrac = 0.90f;
-        }
-        else if (spec.Body == BodyArchetype.Capybara)
-        {
-            scaleMul = 0.88f;
-            yFrac = 0.98f;
-        }
-        else if (spec.Body == BodyArchetype.Crab)
-        {
-            scaleMul = 1.06f;
-            yFrac = 0.88f;
-        }
-        else
-        {
-            scaleMul = 1.0f;
-            yFrac = 0.96f;
-        }
-    }
-
-    static bool SameLook(PetLookOptions a, PetLookOptions b)
-    {
-        return a.SameAs(b);
     }
 
     PetLookOptions CurrentLook()
@@ -712,13 +691,9 @@ sealed class StudioWindow : Form
             using (var bgB = new SolidBrush(circleBg)) g.FillPath(bgB, clip);
             var sv = g.Save();
             g.SetClip(clip, CombineMode.Intersect);
-            Posture pose = Moves.Idle(0.12);
-            pose.yaw = -0.18;
-            pose.smile = 0.72;
-            pose.blush = 0.45;
-            pose.spark = 0.4;
+            Posture pose = PortraitPose(-0.18, 0.72, 0.4);
             float scMul, yFrac;
-            GetPortraitFraming(charId, out scMul, out yFrac);
+            Characters.GetPortraitFraming(charId, out scMul, out yFrac);
             // Keep tall ears, Santa hat & headbands cleanly inside the circular badge rim without top-clipping.
             float badgeMul = spec.Ears == EarKind.SnowballEars ? 0.82f : 0.86f;
             float badgeY = Math.Min(0.96f, yFrac);
@@ -737,7 +712,7 @@ sealed class StudioWindow : Form
     {
         if (charId < 0 || charId >= Characters.Count) charId = 0;
         PetLookOptions look = CurrentLook();
-        if (!SameLook(roundBadgeLook, look))
+        if (!roundBadgeLook.SameAs(look))
         {
             roundBadgeLook = look;
             for (int i = 0; i < roundBadges.Length; i++)
@@ -800,23 +775,6 @@ sealed class StudioWindow : Form
         cachedFontFamily = "";
     }
 
-    internal static bool DetectDarkTheme()
-    {
-        try
-        {
-            using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-            {
-                if (key != null)
-                {
-                    object val = key.GetValue("AppsUseLightTheme");
-                    if (val is int) return ((int)val) == 0;
-                }
-            }
-        }
-        catch (Exception) { }
-        return false;
-    }
-
     void ApplyDwmFrame()
     {
         if (!IsHandleCreated) return;
@@ -833,7 +791,7 @@ sealed class StudioWindow : Form
     public void RefreshTheme()
     {
         if (IsDisposed) return;
-        bool nowDark = DetectDarkTheme();
+        bool nowDark = SnipThemePalette.DetectSystemDarkTheme();
         if (nowDark == dark) return;
         dark = nowDark;
         ApplyDwmFrame();
@@ -978,23 +936,34 @@ sealed class StudioWindow : Form
     Bitmap RenderMiniThumbBitmap(int charId, PetLookOptions look)
     {
         if (miniThumbCat == null) miniThumbCat = new Cat(1);
-        var bmp = new Bitmap(72, 72, PixelFormat.Format32bppPArgb);
+        float scMul, yFrac;
+        Characters.GetPortraitFraming(charId, out scMul, out yFrac);
+        return DrawPortrait(miniThumbCat, charId, 72, 0.55f * (scMul > 1f ? 1.12f : scMul < 0.85f ? 0.90f : 1f),
+            58f + (scMul < 1f ? 4f : 0f), PortraitPose(-0.24, 0.7, 0.35), current.Lang, current.Theme, look);
+    }
+
+    internal static Posture PortraitPose(double yaw, double smile, double spark)
+    {
+        Posture p = Moves.Idle(0.12);
+        p.yaw = yaw;
+        p.smile = smile;
+        p.blush = 0.45;
+        p.spark = spark;
+        return p;
+    }
+
+    // feetY: where the pet stands, in pixels from the top.
+    internal static Bitmap DrawPortrait(Cat cat, int charId, int side, float scale, float feetY, Posture pose, int lang, int theme, PetLookOptions look)
+    {
+        var bmp = new Bitmap(side, side, PixelFormat.Format32bppPArgb);
         using (var g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.Clear(Color.Transparent);
-            Posture p = Moves.Idle(0.12);
-            p.yaw = -0.24;
-            p.smile = 0.7;
-            p.blush = 0.45;
-            p.spark = 0.35;
-            float scMul, yFrac;
-            GetPortraitFraming(charId, out scMul, out yFrac);
-            g.TranslateTransform(36f, 58f + (scMul < 1f ? 4f : 0f));
-            float sc = 0.55f * (scMul > 1f ? 1.12f : scMul < 0.85f ? 0.90f : 1f);
-            g.ScaleTransform(sc, sc);
-            miniThumbCat.Draw(g, charId, p, 0.25, false, current.Lang, current.Theme, look);
+            g.TranslateTransform(side * 0.5f, feetY);
+            g.ScaleTransform(scale, scale);
+            cat.Draw(g, charId, pose, 0.25, false, lang, theme, look);
         }
         return bmp;
     }
@@ -1007,7 +976,7 @@ sealed class StudioWindow : Form
             PetLookOptions curLook = CurrentLook();
             if (!curLook.IsDefault)
             {
-                if (selectedMiniThumb != null && selectedMiniCoat == charId && SameLook(selectedMiniLook, curLook))
+                if (selectedMiniThumb != null && selectedMiniCoat == charId && selectedMiniLook.SameAs(curLook))
                     return selectedMiniThumb;
                 if (selectedMiniThumb != null) { selectedMiniThumb.Dispose(); selectedMiniThumb = null; }
                 selectedMiniThumb = RenderMiniThumbBitmap(charId, curLook);
@@ -1120,12 +1089,12 @@ sealed class StudioWindow : Form
         chosenWorkArea = finalWork;
     }
 
-    public void OpenPositioned(Point cursorScreen, Rectangle workArea, State s, bool hasSavedPos, int savedX, int savedY, Rectangle[] allWorkAreas, Func<Point, float> dpiAtPoint)
+    public void OpenPositioned(Rectangle workArea, State s, bool hasSavedPos, int savedX, int savedY, Rectangle[] allWorkAreas, Func<Point, float> dpiAtPoint)
     {
         current = s;
         activeGroup = Characters.GroupOf(s.Coat);
         RefreshCustomThumb();
-        dark = DetectDarkTheme();
+        dark = SnipThemePalette.DetectSystemDarkTheme();
         if (previewCat == null) previewCat = new Cat(2);
 
         Point openPt;
@@ -1398,21 +1367,9 @@ sealed class StudioWindow : Form
         previewPower.Step(dt, effPow, sp, feetX, feetY, 1.18f, previewKitten.state, previewKitten.hit, previewKitten.voice, feetX + 18f, feetY - 22f, driftX, 0f, false);
     }
 
-    static GraphicsPath RoundedRect(RectangleF r, float radius)
+    internal static void FillRound(Graphics g, RectangleF r, float radius, Color fill, Color border, float penW)
     {
-        float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
-        var path = new GraphicsPath();
-        path.AddArc(r.X, r.Y, d, d, 180, 90);
-        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        path.CloseFigure();
-        return path;
-    }
-
-    static void FillRound(Graphics g, RectangleF r, float radius, Color fill, Color border, float penW)
-    {
-        using (var path = RoundedRect(r, radius))
+        using (var path = SnipIcons.CreateRoundedRectPath(r, radius))
         {
             if (fill.A > 0) using (var br = new SolidBrush(fill)) g.FillPath(br, path);
             if (border.A > 0 && penW > 0) using (var pn = new Pen(border, penW)) g.DrawPath(pn, path);
@@ -1469,6 +1426,54 @@ sealed class StudioWindow : Form
         Color.FromArgb(244, 67, 54), Color.FromArgb(255, 152, 0), Color.FromArgb(255, 214, 0),
         Color.FromArgb(76, 175, 80), Color.FromArgb(33, 150, 243), Color.FromArgb(156, 39, 176)
     };
+
+    void DrawSwatchRow(Graphics g, StudioColors tone, string tag, string resetLabel, int chosen, int[] swatches, RectangleF reset, float y, bool recordZones)
+    {
+        DrawSwatches(g, tone, tag, resetLabel, chosen, swatches, reset, y, 10f, 26f, new SizeF(34f, 20f), 6f, recordZones);
+    }
+
+    // [Reset] o o o o o o [wheel]. `chosen` is -1 for the pet's own colour. The zones are tag + "Reset", "Swatch" and "Picker".
+    void DrawSwatches(Graphics g, StudioColors tone, string tag, string resetLabel, int chosen, int[] swatches, RectangleF reset, float y,
+        float gap, float pitch, SizeF wheel, float wheelGap, bool recordZones)
+    {
+        bool own = chosen < 0;
+        bool hov = IsHover(tag + "Reset", 0);
+        FillRound(g, reset, 6.5f, own ? tone.AccentSoft : hov ? tone.CardHover : tone.StagePane, own || hov ? tone.Accent : tone.Border, own ? 1.3f : 1f);
+        using (var b = new SolidBrush(own ? tone.AccentText : tone.Ink))
+            g.DrawString(resetLabel, tinyFont, b, reset, fmtC);
+        if (recordZones) AddZone(new RectangleF(reset.X, y - 2f, reset.Width, 24f), tag + "Reset", 0);
+
+        float x = reset.Right + gap;
+        bool preset = false;
+        for (int i = 0; i < swatches.Length; i++)
+        {
+            int rgb = swatches[i];
+            bool sel = chosen == rgb;
+            preset |= sel;
+            hov = IsHover(tag + "Swatch", i);
+            // A swatch close to the card's own brightness needs a ring that shows.
+            int luma = ((rgb >> 16) & 255) * 3 + ((rgb >> 8) & 255) * 6 + (rgb & 255);
+            Color ring = sel ? tone.Accent : hov ? tone.Ink
+                : tone.Dark && luma < 750 ? Color.FromArgb(132, 126, 148)
+                : !tone.Dark && luma > 2250 ? Color.FromArgb(182, 174, 164) : tone.Border;
+            float sx = x + i * pitch;
+            using (var b = new SolidBrush(Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255)))
+                g.FillEllipse(b, sx + 2.5f, y + 2.5f, 15f, 15f);
+            using (var pen = new Pen(ring, sel ? 1.9f : 1.1f))
+                g.DrawEllipse(pen, sx + 1f, y + 1f, 18f, 18f);
+            if (recordZones) AddZone(new RectangleF(sx - 2f, y - 2f, 24f, 24f), tag + "Swatch", i);
+        }
+        var wheelR = new RectangleF(x + swatches.Length * pitch + wheelGap, reset.Y, wheel.Width, wheel.Height);
+        DrawColorWheelButton(g, wheelR, chosen, !own && !preset, IsHover(tag + "Picker", 0), tone.StagePane, tone.CardHover, tone.Border, tone.Accent);
+        if (recordZones) AddZone(new RectangleF(wheelR.X, y - 2f, wheelR.Width, 24f), tag + "Picker", 0);
+    }
+
+    static void DrawSwitch(Graphics g, RectangleF cardR, bool on, Color onFill, Color offFill)
+    {
+        var r = new RectangleF(cardR.Right - 50, cardR.Y + 8, 38, 22);
+        FillRound(g, r, 11f, on ? onFill : offFill, Color.Transparent, 0);
+        g.FillEllipse(Brushes.White, on ? r.Right - 19 : r.X + 3, r.Y + 3, 16, 16);
+    }
 
     static void DrawColorWheelButton(Graphics g, RectangleF r, int customRgb, bool customActive, bool hov, Color bgFill, Color hovFill, Color border, Color accent)
     {
@@ -1537,10 +1542,60 @@ sealed class StudioWindow : Form
         return vietQrBmp;
     }
 
+    delegate void IconDrawing(Graphics g, float cx, float cy, Color col);
+
+    // Icon and text together, centred in r.
+    void DrawIconLabel(Graphics g, RectangleF r, string text, float textX, Color ink, IconDrawing icon)
+    {
+        float textW = Math.Min(r.Width - 26f, g.MeasureString(text, tinyFont).Width);
+        float x = r.X + Math.Max(7f, (r.Width - (textX + textW)) * 0.5f);
+        icon(g, x + 4.5f, r.Y + r.Height * 0.5f, ink);
+        using (var b = new SolidBrush(ink))
+            g.DrawString(text, tinyFont, b, new RectangleF(x + textX, r.Y, r.Right - (x + textX) - 4f, r.Height), fmtL);
+    }
+
+    void DrawDonateHeader(Graphics g, StudioColors tone, Locale loc, RectangleF cardR, string title, string pill, float pillW, string copyKey, int zone, Color okCol, bool recordZones)
+    {
+        float titleW = g.MeasureString(title, secFont).Width;
+        using (var b = new SolidBrush(tone.Ink))
+            g.DrawString(title, secFont, b, new RectangleF(cardR.X + 14, cardR.Y + 9, titleW + 6, 24), fmtL);
+        var pillR = new RectangleF(cardR.X + 14 + titleW + 8, cardR.Y + 12, pillW, 18);
+        FillRound(g, pillR, 9f, tone.AccentSoft, Color.Transparent, 0);
+        using (var b = new SolidBrush(tone.AccentText))
+            g.DrawString(pill, tinyFont, b, pillR, fmtC);
+
+        bool copied = copiedDonateKey == copyKey;
+        string text = copied ? loc.DonateCopied : loc.DonateCopyAll;
+        float btnW = Math.Max(104f, Math.Min(132f, g.MeasureString(text, tinyFont).Width + 34f));
+        var btn = new RectangleF(cardR.Right - 12f - btnW, cardR.Y + 8, btnW, 26);
+        FillRound(g, btn, 8f, copied ? okCol : IsHover("donateCopyAll", zone) ? Color.FromArgb(228, tone.Accent) : tone.Accent, Color.Transparent, 0);
+        DrawIconLabel(g, btn, text, 14f, copied ? Color.White : tone.AccentInk, copied ? (IconDrawing)DrawCheckIcon : DrawCopyIcon);
+        if (recordZones) AddZone(btn, "donateCopyAll", zone);
+    }
+
+    void DrawDonateRow(Graphics g, StudioColors tone, DonateInfo.FieldRow row, RectangleF r, float labelW, float valueInset, string tag, int index, bool done, Color okCol, Color okSoft)
+    {
+        bool hov = IsHover(tag, index);
+        using (var line = new Pen(tone.Border, 1f))
+            g.DrawLine(line, r.X + 4, r.Y, r.Right - 4, r.Y);
+        if (done || hov)
+            FillRound(g, new RectangleF(r.X, r.Y + 2, r.Width, r.Height - 4), 7f, done ? okSoft : tone.CardHover, Color.Transparent, 0);
+        using (var b = new SolidBrush(tone.Muted))
+            g.DrawString(row.Label, noteFont, b, new RectangleF(r.X + 6, r.Y, labelW, r.Height), fmtL);
+        using (var b = new SolidBrush(done ? okCol : row.Accent ? tone.AccentText : tone.Ink))
+            g.DrawString(row.Value, row.Monospace ? monoFont : chipFont, b, new RectangleF(r.X + labelW + 10, r.Y + 2, r.Width - valueInset, r.Height - 4), row.MultiLine ? fmtWrap : fmtL);
+
+        var btn = new RectangleF(r.Right - 36, r.Y + (r.Height - 24f) * 0.5f, 28, 24);
+        FillRound(g, btn, 6f, done ? okSoft : hov ? tone.Card : tone.StagePane, done ? okCol : hov ? tone.Accent : tone.Border, 1f);
+        float cx = btn.X + btn.Width * 0.5f, cy = btn.Y + btn.Height * 0.5f;
+        if (done) DrawCheckIcon(g, cx, cy, okCol);
+        else DrawCopyIcon(g, cx, cy, hov ? tone.AccentText : tone.Muted);
+    }
+
     static void DrawCopyIcon(Graphics g, float cx, float cy, Color col)
     {
         using (var pn = new Pen(col, 1.35f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-        using (var front = RoundedRect(new RectangleF(cx - 2.2f, cy - 2.0f, 7.2f, 7.6f), 1.6f))
+        using (var front = SnipIcons.CreateRoundedRectPath(new RectangleF(cx - 2.2f, cy - 2.0f, 7.2f, 7.6f), 1.6f))
         {
             g.DrawPath(pn, front);
             g.DrawLine(pn, cx - 2.2f, cy + 2.8f, cx - 4.4f, cy + 2.8f);
@@ -1671,71 +1726,14 @@ sealed class StudioWindow : Form
         return hoverTag == tag && hoverIndex == index;
     }
 
-    void GetThemeColors(bool darkMode, int theme,
-        out Color bg, out Color titleBg, out Color stagePane, out Color card, out Color cardHover,
-        out Color border, out Color accent, out Color accentSoft, out Color accentInk, out Color accentText,
-        out Color teal, out Color tealSoft, out Color tealInk, out Color ink, out Color muted)
-    {
-        teal = darkMode ? Color.FromArgb(15, 118, 110) : Color.FromArgb(13, 148, 136);
-        tealSoft = darkMode ? Color.FromArgb(24, 62, 62) : Color.FromArgb(232, 250, 248);
-        tealInk = Color.White;
-
-        if (theme == 1) // Red Yarn (#C23A54)
-        {
-            bg = darkMode ? Color.FromArgb(30, 22, 27) : Color.FromArgb(251, 243, 236);
-            titleBg = darkMode ? Color.FromArgb(38, 28, 34) : Color.FromArgb(255, 250, 246);
-            stagePane = darkMode ? Color.FromArgb(34, 25, 31) : Color.FromArgb(244, 234, 224);
-            card = darkMode ? Color.FromArgb(46, 35, 42) : Color.FromArgb(255, 253, 251);
-            cardHover = darkMode ? Color.FromArgb(62, 46, 56) : Color.FromArgb(255, 242, 245);
-            border = darkMode ? Color.FromArgb(78, 58, 68) : Color.FromArgb(228, 212, 206);
-            accent = darkMode ? Color.FromArgb(222, 86, 112) : Color.FromArgb(194, 58, 84);
-            accentSoft = darkMode ? Color.FromArgb(76, 34, 46) : Color.FromArgb(254, 232, 237);
-            accentInk = Color.White;
-            accentText = darkMode ? Color.FromArgb(255, 184, 198) : Color.FromArgb(150, 32, 56);
-            ink = darkMode ? Color.FromArgb(246, 238, 238) : Color.FromArgb(42, 28, 32);
-            muted = darkMode ? Color.FromArgb(174, 154, 162) : Color.FromArgb(124, 102, 108);
-        }
-        else if (theme == 2) // Golden Cat (#E5B437)
-        {
-            bg = darkMode ? Color.FromArgb(28, 26, 22) : Color.FromArgb(255, 250, 236);
-            titleBg = darkMode ? Color.FromArgb(36, 34, 28) : Color.FromArgb(255, 253, 245);
-            stagePane = darkMode ? Color.FromArgb(32, 30, 25) : Color.FromArgb(247, 238, 212);
-            card = darkMode ? Color.FromArgb(44, 41, 34) : Color.FromArgb(255, 254, 249);
-            cardHover = darkMode ? Color.FromArgb(58, 53, 42) : Color.FromArgb(255, 247, 220);
-            border = darkMode ? Color.FromArgb(74, 68, 54) : Color.FromArgb(226, 214, 178);
-            accent = Color.FromArgb(229, 180, 55);
-            accentSoft = darkMode ? Color.FromArgb(68, 56, 28) : Color.FromArgb(254, 243, 205);
-            accentInk = Color.FromArgb(30, 24, 14);
-            accentText = darkMode ? Color.FromArgb(252, 218, 108) : Color.FromArgb(126, 84, 6);
-            ink = darkMode ? Color.FromArgb(246, 242, 232) : Color.FromArgb(38, 32, 22);
-            muted = darkMode ? Color.FromArgb(172, 164, 144) : Color.FromArgb(118, 108, 86);
-        }
-        else // Warm Amber (default)
-        {
-            bg = darkMode ? Color.FromArgb(26, 25, 32) : Color.FromArgb(248, 246, 241);
-            titleBg = darkMode ? Color.FromArgb(34, 32, 42) : Color.FromArgb(255, 253, 250);
-            stagePane = darkMode ? Color.FromArgb(30, 28, 37) : Color.FromArgb(242, 239, 233);
-            card = darkMode ? Color.FromArgb(40, 38, 49) : Color.FromArgb(255, 254, 252);
-            cardHover = darkMode ? Color.FromArgb(52, 49, 64) : Color.FromArgb(255, 247, 239);
-            border = darkMode ? Color.FromArgb(66, 62, 78) : Color.FromArgb(224, 217, 208);
-            accent = darkMode ? Color.FromArgb(242, 152, 74) : Color.FromArgb(234, 126, 54);
-            accentSoft = darkMode ? Color.FromArgb(66, 48, 38) : Color.FromArgb(255, 240, 224);
-            accentInk = darkMode ? Color.FromArgb(28, 22, 16) : Color.White;
-            accentText = darkMode ? Color.FromArgb(252, 184, 118) : Color.FromArgb(148, 66, 18);
-            ink = darkMode ? Color.FromArgb(242, 239, 236) : Color.FromArgb(44, 38, 35);
-            muted = darkMode ? Color.FromArgb(164, 158, 174) : Color.FromArgb(120, 110, 102);
-        }
-    }
-
     void DrawStageContents(Graphics g, bool darkMode, bool isSnapshot = false)
     {
-        Color bg, titleBg, stagePane, card, cardHover, border, accent, accentSoft, accentInk, accentText, teal, tealSoft, tealInk, ink, muted;
-        GetThemeColors(darkMode, current.Theme, out bg, out titleBg, out stagePane, out card, out cardHover, out border, out accent, out accentSoft, out accentInk, out accentText, out teal, out tealSoft, out tealInk, out ink, out muted);
+        var tone = new StudioColors(darkMode, current.Theme);
 
         RectangleF stageR = StageLogicalRect;
-        if (stageClipPath == null) stageClipPath = RoundedRect(stageR, 18f);
-        using (var bgBr = new SolidBrush(card)) g.FillPath(bgBr, stageClipPath);
-        using (var rimPen = new Pen(stageDragging ? accent : border, stageDragging ? 1.5f : 1.15f)) g.DrawPath(rimPen, stageClipPath);
+        if (stageClipPath == null) stageClipPath = SnipIcons.CreateRoundedRectPath(stageR, 18f);
+        using (var bgBr = new SolidBrush(tone.Card)) g.FillPath(bgBr, stageClipPath);
+        using (var rimPen = new Pen(stageDragging ? tone.Accent : tone.Border, stageDragging ? 1.5f : 1.15f)) g.DrawPath(rimPen, stageClipPath);
 
         if (previewCat == null) previewCat = new Cat(2);
         if (stageReset) StepPreview(1.0, .016);
@@ -1774,8 +1772,10 @@ sealed class StudioWindow : Form
         Locale loc = Locale.Get(current.Lang);
         EnsureFonts(loc.FontFamily ?? "Segoe UI");
 
-        Color bg, titleBg, stagePane, card, cardHover, border, accent, accentSoft, accentInk, accentText, teal, tealSoft, tealInk, ink, muted;
-        GetThemeColors(darkMode, current.Theme, out bg, out titleBg, out stagePane, out card, out cardHover, out border, out accent, out accentSoft, out accentInk, out accentText, out teal, out tealSoft, out tealInk, out ink, out muted);
+        var tone = new StudioColors(darkMode, current.Theme);
+        Color bg = tone.Bg, titleBg = tone.TitleBg, stagePane = tone.StagePane, card = tone.Card, cardHover = tone.CardHover, border = tone.Border;
+        Color accent = tone.Accent, accentSoft = tone.AccentSoft, accentInk = tone.AccentInk, accentText = tone.AccentText;
+        Color teal = tone.Teal, tealSoft = tone.TealSoft, tealInk = tone.TealInk, tealText = tone.TealText, ink = tone.Ink, muted = tone.Muted;
         Color danger = Color.FromArgb(222, 78, 78);
 
         using (var bgB = new SolidBrush(bg)) g.FillRectangle(bgB, 0, 0, LogicalW, LogicalH);
@@ -1867,7 +1867,7 @@ sealed class StudioWindow : Form
                               : current.Paused ? loc.PausedNote
                               : current.HidePet ? loc.CursorOnlyNote
                               : loc.RunningNote;
-            using (var stB = new SolidBrush(current.HidePet && !current.Paused ? (darkMode ? Color.FromArgb(94, 234, 212) : teal) : muted))
+            using (var stB = new SolidBrush(current.HidePet && !current.Paused ? tealText : muted))
                 g.DrawString(statusLine, subFont, stB, new RectangleF(lx, stageR.Bottom + 34, lwPane, 18), fmtC);
 
             // 2x2 Quick Chips: Wash | Play Toy | 3 Swats | 3D Bones
@@ -1881,7 +1881,7 @@ sealed class StudioWindow : Form
                 bool hov = IsHover(isBones ? "showBones" : "quick", isBones ? 0 : i);
                 Color cFill = active ? teal : hov ? (isBones ? tealSoft : accentSoft) : card;
                 Color cBorder = active || (isBones && hov) ? teal : hov ? accent : border;
-                Color cInk = active ? tealInk : hov ? (isBones ? (darkMode ? Color.FromArgb(94, 234, 212) : teal) : accentText) : ink;
+                Color cInk = active ? tealInk : hov ? (isBones ? tealText : accentText) : ink;
                 FillRound(g, cr, 10f, cFill, cBorder, active ? 1.4f : 1.1f);
                 using (var cb = new SolidBrush(cInk))
                     g.DrawString(loc.QuickChips[i], chipFont, cb, cr, fmtC);
@@ -2091,7 +2091,7 @@ sealed class StudioWindow : Form
                 float dx = randR.X + 15f, dy = randR.Y + 10.5f;
                 Color dCol = rHov ? accentText : muted;
                 using (var dp = new Pen(dCol, 1.35f))
-                using (var dr = RoundedRect(new RectangleF(dx - 5.2f, dy - 5.2f, 10.4f, 10.4f), 2.4f))
+                using (var dr = SnipIcons.CreateRoundedRectPath(new RectangleF(dx - 5.2f, dy - 5.2f, 10.4f, 10.4f), 2.4f))
                     g.DrawPath(dp, dr);
                 using (var db = new SolidBrush(dCol))
                 {
@@ -2180,96 +2180,17 @@ sealed class StudioWindow : Form
                 // Row 3 (y+83..104, h=21): Fur label + Reset + 6 swatches + custom picker
                 float rowFurY = lookCard.Y + 83f;
                 g.DrawString(loc.LookFurLabel, tinyFont, mutedB, new RectangleF(lookCard.X + 12f, rowFurY, 64f, 21f), fmtL);
-                var furResR = new RectangleF(lookCard.X + 80f, rowFurY, 52f, 20f);
-                bool furDef = current.CustomFurRgb < 0;
-                bool frHov = IsHover("furReset", 0);
-                FillRound(g, furResR, 6.5f, furDef ? accentSoft : frHov ? cardHover : stagePane, furDef || frHov ? accent : border, furDef ? 1.3f : 1f);
-                using (var fb = new SolidBrush(furDef ? accentText : ink))
-                    g.DrawString(loc.LookResetBtn, tinyFont, fb, furResR, fmtC);
-                if (recordZones) AddZone(new RectangleF(furResR.X, rowFurY - 2f, furResR.Width, 24f), "furReset", 0);
-
-                float fswX = furResR.Right + 10f;
-                bool furMatchedPreset = false;
-                for (int i = 0; i < FurSwatches.Length; i++)
-                {
-                    var swR = new RectangleF(fswX + i * 26f, rowFurY, 20f, 20f);
-                    bool sel = !furDef && current.CustomFurRgb == FurSwatches[i];
-                    if (sel) furMatchedPreset = true;
-                    bool hov = IsHover("furSwatch", i);
-                    int rgb = FurSwatches[i];
-                    Color sc = Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
-                    int swLuma = ((rgb >> 16) & 255) * 3 + ((rgb >> 8) & 255) * 6 + (rgb & 255);
-                    Color swBorder = sel ? accent : hov ? ink : (darkMode && swLuma < 750) ? Color.FromArgb(132, 126, 148) : (!darkMode && swLuma > 2250) ? Color.FromArgb(182, 174, 164) : border;
-                    using (var sb = new SolidBrush(sc)) g.FillEllipse(sb, swR.X + 2.5f, swR.Y + 2.5f, 15f, 15f);
-                    using (var sp = new Pen(swBorder, sel ? 1.9f : 1.1f))
-                        g.DrawEllipse(sp, swR.X + 1f, swR.Y + 1f, 18f, 18f);
-                    if (recordZones) AddZone(new RectangleF(swR.X - 2f, rowFurY - 2f, 24f, 24f), "furSwatch", i);
-                }
-                var furPickR = new RectangleF(fswX + FurSwatches.Length * 26f + 6f, rowFurY, 34f, 20f);
-                DrawColorWheelButton(g, furPickR, current.CustomFurRgb, !furDef && !furMatchedPreset, IsHover("furPicker", 0), stagePane, cardHover, border, accent);
-                if (recordZones) AddZone(new RectangleF(furPickR.X, rowFurY - 2f, furPickR.Width, 24f), "furPicker", 0);
+                DrawSwatchRow(g, tone, "fur", loc.LookResetBtn, current.CustomFurRgb, FurSwatches, new RectangleF(lookCard.X + 80f, rowFurY, 52f, 20f), rowFurY, recordZones);
 
                 // Row 4 (y+107..128, h=21): Mark label + Reset + 6 swatches + custom picker
                 float rowMarkY = lookCard.Y + 107f;
                 g.DrawString(loc.LookMarkLabel, tinyFont, mutedB, new RectangleF(lookCard.X + 12f, rowMarkY, 64f, 21f), fmtL);
-                var markResR = new RectangleF(lookCard.X + 80f, rowMarkY, 52f, 20f);
-                bool markDef = current.CustomMarkRgb < 0;
-                bool mrHov = IsHover("markReset", 0);
-                FillRound(g, markResR, 6.5f, markDef ? accentSoft : mrHov ? cardHover : stagePane, markDef || mrHov ? accent : border, markDef ? 1.3f : 1f);
-                using (var mb = new SolidBrush(markDef ? accentText : ink))
-                    g.DrawString(loc.LookResetBtn, tinyFont, mb, markResR, fmtC);
-                if (recordZones) AddZone(new RectangleF(markResR.X, rowMarkY - 2f, markResR.Width, 24f), "markReset", 0);
-
-                float mswX = markResR.Right + 10f;
-                bool markMatchedPreset = false;
-                for (int i = 0; i < MarkSwatches.Length; i++)
-                {
-                    var swR = new RectangleF(mswX + i * 26f, rowMarkY, 20f, 20f);
-                    bool sel = !markDef && current.CustomMarkRgb == MarkSwatches[i];
-                    if (sel) markMatchedPreset = true;
-                    bool hov = IsHover("markSwatch", i);
-                    int rgb = MarkSwatches[i];
-                    Color sc = Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
-                    int swLuma = ((rgb >> 16) & 255) * 3 + ((rgb >> 8) & 255) * 6 + (rgb & 255);
-                    Color swBorder = sel ? accent : hov ? ink : (darkMode && swLuma < 750) ? Color.FromArgb(132, 126, 148) : border;
-                    using (var sb = new SolidBrush(sc)) g.FillEllipse(sb, swR.X + 2.5f, swR.Y + 2.5f, 15f, 15f);
-                    using (var sp = new Pen(swBorder, sel ? 1.9f : 1.1f))
-                        g.DrawEllipse(sp, swR.X + 1f, swR.Y + 1f, 18f, 18f);
-                    if (recordZones) AddZone(new RectangleF(swR.X - 2f, rowMarkY - 2f, 24f, 24f), "markSwatch", i);
-                }
-                var markPickR = new RectangleF(mswX + MarkSwatches.Length * 26f + 6f, rowMarkY, 34f, 20f);
-                DrawColorWheelButton(g, markPickR, current.CustomMarkRgb, !markDef && !markMatchedPreset, IsHover("markPicker", 0), stagePane, cardHover, border, accent);
-                if (recordZones) AddZone(new RectangleF(markPickR.X, rowMarkY - 2f, markPickR.Width, 24f), "markPicker", 0);
+                DrawSwatchRow(g, tone, "mark", loc.LookResetBtn, current.CustomMarkRgb, MarkSwatches, new RectangleF(lookCard.X + 80f, rowMarkY, 52f, 20f), rowMarkY, recordZones);
 
                 // Row 5 (y+131..152, h=21): Eyes label + Reset + 4 swatches + custom picker
                 float rowEyeY = lookCard.Y + 131f;
                 g.DrawString(loc.LookEyeLabel, tinyFont, mutedB, new RectangleF(lookCard.X + 12f, rowEyeY, 64f, 21f), fmtL);
-                var eyeResR = new RectangleF(lookCard.X + 80f, rowEyeY, 52f, 20f);
-                bool eyeDef = current.CustomEyeRgb < 0;
-                bool erHov = IsHover("eyeReset", 0);
-                FillRound(g, eyeResR, 6.5f, eyeDef ? accentSoft : erHov ? cardHover : stagePane, eyeDef || erHov ? accent : border, eyeDef ? 1.3f : 1f);
-                using (var eb = new SolidBrush(eyeDef ? accentText : ink))
-                    g.DrawString(loc.LookResetBtn, tinyFont, eb, eyeResR, fmtC);
-                if (recordZones) AddZone(new RectangleF(eyeResR.X, rowEyeY - 2f, eyeResR.Width, 24f), "eyeReset", 0);
-
-                float eswX = eyeResR.Right + 10f;
-                bool eyeMatchedPreset = false;
-                for (int i = 0; i < EyeSwatches.Length; i++)
-                {
-                    var swR = new RectangleF(eswX + i * 26f, rowEyeY, 20f, 20f);
-                    bool sel = !eyeDef && current.CustomEyeRgb == EyeSwatches[i];
-                    if (sel) eyeMatchedPreset = true;
-                    bool hov = IsHover("eyeSwatch", i);
-                    int rgb = EyeSwatches[i];
-                    Color sc = Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
-                    using (var sb = new SolidBrush(sc)) g.FillEllipse(sb, swR.X + 2.5f, swR.Y + 2.5f, 15f, 15f);
-                    using (var sp = new Pen(sel ? accent : hov ? ink : border, sel ? 1.9f : 1.1f))
-                        g.DrawEllipse(sp, swR.X + 1f, swR.Y + 1f, 18f, 18f);
-                    if (recordZones) AddZone(new RectangleF(swR.X - 2f, rowEyeY - 2f, 24f, 24f), "eyeSwatch", i);
-                }
-                var eyePickR = new RectangleF(eswX + EyeSwatches.Length * 26f + 6f, rowEyeY, 34f, 20f);
-                DrawColorWheelButton(g, eyePickR, current.CustomEyeRgb, !eyeDef && !eyeMatchedPreset, IsHover("eyePicker", 0), stagePane, cardHover, border, accent);
-                if (recordZones) AddZone(new RectangleF(eyePickR.X, rowEyeY - 2f, eyePickR.Width, 24f), "eyePicker", 0);
+                DrawSwatchRow(g, tone, "eye", loc.LookResetBtn, current.CustomEyeRgb, EyeSwatches, new RectangleF(lookCard.X + 80f, rowEyeY, 52f, 20f), rowEyeY, recordZones);
             }
             else if (activeTab == 1)
             {
@@ -2345,7 +2266,7 @@ sealed class StudioWindow : Form
                 float ix = impR.X + 18, iy = impR.Y + 18f;
                 Color iCol = iHov ? accentText : muted;
                 using (var ip = new Pen(iCol, 1.5f) { StartCap = LineCap.Round, LineJoin = LineJoin.Round })
-                using (var ir = RoundedRect(new RectangleF(ix - 6.5f, iy - 5f, 13, 10), 2.5f))
+                using (var ir = SnipIcons.CreateRoundedRectPath(new RectangleF(ix - 6.5f, iy - 5f, 13, 10), 2.5f))
                 {
                     g.DrawPath(ip, ir);
                     g.DrawLine(ip, ix, iy + 2.2f, ix, iy - 2.2f);
@@ -2359,7 +2280,7 @@ sealed class StudioWindow : Form
                 var advR = new RectangleF(impR.Right + 8f, impY, rw - 218f, 36f);
                 bool aHov = IsHover("cursorAdvanced", 0);
                 FillRound(g, advR, 10f, aHov ? tealSoft : stagePane, aHov ? teal : border, aHov ? 1.4f : 1.05f);
-                using (var tb = new SolidBrush(aHov ? (darkMode ? Color.FromArgb(94, 234, 212) : teal) : ink))
+                using (var tb = new SolidBrush(aHov ? tealText : ink))
                     g.DrawString(loc.CursorAdvancedBtn, chipFont, tb, new RectangleF(advR.X + 8, advR.Y, advR.Width - 16, 36f), fmtC);
                 if (recordZones) AddZone(advR, "cursorAdvanced", 0);
 
@@ -2368,34 +2289,8 @@ sealed class StudioWindow : Form
                 FillRound(g, markerBar, 10f, card, border, 1.05f);
                 g.DrawString(loc.MarkerStyleLabel, tinyFont, mutedB, new RectangleF(markerBar.X + 10, markerBar.Y, 72, 32), fmtL);
 
-                var mkResR = new RectangleF(markerBar.X + 84, markerBar.Y + 5, 44, 22);
-                bool mkDef = current.MarkerRgb < 0;
-                bool mrHov = IsHover("markerReset", 0);
-                FillRound(g, mkResR, 6.5f, mkDef ? accentSoft : mrHov ? cardHover : stagePane, mkDef || mrHov ? accent : border, mkDef ? 1.3f : 1f);
-                using (var mb = new SolidBrush(mkDef ? accentText : ink))
-                    g.DrawString(loc.LookResetBtn, tinyFont, mb, mkResR, fmtC);
-                if (recordZones) AddZone(new RectangleF(mkResR.X, markerBar.Y + 4f, mkResR.Width, 24f), "markerReset", 0);
-
-                float mswX = mkResR.Right + 8;
-                bool mkMatchedPreset = false;
-                for (int i = 0; i < MarkerSwatches.Length; i++)
-                {
-                    var swR = new RectangleF(mswX + i * 24f, markerBar.Y + 6, 20, 20);
-                    bool sel = !mkDef && current.MarkerRgb == MarkerSwatches[i];
-                    if (sel) mkMatchedPreset = true;
-                    bool hov = IsHover("markerSwatch", i);
-                    int rgb = MarkerSwatches[i];
-                    Color sc = Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
-                    int swLuma = ((rgb >> 16) & 255) * 3 + ((rgb >> 8) & 255) * 6 + (rgb & 255);
-                    Color swBorder = sel ? accent : hov ? ink : (darkMode && swLuma < 750) ? Color.FromArgb(132, 126, 148) : border;
-                    using (var sb = new SolidBrush(sc)) g.FillEllipse(sb, swR.X + 2.5f, swR.Y + 2.5f, 15, 15);
-                    using (var sp = new Pen(swBorder, sel ? 1.9f : 1.1f))
-                        g.DrawEllipse(sp, swR.X + 1, swR.Y + 1, 18, 18);
-                    if (recordZones) AddZone(new RectangleF(swR.X - 2f, markerBar.Y + 4f, 24f, 24f), "markerSwatch", i);
-                }
-                var mkPickR = new RectangleF(mswX + MarkerSwatches.Length * 24f + 4, markerBar.Y + 5, 28, 22);
-                DrawColorWheelButton(g, mkPickR, current.MarkerRgb, !mkDef && !mkMatchedPreset, IsHover("markerPicker", 0), stagePane, cardHover, border, accent);
-                if (recordZones) AddZone(new RectangleF(mkPickR.X, markerBar.Y + 4f, mkPickR.Width, 24f), "markerPicker", 0);
+                DrawSwatches(g, tone, "marker", loc.LookResetBtn, current.MarkerRgb, MarkerSwatches, new RectangleF(markerBar.X + 84, markerBar.Y + 5, 44, 22),
+                    markerBar.Y + 6, 8f, 24f, new SizeF(28, 22), 4f, recordZones);
 
                 var mkSzBar = new RectangleF(markerBar.Right - 102, markerBar.Y + 5, 92, 22);
                 FillRound(g, mkSzBar, 7f, stagePane, border, 1f);
@@ -2424,10 +2319,7 @@ sealed class StudioWindow : Form
                     g.DrawArc(ringArc, fpCard.X + 16, fpCard.Y + 10, 18, 18, -60, 210);
                 }
                 g.DrawString(loc.FullCursorPackLabel, chipFont, inkB, new RectangleF(fpCard.X + 46, fpCard.Y, fpCard.Width - 104, fpCard.Height), fmtL);
-                var fpTog = new RectangleF(fpCard.Right - 50, fpCard.Y + 8, 38, 22);
-                FillRound(g, fpTog, 11f, current.FullCursorPack ? accent : border, Color.Transparent, 0);
-                float fpKnob = current.FullCursorPack ? fpTog.Right - 19 : fpTog.X + 3;
-                using (var kb = new SolidBrush(Color.White)) g.FillEllipse(kb, fpKnob, fpTog.Y + 3, 16, 16);
+                DrawSwitch(g, fpCard, current.FullCursorPack, accent, border);
                 if (recordZones) AddZone(fpCard, "fullCursorPack", 0);
 
                 // 7. Cursor-Only Toggle Card (540..578, h=38)
@@ -2438,10 +2330,7 @@ sealed class StudioWindow : Form
                 int hpIconToy = current.CursorToy == CursorToys.Default ? CursorToys.Fish : current.CursorToy;
                 CursorToys.DrawToyIcon(g, new RectangleF(hpCard.X + 12, hpCard.Y + 6, 26f, 26f), hpIconToy, current.Coat, darkMode, customThumb, false, hpIconToy == CursorToys.PawPrint ? effMarkerRgb : current.MarkerRgb, current.MarkerSizeStep);
                 g.DrawString(loc.CursorOnlyToggle, chipFont, inkB, new RectangleF(hpCard.X + 46, hpCard.Y, hpCard.Width - 104, hpCard.Height), fmtL);
-                var hpTog = new RectangleF(hpCard.Right - 50, hpCard.Y + 8, 38, 22);
-                FillRound(g, hpTog, 11f, current.HidePet ? teal : border, Color.Transparent, 0);
-                float hpKnob = current.HidePet ? hpTog.Right - 19 : hpTog.X + 3;
-                using (var kb = new SolidBrush(Color.White)) g.FillEllipse(kb, hpKnob, hpTog.Y + 3, 16, 16);
+                DrawSwitch(g, hpCard, current.HidePet, teal, border);
                 if (recordZones) AddZone(hpCard, "hidePetCard", 0);
 
                 // 8. 3 Bottom Toggles (586..628, h=42): Laser Trail | Toy Reaction | Safe Click Spot
@@ -2520,7 +2409,7 @@ sealed class StudioWindow : Form
                     bool allOn = (current.ReactionMask & ReactionFlags.All) == ReactionFlags.All;
                     bool eaHov = IsHover("reactionsReset", 0);
                     FillRound(g, enAllR, 11f, eaHov ? tealSoft : card, eaHov ? teal : border, eaHov ? 1.4f : 1.05f);
-                    using (var eb = new SolidBrush(allOn ? muted : (eaHov ? (darkMode ? Color.FromArgb(94, 234, 212) : teal) : ink)))
+                    using (var eb = new SolidBrush(allOn ? muted : (eaHov ? tealText : ink)))
                         g.DrawString(loc.ReactionsResetBtn, btnFont, eb, enAllR, fmtC);
                     if (recordZones) AddZone(enAllR, "reactionsReset", 0);
 
@@ -2885,7 +2774,7 @@ sealed class StudioWindow : Form
                 var shelfR = new RectangleF(rx + 12 + hw + 8, cy + 78, hw, 42);
                 bool sHov = IsHover("toolShelf", 0);
                 FillRound(g, shelfR, 11f, sHov ? tealSoft : stagePane, sHov ? teal : border, 1.1f);
-                using (var sb = new SolidBrush(sHov ? (darkMode ? Color.FromArgb(94, 234, 212) : teal) : ink))
+                using (var sb = new SolidBrush(sHov ? tealText : ink))
                     g.DrawString(loc.ToolDropShelf, chipFont, sb, shelfR, fmtC);
                 if (recordZones) AddZone(shelfR, "toolShelf", 0);
 
@@ -2914,7 +2803,7 @@ sealed class StudioWindow : Form
                     var br = new RectangleF(rx + 12 + i * (bw4 + 6), cy + 78, bw4, 38);
                     bool hov = IsHover(b3Tags[i], 0);
                     FillRound(g, br, 10f, b3On[i] ? teal : hov ? tealSoft : stagePane, b3On[i] || hov ? teal : border, b3On[i] ? 1.4f : 1f);
-                    using (var tb = new SolidBrush(b3On[i] ? tealInk : hov ? (darkMode ? Color.FromArgb(94, 234, 212) : teal) : ink))
+                    using (var tb = new SolidBrush(b3On[i] ? tealInk : hov ? tealText : ink))
                         g.DrawString(b3Lbls[i], chipFont, tb, br, fmtC);
                     if (recordZones) AddZone(br, b3Tags[i], 0);
                 }
@@ -2962,7 +2851,7 @@ sealed class StudioWindow : Form
                 var impR = new RectangleF(rx + 12 + hw + 8, cy + 160, hw, 36);
                 bool iHov = IsHover("toolImpPack", 0);
                 FillRound(g, impR, 10f, iHov ? tealSoft : stagePane, iHov ? teal : border, 1f);
-                using (var tb = new SolidBrush(iHov ? (darkMode ? Color.FromArgb(94, 234, 212) : teal) : ink)) g.DrawString(loc.ToolImportPack, chipFont, tb, impR, fmtC);
+                using (var tb = new SolidBrush(iHov ? tealText : ink)) g.DrawString(loc.ToolImportPack, chipFont, tb, impR, fmtC);
                 if (recordZones) AddZone(impR, "toolImpPack", 0);
 
                 // Daily Stats Footer
@@ -2999,29 +2888,7 @@ sealed class StudioWindow : Form
                     var wiseCard = new RectangleF(rx, bodyY, rw, 250f);
                     FillRound(g, wiseCard, 12f, card, border, 1.05f);
 
-                    const string wiseTitle = "Donate via Wise / Remitly";
-                    float wiseTitleW = g.MeasureString(wiseTitle, secFont).Width;
-                    g.DrawString(wiseTitle, secFont, inkB, new RectangleF(wiseCard.X + 14, wiseCard.Y + 9, wiseTitleW + 6, 24), fmtL);
-                    var vndPill = new RectangleF(wiseCard.X + 14 + wiseTitleW + 8, wiseCard.Y + 12, 38, 18);
-                    FillRound(g, vndPill, 9f, accentSoft, Color.Transparent, 0);
-                    using (var vb = new SolidBrush(accentText))
-                        g.DrawString("VND", tinyFont, vb, vndPill, fmtC);
-
-                    bool allCopied = copiedDonateKey == "wiseAll";
-                    bool allHov = IsHover("donateCopyAll", 0);
-                    string allTxt = allCopied ? loc.DonateCopied : loc.DonateCopyAll;
-                    float allTxtW = g.MeasureString(allTxt, tinyFont).Width;
-                    float allBtnW = Math.Max(104f, Math.Min(132f, allTxtW + 34f));
-                    var copyAllR = new RectangleF(wiseCard.Right - 12f - allBtnW, wiseCard.Y + 8, allBtnW, 26);
-                    FillRound(g, copyAllR, 8f, allCopied ? okCol : allHov ? Color.FromArgb(228, accent) : accent, Color.Transparent, 0);
-                    Color allFg = allCopied ? Color.White : accentInk;
-                    float allGroupW = 14f + allTxtW;
-                    float allStartX = copyAllR.X + Math.Max(7f, (copyAllR.Width - allGroupW) * 0.5f);
-                    if (allCopied) DrawCheckIcon(g, allStartX + 4.5f, copyAllR.Y + 13f, allFg);
-                    else DrawCopyIcon(g, allStartX + 4.5f, copyAllR.Y + 13f, allFg);
-                    using (var ab = new SolidBrush(allFg))
-                        g.DrawString(allTxt, tinyFont, ab, new RectangleF(allStartX + 14f, copyAllR.Y, copyAllR.Right - (allStartX + 14f) - 4f, copyAllR.Height), fmtL);
-                    if (recordZones) AddZone(copyAllR, "donateCopyAll", 0);
+                    DrawDonateHeader(g, tone, loc, wiseCard, "Donate via Wise / Remitly", "VND", 38, "wiseAll", 0, okCol, recordZones);
 
                     float ry = wiseCard.Y + 42f;
                     const float rowH = 40f;
@@ -3029,23 +2896,7 @@ sealed class StudioWindow : Form
                     {
                         DonateInfo.FieldRow row = DonateInfo.WiseRows[i];
                         var rr = new RectangleF(wiseCard.X + 8, ry, rw - 16, rowH);
-                        bool isDone = copiedDonateKey == ("wise_" + i);
-                        bool rHov = IsHover("donateWiseRow", i);
-                        using (var divP = new Pen(border, 1f))
-                            g.DrawLine(divP, wiseCard.X + 12, ry, wiseCard.Right - 12, ry);
-                        if (isDone || rHov)
-                            FillRound(g, new RectangleF(rr.X, rr.Y + 2, rr.Width, rr.Height - 4), 7f, isDone ? okSoft : cardHover, Color.Transparent, 0);
-
-                        g.DrawString(row.Label, noteFont, mutedB, new RectangleF(rr.X + 6, rr.Y, 158, rr.Height), fmtL);
-                        Font valFont = row.Monospace ? monoFont : chipFont;
-                        Color valCol = isDone ? okCol : row.Accent ? accentText : ink;
-                        using (var vb = new SolidBrush(valCol))
-                            g.DrawString(row.Value, valFont, vb, new RectangleF(rr.X + 168, rr.Y, rr.Width - 216, rr.Height), fmtL);
-
-                        var btnR = new RectangleF(rr.Right - 36, rr.Y + 8, 28, 24);
-                        FillRound(g, btnR, 6f, isDone ? okSoft : rHov ? card : stagePane, isDone ? okCol : rHov ? accent : border, 1f);
-                        if (isDone) DrawCheckIcon(g, btnR.X + btnR.Width * 0.5f, btnR.Y + btnR.Height * 0.5f, okCol);
-                        else DrawCopyIcon(g, btnR.X + btnR.Width * 0.5f, btnR.Y + btnR.Height * 0.5f, rHov ? accentText : muted);
+                        DrawDonateRow(g, tone, row, rr, 158, 216, "donateWiseRow", i, copiedDonateKey == "wise_" + i, okCol, okSoft);
                         if (recordZones) AddZone(rr, "donateWiseRow", i);
                         ry += rowH;
                     }
@@ -3087,26 +2938,16 @@ sealed class StudioWindow : Form
                     FillRound(g, cpAcctR, 8f, acctDone ? okSoft : acctHov ? accentSoft : stagePane, acctDone ? okCol : acctHov ? accent : border, 1.05f);
                     Color acctFg = acctDone ? okCol : acctHov ? accentText : ink;
                     string acctTxt = acctDone ? loc.DonateCopied : loc.DonateCopyAcct;
-                    float acctTxtW = Math.Min(cpAcctR.Width - 26f, g.MeasureString(acctTxt, tinyFont).Width);
-                    float acctStartX = cpAcctR.X + Math.Max(7f, (cpAcctR.Width - (15f + acctTxtW)) * 0.5f);
-                    if (acctDone) DrawCheckIcon(g, acctStartX + 4.5f, cpAcctR.Y + 16f, acctFg);
-                    else DrawCopyIcon(g, acctStartX + 4.5f, cpAcctR.Y + 16f, acctFg);
-                    using (var tb = new SolidBrush(acctFg))
-                        g.DrawString(acctTxt, tinyFont, tb, new RectangleF(acctStartX + 15f, cpAcctR.Y, cpAcctR.Right - (acctStartX + 15f) - 4f, cpAcctR.Height), fmtL);
+                    DrawIconLabel(g, cpAcctR, acctTxt, 15f, acctFg, acctDone ? (IconDrawing)DrawCheckIcon : DrawCopyIcon);
                     if (recordZones) AddZone(cpAcctR, "donateCopyAcct", 0);
 
                     var svQrR = new RectangleF(cpAcctR.Right + 8f, qrMeta.Bottom + 10, qbW, 32);
                     bool svDone = copiedDonateKey == "saveQr";
                     bool svHov = IsHover("donateSaveQr", 0);
                     FillRound(g, svQrR, 8f, svDone ? okSoft : svHov ? tealSoft : stagePane, svDone ? okCol : svHov ? teal : border, 1.05f);
-                    Color svFg = svDone ? okCol : svHov ? (darkMode ? Color.FromArgb(94, 234, 212) : teal) : ink;
+                    Color svFg = svDone ? okCol : svHov ? tealText : ink;
                     string svTxt = svDone ? "PNG ✓" : loc.DonateSaveQr;
-                    float svTxtW = Math.Min(svQrR.Width - 26f, g.MeasureString(svTxt, tinyFont).Width);
-                    float svStartX = svQrR.X + Math.Max(7f, (svQrR.Width - (15f + svTxtW)) * 0.5f);
-                    if (svDone) DrawCheckIcon(g, svStartX + 4.5f, svQrR.Y + 16f, svFg);
-                    else DrawDownloadIcon(g, svStartX + 4.5f, svQrR.Y + 16f, svFg);
-                    using (var tb = new SolidBrush(svFg))
-                        g.DrawString(svTxt, tinyFont, tb, new RectangleF(svStartX + 15f, svQrR.Y, svQrR.Right - (svStartX + 15f) - 4f, svQrR.Height), fmtL);
+                    DrawIconLabel(g, svQrR, svTxt, 15f, svFg, svDone ? (IconDrawing)DrawCheckIcon : DrawDownloadIcon);
                     if (recordZones) AddZone(svQrR, "donateSaveQr", 0);
                 }
                 else
@@ -3115,29 +2956,7 @@ sealed class StudioWindow : Form
                     var swiftCard = new RectangleF(rx, bodyY, rw, 404f);
                     FillRound(g, swiftCard, 12f, card, border, 1.05f);
 
-                    const string swiftTitle = "SWIFT International Wire";
-                    float swiftTitleW = g.MeasureString(swiftTitle, secFont).Width;
-                    g.DrawString(swiftTitle, secFont, inkB, new RectangleF(swiftCard.X + 14, swiftCard.Y + 9, swiftTitleW + 6, 24), fmtL);
-                    var bicPill = new RectangleF(swiftCard.X + 14 + swiftTitleW + 8, swiftCard.Y + 12, 72, 18);
-                    FillRound(g, bicPill, 9f, accentSoft, Color.Transparent, 0);
-                    using (var bb = new SolidBrush(accentText))
-                        g.DrawString(DonateInfo.SwiftCode, tinyFont, bb, bicPill, fmtC);
-
-                    bool allCopied = copiedDonateKey == "swiftAll";
-                    bool allHov = IsHover("donateCopyAll", 1);
-                    string allTxt = allCopied ? loc.DonateCopied : loc.DonateCopyAll;
-                    float allTxtW = g.MeasureString(allTxt, tinyFont).Width;
-                    float allBtnW = Math.Max(104f, Math.Min(132f, allTxtW + 34f));
-                    var copyAllR = new RectangleF(swiftCard.Right - 12f - allBtnW, swiftCard.Y + 8, allBtnW, 26);
-                    FillRound(g, copyAllR, 8f, allCopied ? okCol : allHov ? Color.FromArgb(228, accent) : accent, Color.Transparent, 0);
-                    Color allFg = allCopied ? Color.White : accentInk;
-                    float allGroupW = 14f + allTxtW;
-                    float allStartX = copyAllR.X + Math.Max(7f, (copyAllR.Width - allGroupW) * 0.5f);
-                    if (allCopied) DrawCheckIcon(g, allStartX + 4.5f, copyAllR.Y + 13f, allFg);
-                    else DrawCopyIcon(g, allStartX + 4.5f, copyAllR.Y + 13f, allFg);
-                    using (var ab = new SolidBrush(allFg))
-                        g.DrawString(allTxt, tinyFont, ab, new RectangleF(allStartX + 14f, copyAllR.Y, copyAllR.Right - (allStartX + 14f) - 4f, copyAllR.Height), fmtL);
-                    if (recordZones) AddZone(copyAllR, "donateCopyAll", 1);
+                    DrawDonateHeader(g, tone, loc, swiftCard, "SWIFT International Wire", DonateInfo.SwiftCode, 72, "swiftAll", 1, okCol, recordZones);
 
                     float ry = swiftCard.Y + 42f;
                     for (int i = 0; i < DonateInfo.SwiftRows.Length; i++)
@@ -3145,23 +2964,7 @@ sealed class StudioWindow : Form
                         DonateInfo.FieldRow row = DonateInfo.SwiftRows[i];
                         float rowH = row.MultiLine ? 56f : 42f;
                         var rr = new RectangleF(swiftCard.X + 8, ry, rw - 16, rowH);
-                        bool isDone = copiedDonateKey == ("swift_" + i);
-                        bool rHov = IsHover("donateSwiftRow", i);
-                        using (var divP = new Pen(border, 1f))
-                            g.DrawLine(divP, swiftCard.X + 12, ry, swiftCard.Right - 12, ry);
-                        if (isDone || rHov)
-                            FillRound(g, new RectangleF(rr.X, rr.Y + 2, rr.Width, rr.Height - 4), 7f, isDone ? okSoft : cardHover, Color.Transparent, 0);
-
-                        g.DrawString(row.Label, noteFont, mutedB, new RectangleF(rr.X + 6, rr.Y, 134, rr.Height), fmtL);
-                        Font valFont = row.Monospace ? monoFont : chipFont;
-                        Color valCol = isDone ? okCol : row.Accent ? accentText : ink;
-                        using (var vb = new SolidBrush(valCol))
-                            g.DrawString(row.Value, valFont, vb, new RectangleF(rr.X + 144, rr.Y + 2, rr.Width - 190, rr.Height - 4), row.MultiLine ? fmtWrap : fmtL);
-
-                        var btnR = new RectangleF(rr.Right - 36, rr.Y + (rowH - 24f) * 0.5f, 28, 24);
-                        FillRound(g, btnR, 6f, isDone ? okSoft : rHov ? card : stagePane, isDone ? okCol : rHov ? accent : border, 1f);
-                        if (isDone) DrawCheckIcon(g, btnR.X + btnR.Width * 0.5f, btnR.Y + btnR.Height * 0.5f, okCol);
-                        else DrawCopyIcon(g, btnR.X + btnR.Width * 0.5f, btnR.Y + btnR.Height * 0.5f, rHov ? accentText : muted);
+                        DrawDonateRow(g, tone, row, rr, 134, 190, "donateSwiftRow", i, copiedDonateKey == "swift_" + i, okCol, okSoft);
                         if (recordZones) AddZone(rr, "donateSwiftRow", i);
                         ry += rowH;
                     }
@@ -3208,20 +3011,19 @@ sealed class StudioWindow : Form
         DrawVariantStripContents(e.Graphics);
         if (dragDropHover)
         {
-            Color bg, titleBg, stagePane, card, cardHover, border, accent, accentSoft, accentInk, accentText, teal, tealSoft, tealInk, ink, muted;
-            GetThemeColors(dark, current.Theme, out bg, out titleBg, out stagePane, out card, out cardHover, out border, out accent, out accentSoft, out accentInk, out accentText, out teal, out tealSoft, out tealInk, out ink, out muted);
-            using (var veil = new SolidBrush(Color.FromArgb(dark ? 115 : 95, bg)))
+            var tone = new StudioColors(dark, current.Theme);
+            using (var veil = new SolidBrush(Color.FromArgb(dark ? 115 : 95, tone.Bg)))
                 e.Graphics.FillRectangle(veil, 0, 0, LogicalW, LogicalH);
-            using (var dashPen = new Pen(accent, 3f) { DashStyle = DashStyle.Dash })
-            using (var path = RoundedRect(new RectangleF(10f, 10f, LogicalW - 20f, LogicalH - 20f), 16f))
+            using (var dashPen = new Pen(tone.Accent, 3f) { DashStyle = DashStyle.Dash })
+            using (var path = SnipIcons.CreateRoundedRectPath(new RectangleF(10f, 10f, LogicalW - 20f, LogicalH - 20f), 16f))
                 e.Graphics.DrawPath(dashPen, path);
             Locale loc = Locale.Get(current.Lang);
             EnsureFonts(loc.FontFamily ?? "Segoe UI");
             string msg = loc.DropPackOverlay;
             float pw = Math.Max(260f, e.Graphics.MeasureString(msg, nameFont).Width + 48f);
             var pill = new RectangleF((LogicalW - pw) * 0.5f, (LogicalH - 52f) * 0.5f, pw, 52f);
-            FillRound(e.Graphics, pill, 16f, accent, Color.White, 2f);
-            using (var tb = new SolidBrush(accentInk))
+            FillRound(e.Graphics, pill, 16f, tone.Accent, Color.White, 2f);
+            using (var tb = new SolidBrush(tone.AccentInk))
                 e.Graphics.DrawString(msg, nameFont, tb, pill, fmtC);
         }
     }

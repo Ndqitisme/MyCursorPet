@@ -5,16 +5,15 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-// Stage 2 (Audited & Hardened — Items 10-12): Presentation, Teaching & Recording Suite
+// Presentation, Teaching & Recording Suite
 // - Live Screen Draw (per-pixel alpha UpdateLayeredWindow, single-step Clear Undo, cached GDI, stroke HUD)
 // - Spotlight Overlay (dirty-bbox partial pixel update, verified DIB error guards, WM_NCDESTROY safe)
 // - Live Magnifier Lens (Format32bppRgb, OBS/Zoom visible via smart non-overlapping offset, cached GDI+)
 // - Presentation HUD (zero-GC static arrays, AltGr password-safe filter, static-pill skip, multi-monitor ripples)
 
-// ===================== ITEM 10: LIVE SCREEN DRAW OVERLAY =====================
+// ===================== LIVE SCREEN DRAW OVERLAY =====================
 sealed class LiveScreenDrawOverlay : Form
 {
     static readonly Color[] Colors =
@@ -43,8 +42,7 @@ sealed class LiveScreenDrawOverlay : Form
     double lastRedrawMs = -100;
     bool hasShown;
 
-    IntPtr dc, dib, prevObj;
-    Bitmap surface;
+    readonly LayeredSurface surface = new LayeredSurface();
     struct Btn { public Rectangle Rect; public string Tag; public int Id; }
     readonly List<Btn> btns = new List<Btn>();
     Rectangle barRect;
@@ -71,7 +69,7 @@ sealed class LiveScreenDrawOverlay : Form
         Cursor = Cursors.Cross;
         Text = "MyCursorPet Live Screen Draw";
 
-        AllocateSurface(monBounds.Width, monBounds.Height);
+        surface.Allocate(monBounds.Width, monBounds.Height);
         Shown += delegate { hasShown = true; Bounds = monBounds; Redraw(true); Activate(); };
     }
 
@@ -89,7 +87,7 @@ sealed class LiveScreenDrawOverlay : Form
     {
         base.OnHandleCreated(e);
         DesktopSense.HardenLayeredHwnd(Handle);
-        if (surface != null) Redraw(true);
+        if (surface.Dc != IntPtr.Zero) Redraw(true);
     }
 
     protected override void WndProc(ref Message m)
@@ -98,56 +96,15 @@ sealed class LiveScreenDrawOverlay : Form
         base.WndProc(ref m);
     }
 
-    void AllocateSurface(int w, int h)
-    {
-        ReleaseSurface();
-        if (w <= 0 || h <= 0) return;
-        IntPtr newDc = Native.CreateCompatibleDC(IntPtr.Zero);
-        if (newDc == IntPtr.Zero) return;
-        var hdr = new Native.Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
-        IntPtr newBits;
-        IntPtr newDib = Native.CreateDIBSection(newDc, ref hdr, 0, out newBits, IntPtr.Zero, 0);
-        if (newDib == IntPtr.Zero || newBits == IntPtr.Zero)
-        {
-            if (newDib != IntPtr.Zero) Native.DeleteObject(newDib);
-            Native.DeleteDC(newDc);
-            return;
-        }
-        IntPtr old = Native.SelectObject(newDc, newDib);
-        try
-        {
-            surface = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, newBits);
-            dc = newDc; dib = newDib; prevObj = old;
-        }
-        catch (Exception)
-        {
-            Native.SelectObject(newDc, old);
-            Native.DeleteObject(newDib);
-            Native.DeleteDC(newDc);
-        }
-    }
-
-    void ReleaseSurface()
-    {
-        if (surface != null) { surface.Dispose(); surface = null; }
-        if (dc != IntPtr.Zero)
-        {
-            Native.SelectObject(dc, prevObj);
-            if (dib != IntPtr.Zero) Native.DeleteObject(dib);
-            Native.DeleteDC(dc);
-            dc = IntPtr.Zero; dib = IntPtr.Zero; prevObj = IntPtr.Zero;
-        }
-    }
-
     void Redraw(bool force)
     {
-        if (surface == null || !IsHandleCreated) return;
+        if (surface.Dc == IntPtr.Zero || !IsHandleCreated) return;
         double nowMs = redrawClock.Elapsed.TotalMilliseconds;
         if (!force && nowMs - lastRedrawMs < 14.0) return;
         lastRedrawMs = nowMs;
 
         bool vi = langId == 0;
-        using (var g = Graphics.FromImage(surface))
+        using (var g = Graphics.FromImage(surface.Picture))
         {
             g.Clear(Color.FromArgb(1, 0, 0, 0));
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -217,11 +174,7 @@ sealed class LiveScreenDrawOverlay : Form
         }
 
         DesktopSense.FlushGdi();
-        var origin = monBounds.Location;
-        var size = monBounds.Size;
-        var src = Point.Empty;
-        var blend = new Native.Blend { opacity = 255, alpha = 1 };
-        if (!Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
+        if (!surface.Present(Handle, monBounds.Location, 255))
         {
             if (Visible && !IsDisposed)
             {
@@ -354,7 +307,7 @@ sealed class LiveScreenDrawOverlay : Form
 
     protected override void Dispose(bool disposing)
     {
-        ReleaseSurface();
+        surface.Release();
         base.Dispose(disposing);
         if (disposing)
         {
@@ -366,18 +319,15 @@ sealed class LiveScreenDrawOverlay : Form
     }
 }
 
-// ===================== ITEM 11A: CURSOR SPOTLIGHT OVERLAY (PARTIAL DIRTY BBOX UPDATE!) =====================
-sealed class SpotlightOverlay : NativeWindow, IDisposable
+// ===================== CURSOR SPOTLIGHT OVERLAY (PARTIAL DIRTY BBOX UPDATE!) =====================
+sealed class SpotlightOverlay : LayeredOverlay
 {
-    const int WM_NCDESTROY = 0x0082;
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
-    IntPtr dc, dib, bits, prevObj;
-    int bufW, bufH;
     Rectangle monBounds, prevSpotRect;
     Point lastCursor = new Point(int.MinValue, int.MinValue);
     int radius = 145;
     int darkAlpha = 165;
-    bool visible, disposed;
+    bool disposed;
     public bool Active { get; private set; }
 
     public SpotlightOverlay()
@@ -386,18 +336,14 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
         timer.Tick += delegate { Step(); };
     }
 
-    protected override void WndProc(ref Message m)
+    protected override void OnWindowLost()
     {
-        if (m.Msg == WM_NCDESTROY)
-        {
-            timer.Stop();
-            Active = false;
-            visible = false;
-            ReleaseSurface();
-        }
-        if (DesktopSense.HandleLayeredWndProc(ref m, Handle, true, delegate { lastCursor = new Point(int.MinValue, int.MinValue); })) return;
-        base.WndProc(ref m);
+        timer.Stop();
+        Active = false;
+        base.OnWindowLost();
     }
+
+    protected override void OnDisplayReset() { lastCursor = new Point(int.MinValue, int.MinValue); }
 
     public void Toggle() { if (Active) Stop(); else Start(); }
     public void AdjustRadius(int delta) { radius = Math.Max(70, Math.Min(340, radius + delta)); lastCursor = new Point(int.MinValue, int.MinValue); }
@@ -412,16 +358,7 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
     public void Start()
     {
         if (disposed) return;
-        if (Handle == IntPtr.Zero)
-        {
-            CreateHandle(new CreateParams
-            {
-                Caption = "MyCursorPet Spotlight",
-                Style = unchecked((int)0x80000000),
-                ExStyle = 0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000
-            });
-            DesktopSense.HardenLayeredHwnd(Handle);
-        }
+        EnsureWindow("MyCursorPet Spotlight");
         Active = true;
         lastCursor = new Point(int.MinValue, int.MinValue);
         Step();
@@ -432,49 +369,21 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
     {
         timer.Stop();
         Active = false;
-        if (visible && Handle != IntPtr.Zero) Native.ShowWindow(Handle, 0);
-        visible = false;
-        ReleaseSurface();
+        HideWindow();
+        surface.Release();
     }
 
     unsafe bool EnsureSurface(int w, int h)
     {
-        if (w <= 0 || h <= 0) return false;
-        if (w == bufW && h == bufH && dc != IntPtr.Zero && bits != IntPtr.Zero) return true;
-        ReleaseSurface();
-        IntPtr newDc = Native.CreateCompatibleDC(IntPtr.Zero);
-        if (newDc == IntPtr.Zero) return false;
-        var hdr = new Native.Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
-        IntPtr newBits;
-        IntPtr newDib = Native.CreateDIBSection(newDc, ref hdr, 0, out newBits, IntPtr.Zero, 0);
-        if (newDib == IntPtr.Zero || newBits == IntPtr.Zero)
-        {
-            if (newDib != IntPtr.Zero) Native.DeleteObject(newDib);
-            Native.DeleteDC(newDc);
-            return false;
-        }
-        prevObj = Native.SelectObject(newDc, newDib);
-        dc = newDc; dib = newDib; bits = newBits; bufW = w; bufH = h;
+        if (surface.Fits(w, h)) return true;
+        if (!surface.Allocate(w, h)) return false;
         // Fill full surface dark ONCE; per-frame Step() only touches previous + new spotlight circle!
         int darkPx = (darkAlpha << 24);
-        int* pDst = (int*)bits;
+        int* pDst = (int*)surface.Pixels;
         int total = w * h;
         for (int i = 0; i < total; i++) pDst[i] = darkPx;
         prevSpotRect = Rectangle.Empty;
         return true;
-    }
-
-    void ReleaseSurface()
-    {
-        if (dc != IntPtr.Zero)
-        {
-            Native.SelectObject(dc, prevObj);
-            if (dib != IntPtr.Zero) Native.DeleteObject(dib);
-            Native.DeleteDC(dc);
-            dc = IntPtr.Zero; dib = IntPtr.Zero; bits = IntPtr.Zero; prevObj = IntPtr.Zero;
-        }
-        bufW = bufH = 0;
-        prevSpotRect = Rectangle.Empty;
     }
 
     unsafe bool Step()
@@ -488,13 +397,13 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
 
         if (!EnsureSurface(mb.Width, mb.Height))
         {
-            if (visible) { Native.ShowWindow(Handle, 0); visible = false; }
+            HideWindow();
             return false;
         }
 
-        int w = bufW, h = bufH;
+        int w = surface.Width, h = surface.Height;
         int darkPx = (darkAlpha << 24);
-        int* pDst = (int*)bits;
+        int* pDst = (int*)surface.Pixels;
 
         // 1. Restore only previous spotlight rectangle back to darkPx (O(r^2) instead of O(W*H)!)
         if (!prevSpotRect.IsEmpty)
@@ -541,33 +450,22 @@ sealed class SpotlightOverlay : NativeWindow, IDisposable
         else prevSpotRect = Rectangle.Empty;
 
         DesktopSense.FlushGdi();
-        var origin = mb.Location;
-        var size = mb.Size;
-        var src = Point.Empty;
-        var blend = new Native.Blend { opacity = 255, alpha = 1 };
-        if (Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
-        {
-            if (!visible) { Native.ShowWindow(Handle, 8); visible = true; }
-            return true;
-        }
-        if (visible) { Native.ShowWindow(Handle, 0); visible = false; }
-        return false;
+        return Present(mb.Location);
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         if (disposed) return;
         disposed = true;
         Stop();
         timer.Dispose();
-        if (Handle != IntPtr.Zero) DestroyHandle();
+        base.Dispose();
     }
 }
 
-// ===================== ITEM 11B: LIVE MAGNIFIER LENS (OBS/ZOOM VISIBLE, ZERO SELF-MIRROR, CACHED GDI+) =====================
-sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
+// ===================== LIVE MAGNIFIER LENS (OBS/ZOOM VISIBLE, ZERO SELF-MIRROR, CACHED GDI+) =====================
+sealed class LiveMagnifierOverlay : LayeredOverlay
 {
-    const int WM_NCDESTROY = 0x0082;
     const int LensSize = 224;
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     readonly GraphicsPath clipPath = new GraphicsPath();
@@ -578,11 +476,10 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
     readonly Font pillFont = new Font("Segoe UI", 11f, FontStyle.Bold, GraphicsUnit.Pixel);
     readonly StringFormat fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
 
-    IntPtr dc, dib, prevObj;
-    Bitmap lensBmp, grabBmp;
+    Bitmap grabBmp;
     int zoom = 3;
     int errBackoff;
-    bool visible, disposed;
+    bool disposed;
     public bool Active { get; private set; }
 
     public LiveMagnifierOverlay()
@@ -592,17 +489,12 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
         timer.Tick += delegate { Step(); };
     }
 
-    protected override void WndProc(ref Message m)
+    protected override void OnWindowLost()
     {
-        if (m.Msg == WM_NCDESTROY)
-        {
-            timer.Stop();
-            Active = false;
-            visible = false;
-            ReleaseSurface();
-        }
-        if (DesktopSense.HandleLayeredWndProc(ref m, Handle, true, null)) return;
-        base.WndProc(ref m);
+        timer.Stop();
+        Active = false;
+        ReleaseGrab();
+        base.OnWindowLost();
     }
 
     public void Toggle() { if (Active) Stop(); else Start(); }
@@ -611,17 +503,8 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
     public void Start()
     {
         if (disposed) return;
-        if (Handle == IntPtr.Zero)
-        {
-            CreateHandle(new CreateParams
-            {
-                Caption = "MyCursorPet Live Magnifier",
-                Style = unchecked((int)0x80000000),
-                ExStyle = 0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000
-            });
-            DesktopSense.HardenLayeredHwnd(Handle);
-        }
-        if (!EnsureSurface()) return;
+        EnsureWindow("MyCursorPet Live Magnifier");
+        if (!surface.Ensure(LensSize, LensSize)) return;
         Active = true;
         errBackoff = 0;
         Step();
@@ -632,65 +515,26 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
     {
         timer.Stop();
         Active = false;
-        if (visible && Handle != IntPtr.Zero) Native.ShowWindow(Handle, 0);
-        visible = false;
-        ReleaseSurface();
+        HideWindow();
+        ReleaseGrab();
+        surface.Release();
     }
 
-    bool EnsureSurface()
-    {
-        if (dc != IntPtr.Zero && lensBmp != null) return true;
-        ReleaseSurface();
-        IntPtr newDc = Native.CreateCompatibleDC(IntPtr.Zero);
-        if (newDc == IntPtr.Zero) return false;
-        var hdr = new Native.Header { size = 40, width = LensSize, height = -LensSize, planes = 1, depth = 32 };
-        IntPtr newBits;
-        IntPtr newDib = Native.CreateDIBSection(newDc, ref hdr, 0, out newBits, IntPtr.Zero, 0);
-        if (newDib == IntPtr.Zero || newBits == IntPtr.Zero)
-        {
-            if (newDib != IntPtr.Zero) Native.DeleteObject(newDib);
-            Native.DeleteDC(newDc);
-            return false;
-        }
-        IntPtr old = Native.SelectObject(newDc, newDib);
-        try
-        {
-            lensBmp = new Bitmap(LensSize, LensSize, LensSize * 4, PixelFormat.Format32bppPArgb, newBits);
-            dc = newDc; dib = newDib; prevObj = old;
-            return true;
-        }
-        catch (Exception)
-        {
-            Native.SelectObject(newDc, old);
-            Native.DeleteObject(newDib);
-            Native.DeleteDC(newDc);
-            return false;
-        }
-    }
-
-    void ReleaseSurface()
+    void ReleaseGrab()
     {
         if (grabBmp != null) { grabBmp.Dispose(); grabBmp = null; }
-        if (lensBmp != null) { lensBmp.Dispose(); lensBmp = null; }
-        if (dc != IntPtr.Zero)
-        {
-            Native.SelectObject(dc, prevObj);
-            if (dib != IntPtr.Zero) Native.DeleteObject(dib);
-            Native.DeleteDC(dc);
-            dc = IntPtr.Zero; dib = IntPtr.Zero; prevObj = IntPtr.Zero;
-        }
     }
 
     bool Step()
     {
-        if (!Active || lensBmp == null || Handle == IntPtr.Zero) return false;
+        if (!Active || surface.Dc == IntPtr.Zero || Handle == IntPtr.Zero) return false;
         if (errBackoff > 0) { errBackoff--; return false; }
 
         Point cp = Cursor.Position;
         int srcSide = Math.Max(24, LensSize / zoom);
         if (grabBmp == null || grabBmp.Width != srcSide)
         {
-            if (grabBmp != null) grabBmp.Dispose();
+            ReleaseGrab();
             // Format32bppRgb forces opaque alpha (0xFF) on all GPU/RDP drivers!
             grabBmp = new Bitmap(srcSide, srcSide, PixelFormat.Format32bppRgb);
         }
@@ -711,7 +555,7 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
                 gg.CopyFromScreen(cp.X - srcSide / 2, cp.Y - srcSide / 2, 0, 0, new Size(srcSide, srcSide), CopyPixelOperation.SourceCopy);
             }
 
-            using (var g = Graphics.FromImage(lensBmp))
+            using (var g = Graphics.FromImage(surface.Picture))
             {
                 g.Clear(Color.Transparent);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -733,27 +577,17 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
             }
 
             DesktopSense.FlushGdi();
-            var origin = new Point(ox, oy);
-            var size = new Size(LensSize, LensSize);
-            var src = Point.Empty;
-            var blend = new Native.Blend { opacity = 255, alpha = 1 };
-            if (Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
-            {
-                if (!visible) { Native.ShowWindow(Handle, 8); visible = true; }
-                return true;
-            }
-            if (visible) { Native.ShowWindow(Handle, 0); visible = false; }
-            return false;
+            return Present(new Point(ox, oy));
         }
         catch (Exception)
         {
-            if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
+            HideWindow();
             errBackoff = 15; // Graceful backoff during UAC / Lock Screen (~360ms)
             return false;
         }
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         if (disposed) return;
         disposed = true;
@@ -761,14 +595,13 @@ sealed class LiveMagnifierOverlay : NativeWindow, IDisposable
         timer.Dispose();
         clipPath.Dispose(); crossPen.Dispose(); rimPen.Dispose();
         pillBg.Dispose(); whiteBrush.Dispose(); pillFont.Dispose(); fmtC.Dispose();
-        if (Handle != IntPtr.Zero) DestroyHandle();
+        base.Dispose();
     }
 }
 
-// ===================== ITEM 12: KEYSTROKE HUD & CLICK RIPPLES (ZERO-GC, ALTGR PASSWORD SAFE) =====================
-sealed class PresentationHudOverlay : NativeWindow, IDisposable
+// ===================== KEYSTROKE HUD & CLICK RIPPLES (ZERO-GC, ALTGR PASSWORD SAFE) =====================
+sealed class PresentationHudOverlay : LayeredOverlay
 {
-    const int WM_NCDESTROY = 0x0082;
     static readonly int[] MouseVks = { 1, 2, 4 };
     static readonly Color[] MouseCols = { Color.FromArgb(234, 126, 54), Color.FromArgb(46, 178, 224), Color.FromArgb(240, 194, 48) };
     static readonly int[] WatchKeys =
@@ -790,13 +623,11 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
     readonly Font hudFont = new Font("Segoe UI", 18f, FontStyle.Bold, GraphicsUnit.Pixel);
     readonly StringFormat fmtC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
 
-    IntPtr dc, dib, prevObj;
-    Bitmap surface;
     Rectangle monBounds;
     string currentCombo = "", lastRenderedCombo = "";
     int lastRenderedAlpha = -1;
     double comboUntil = -10;
-    bool visible, disposed;
+    bool disposed;
 
     public bool Active { get; private set; }
 
@@ -806,17 +637,11 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
         timer.Tick += delegate { Step(); };
     }
 
-    protected override void WndProc(ref Message m)
+    protected override void OnWindowLost()
     {
-        if (m.Msg == WM_NCDESTROY)
-        {
-            timer.Stop();
-            Active = false;
-            visible = false;
-            ReleaseSurface();
-        }
-        if (DesktopSense.HandleLayeredWndProc(ref m, Handle, true, null)) return;
-        base.WndProc(ref m);
+        timer.Stop();
+        Active = false;
+        base.OnWindowLost();
     }
 
     public void Toggle() { if (Active) Stop(); else Start(); }
@@ -824,16 +649,7 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
     public void Start()
     {
         if (disposed) return;
-        if (Handle == IntPtr.Zero)
-        {
-            CreateHandle(new CreateParams
-            {
-                Caption = "MyCursorPet Presentation HUD",
-                Style = unchecked((int)0x80000000),
-                ExStyle = 0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000
-            });
-            DesktopSense.HardenLayeredHwnd(Handle);
-        }
+        EnsureWindow("MyCursorPet Presentation HUD");
         // Snapshot currently held keys/buttons so opening click/hotkey never emits ghost ripple or combo!
         for (int i = 0; i < MouseVks.Length; i++) prevDown[MouseVks[i]] = IsDown(MouseVks[i]);
         for (int i = 0; i < WatchKeys.Length; i++) prevDown[WatchKeys[i]] = IsDown(WatchKeys[i]);
@@ -847,54 +663,8 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
         Active = false;
         ripples.Clear();
         currentCombo = ""; lastRenderedCombo = ""; lastRenderedAlpha = -1;
-        if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
-        ReleaseSurface();
-    }
-
-    bool EnsureSurface(Rectangle mb)
-    {
-        if (mb.Width <= 0 || mb.Height <= 0) return false;
-        if (mb == monBounds && surface != null && dc != IntPtr.Zero) return true;
-        ReleaseSurface();
-        IntPtr newDc = Native.CreateCompatibleDC(IntPtr.Zero);
-        if (newDc == IntPtr.Zero) return false;
-        var hdr = new Native.Header { size = 40, width = mb.Width, height = -mb.Height, planes = 1, depth = 32 };
-        IntPtr newBits;
-        IntPtr newDib = Native.CreateDIBSection(newDc, ref hdr, 0, out newBits, IntPtr.Zero, 0);
-        if (newDib == IntPtr.Zero || newBits == IntPtr.Zero)
-        {
-            if (newDib != IntPtr.Zero) Native.DeleteObject(newDib);
-            Native.DeleteDC(newDc);
-            return false;
-        }
-        IntPtr old = Native.SelectObject(newDc, newDib);
-        try
-        {
-            surface = new Bitmap(mb.Width, mb.Height, mb.Width * 4, PixelFormat.Format32bppPArgb, newBits);
-            dc = newDc; dib = newDib; prevObj = old;
-            monBounds = mb;
-            return true;
-        }
-        catch (Exception)
-        {
-            Native.SelectObject(newDc, old);
-            Native.DeleteObject(newDib);
-            Native.DeleteDC(newDc);
-            return false;
-        }
-    }
-
-    void ReleaseSurface()
-    {
-        if (surface != null) { surface.Dispose(); surface = null; }
-        if (dc != IntPtr.Zero)
-        {
-            Native.SelectObject(dc, prevObj);
-            if (dib != IntPtr.Zero) Native.DeleteObject(dib);
-            Native.DeleteDC(dc);
-            dc = IntPtr.Zero; dib = IntPtr.Zero; prevObj = IntPtr.Zero;
-        }
-        monBounds = Rectangle.Empty;
+        HideWindow();
+        surface.Release();
     }
 
     static bool IsDown(int vk) { return (Native.GetAsyncKeyState(vk) & 0x8000) != 0; }
@@ -985,7 +755,7 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
         bool hasCombo = !string.IsNullOrEmpty(currentCombo) && now < comboUntil;
         if (ripples.Count == 0 && !hasCombo)
         {
-            if (visible) { Native.ShowWindow(Handle, 0); visible = false; lastRenderedCombo = ""; lastRenderedAlpha = -1; }
+            if (visible) { HideWindow(); lastRenderedCombo = ""; lastRenderedAlpha = -1; }
             return;
         }
 
@@ -1002,11 +772,12 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
         if (ripples.Count == 0 && visible && mb == monBounds && currentCombo == lastRenderedCombo && comboAlpha == lastRenderedAlpha)
             return;
 
-        if (!EnsureSurface(mb)) return;
+        if (!surface.Ensure(mb.Width, mb.Height)) return;
+        monBounds = mb;
         lastRenderedCombo = hasCombo ? currentCombo : "";
         lastRenderedAlpha = comboAlpha;
 
-        using (var g = Graphics.FromImage(surface))
+        using (var g = Graphics.FromImage(surface.Picture))
         {
             g.Clear(Color.Transparent);
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -1030,7 +801,7 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
                 SizeF sz = g.MeasureString(currentCombo, hudFont);
                 float pw = Math.Max(92f, sz.Width + 32f), ph = 42f;
                 var pr = new RectangleF((mb.Width - pw) * 0.5f, mb.Height - 96f, pw, ph);
-                using (var gp = MakePill(pr, 12f))
+                using (var gp = SnipIcons.CreateRoundedRectPath(pr, 12f))
                 using (var bg = new SolidBrush(Color.FromArgb(comboAlpha, 24, 26, 36)))
                 using (var rim = new Pen(Color.FromArgb(comboAlpha, 234, 126, 54), 1.8f))
                 using (var wb = new SolidBrush(Color.FromArgb(comboAlpha, 255, 255, 255)))
@@ -1044,40 +815,16 @@ sealed class PresentationHudOverlay : NativeWindow, IDisposable
         }
 
         DesktopSense.FlushGdi();
-        var origin = mb.Location;
-        var size = mb.Size;
-        var src = Point.Empty;
-        var blend = new Native.Blend { opacity = 255, alpha = 1 };
-        if (Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
-        {
-            if (!visible) { Native.ShowWindow(Handle, 8); visible = true; }
-        }
-        else if (visible)
-        {
-            Native.ShowWindow(Handle, 0);
-            visible = false;
-        }
+        Present(mb.Location);
     }
 
-    static GraphicsPath MakePill(RectangleF r, float rad)
-    {
-        float d = Math.Min(rad * 2f, Math.Min(r.Width, r.Height));
-        var gp = new GraphicsPath();
-        gp.AddArc(r.X, r.Y, d, d, 180, 90);
-        gp.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        gp.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        gp.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        gp.CloseFigure();
-        return gp;
-    }
-
-    public void Dispose()
+    public override void Dispose()
     {
         if (disposed) return;
         disposed = true;
         Stop();
         timer.Dispose();
         hudFont.Dispose(); fmtC.Dispose();
-        if (Handle != IntPtr.Zero) DestroyHandle();
+        base.Dispose();
     }
 }

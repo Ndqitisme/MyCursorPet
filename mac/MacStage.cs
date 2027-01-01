@@ -300,8 +300,8 @@ internal sealed class MacStage
             stage.PawScreenX, stage.PawScreenY, fade, false, window.Handle, (float)music);
 
         PetLookOptions look = PetLookOptions.Create(o.Shading, o.Outline, -1, -1, o.Variant, o.Marks);
-        StepCompanion(first, 1, ref o, look, side, area, scale, dpi, now, dt, pose, pointer);
-        StepCompanion(second, 2, ref o, look, side, area, scale, dpi, now, dt, pose, pointer);
+        StepCompanion(first, 1, ref o, look, side, area, scale, dpi, now, dt, pose);
+        StepCompanion(second, 2, ref o, look, side, area, scale, dpi, now, dt, pose);
 
         bool pointing = StepPointer(ref o, ref f, pointer, dpi, now, kind, fullscreen);
         frames++;
@@ -318,12 +318,12 @@ internal sealed class MacStage
     }
 
     void StepCompanion(SquadMemberOverlay member, int slot, ref PetOptions o, PetLookOptions look, int side, Rectangle area, float scale, float dpi,
-        double now, double dt, DesktopCat.Pose lead, Point pointer)
+        double now, double dt, DesktopCat.Pose lead)
     {
         if (o.Squad <= slot) { member.Deactivate(); return; }
         member.StepAndRender(now, dt, MultiPetSquad.PickCompanionCoat(o.Character, slot), side, area, scale, dpi, (float)shrink, fade,
-            o.Has(Habit.ShowBones), o.Has(Habit.AllowSleep), o.IdleToy, o.Language, o.Theme, false,
-            stage.PetScreenX, stage.PetScreenY, lead.state, pointer, window.Handle, false, look, o.Squad);
+            o.Has(Habit.ShowBones), o.Has(Habit.AllowSleep), o.Language, o.Theme, false,
+            stage.PetScreenX, stage.PetScreenY, lead.state, window.Handle, false, look, o.Squad);
     }
 
     // What is drawn at the pointer itself. Returns whether it moves by itself and needs every frame.

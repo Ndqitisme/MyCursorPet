@@ -360,28 +360,12 @@ internal sealed class Studio
         pose.yaw = yaw; pose.smile = .72; pose.blush = .45; pose.spark = .4;
         CharacterSpec spec = Characters.Get(o.Character);
         float scale, foot;
-        Framing(o.Character, spec, out scale, out foot);
+        Characters.GetPortraitFraming(o.Character, out scale, out foot);
         float unit = side / 76f * scale * (card ? .84f : spec.Ears == EarKind.SnowballEars ? .82f : .86f);
         portrait.Model(unit).DrawDirect(Marshal.UnsafeAddrOfPinnedArrayElement(portrait.Pixels, 0), side, side, portrait.Painter,
             side * .5f, side * Math.Min(.96f, foot), unit, o.Character, pose, .25, false, 0, 0, o.Look);
         result[0] = portrait.Layer(side, side);
         return Marshal.UnsafeAddrOfPinnedArrayElement(result, 0);
-    }
-
-    // Same numbers as StudioWindow.GetPortraitFraming.
-    static void Framing(int id, CharacterSpec s, out float scale, out float foot)
-    {
-        if (s.Ears == EarKind.SnowballEars || s.Ears == EarKind.UsagiBunny || s.Ears == EarKind.BunnyTall) { scale = .78f; foot = .99f; }
-        else if (id == Characters.Galewolf) { scale = .80f; foot = .98f; }
-        else if (id == Characters.Prismbara) { scale = .94f; foot = .97f; }
-        else if (id == Characters.Solalion) { scale = .86f; foot = .97f; }
-        else if (id == Characters.Pulsechip) { scale = .88f; foot = .97f; }
-        else if (id == Characters.Tideguin || id == Characters.Bloompan) { scale = .93f; foot = .97f; }
-        else if (s.Accessory == AccKind.SantaHat || s.Ears == EarKind.FoxTall) { scale = .86f; foot = .98f; }
-        else if (s.Body == BodyArchetype.GuineaPig || s.Body == BodyArchetype.DachshundLong) { scale = 1.18f; foot = .90f; }
-        else if (s.Body == BodyArchetype.Capybara) { scale = .88f; foot = .98f; }
-        else if (s.Body == BodyArchetype.Crab) { scale = 1.06f; foot = .88f; }
-        else { scale = 1; foot = .96f; }
     }
 
     public nint Icon(int kind, int id, int side, ref PetOptions o, int accent, int muted)

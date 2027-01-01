@@ -16,7 +16,7 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-// Stage 1: Hardened ISO/IEC 18004 QR Code Encoder + Non-Admin LAN QR Share Server
+// Hardened ISO/IEC 18004 QR Code Encoder + Non-Admin LAN QR Share Server
 // + Optional Confirmed Webhook Upload + Capture Store & History + Pin-to-Screen Windows.
 static class QrCodeEncoder
 {
@@ -1525,13 +1525,7 @@ sealed class CaptureHistoryForm : Form
     void ApplyDwmTitleBarTheme()
     {
         if (!IsHandleCreated) return;
-        try
-        {
-            int dark = isDarkTheme ? 1 : 0;
-            if (Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4) != 0)
-                Native.DwmSetWindowAttribute(Handle, 19, ref dark, 4);
-        }
-        catch (Exception) { }
+        DesktopSense.SetDarkTitleBar(Handle, isDarkTheme);
     }
 
     void ClearThumbs()
@@ -1745,7 +1739,7 @@ sealed class CaptureHistoryForm : Form
             Color fill = pressed ? fillHover : (hovered ? fillHover : fillNormal);
             RectangleF pill = new RectangleF(0.5f, 0.5f, Math.Max(1f, Width - 1f), Math.Max(1f, Height - 1f));
             float r = Math.Min(radiusPx, Math.Min(pill.Width, pill.Height) * 0.48f);
-            using (var gp = CreatePillPath(pill, r))
+            using (var gp = SnipIcons.CreateRoundedRectPath(pill, r))
             using (var br = new SolidBrush(fill))
             {
                 g.FillPath(br, gp);
@@ -1766,18 +1760,6 @@ sealed class CaptureHistoryForm : Form
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
         }
 
-        static GraphicsPath CreatePillPath(RectangleF r, float radius)
-        {
-            var gp = new GraphicsPath();
-            float d = radius * 2f;
-            if (d <= 0.5f) { gp.AddRectangle(r); return gp; }
-            gp.AddArc(r.X, r.Y, d, d, 180f, 90f);
-            gp.AddArc(r.Right - d, r.Y, d, d, 270f, 90f);
-            gp.AddArc(r.Right - d, r.Bottom - d, d, d, 0f, 90f);
-            gp.AddArc(r.X, r.Bottom - d, d, d, 90f, 90f);
-            gp.CloseFigure();
-            return gp;
-        }
     }
 
     static HistoryMiniButton MakeMiniBtn(string txt, int x, int y, int w, int h, Font f, Color bg, Color hoverBg, Color border, Color fg, float dpi)

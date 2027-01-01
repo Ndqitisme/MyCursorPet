@@ -24,7 +24,6 @@ internal static partial class Moves
         double wind=pair?-.663*Math.Sin(facing)*Hold(t,.04,.25,.276,.4):sign*.419*rear*high;
         double mass=1-.55*moving;
         double push=Hold(t,.4,.536,.54,.619);
-        double recovering=Fade(t,pair?.58:.55,.775);
         double shift=pair?0:sign*(-4*high+2*press);
         double arch=high*(pair?13.5:6.5)-(pair?4.5*coil:0);
         p.yaw+=wind*(1-.6*moving);
@@ -33,7 +32,6 @@ internal static partial class Moves
         p.chest+=new V(shift,arch-press*(pair?10:9)-push*(pair?.86:.7),
             high*(pair?-14:-12+5*rear)+(pair?-.5*coil:0)+4*press)*(1-.3*moving);
         double headUp=(pair?12:4)*high-7*coil;
-        double recover=down*(1-Fade(t,pair?.58:.55,1));
         double load=down*(1-Fade(t,pair?.56:.54,.87));
         p.head+=new V(pair?0:-9*sign*high,headUp-load*(pair?16:14)-push*(pair?1.45:1),
             (pair?-14:-11+2.5*rear)*high+(pair?3:2)*load)*(1-.15*moving);

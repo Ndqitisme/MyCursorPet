@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -210,6 +209,13 @@ static class DesktopSense
             Native.DwmSetWindowAttribute(hwnd, 34, ref none, 4); // Win11: DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE
         }
         catch (Exception) { }
+    }
+
+    public static void SetDarkTitleBar(IntPtr window, bool dark)
+    {
+        int on = dark ? 1 : 0;
+        if (Native.DwmSetWindowAttribute(window, 20, ref on, 4) != 0) // DWMWA_USE_IMMERSIVE_DARK_MODE, 19 before Windows 10 2004
+            Native.DwmSetWindowAttribute(window, 19, ref on, 4);
     }
 
     public static bool HandleLayeredWndProc(ref Message m, IntPtr hwnd, bool clickThrough, Action onReset)

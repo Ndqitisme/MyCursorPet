@@ -16,9 +16,8 @@
   <ItemGroup>
     <!-- Character core shared with the Windows app. Drawing.cs supplies System.Drawing for it. -->
     <Compile Include="..\src\Cat.cs;..\src\Fur.cs;..\src\Surface.cs;..\src\Characters.cs;..\src\Posture.cs;..\src\Pursuit.cs;..\src\Footwork.cs;..\src\Movement.cs;..\src\Gestures.cs;..\src\Kitten.cs;..\src\Keyboard.cs;..\src\Accents.cs;..\src\IdleToys.cs" LinkBase="core" />
-    <Compile Include="..\src\Renderer.cs;..\src\SpaceGuard.cs;..\src\Powers.cs;..\src\MultiPet.cs;..\src\YarnBall.cs;..\src\Effects.cs;..\src\CursorToys.cs" LinkBase="desktop" />
-    <!-- The macOS app's host. -->
-    <Compile Remove="PetFrame.cs;words/**" />
+    <Compile Include="..\src\LayeredWindow.cs;..\src\Renderer.cs;..\src\SpaceGuard.cs;..\src\Powers.cs;..\src\MultiPet.cs;..\src\YarnBall.cs;..\src\Effects.cs;..\src\CursorToys.cs" LinkBase="desktop" />
+    <Compile Remove="words/**" />
     <!-- Effects.cs decides what is heard and loads its clips from here; the browser plays the files below instead. -->
     <PetSound Include="..\sounds\*.wav">
       <Cue>%(Filename)</Cue>

@@ -6,7 +6,6 @@ using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
-using Microsoft.Win32;
 
 // Custom Cat-Eared Popover Menu converted from cat-cursor Mac-only CatMenu / MenuPanel (Sources/Play.swift):
 // - Real per-pixel alpha UpdateLayeredWindow so the curved cat ears & soft drop shadow have zero jagged edges!
@@ -74,9 +73,7 @@ sealed class TrayCatMenu : Form
     DateTime lastHiddenAt = DateTime.MinValue;
     bool awaitingFocus;
 
-    IntPtr dc, dib, bits, prevObj;
-    Bitmap surfaceBmp;
-    int surfW, surfH;
+    readonly LayeredSurface surface = new LayeredSurface();
 
     string cachedFontFamily = "";
     Font titleFont, secFont, btnFont, chipFont, smallFont;
@@ -148,147 +145,33 @@ sealed class TrayCatMenu : Form
         cachedFontFamily = "";
     }
 
-    static bool DetectDarkTheme()
-    {
-        try
-        {
-            using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-            {
-                if (key != null)
-                {
-                    object val = key.GetValue("AppsUseLightTheme");
-                    if (val is int) return ((int)val) == 0;
-                }
-            }
-        }
-        catch (Exception) { }
-        return false;
-    }
-
-    void EnsureSurface(int w, int h)
-    {
-        if (w == surfW && h == surfH && dc != IntPtr.Zero) return;
-        ReleaseSurface();
-        dc = Native.CreateCompatibleDC(IntPtr.Zero);
-        if (dc == IntPtr.Zero) return;
-        var hdr = new Native.Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
-        dib = Native.CreateDIBSection(dc, ref hdr, 0, out bits, IntPtr.Zero, 0);
-        if (dib == IntPtr.Zero)
-        {
-            Native.DeleteDC(dc);
-            dc = IntPtr.Zero;
-            bits = IntPtr.Zero;
-            return;
-        }
-        prevObj = Native.SelectObject(dc, dib);
-        surfaceBmp = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, bits);
-        surfW = w; surfH = h;
-    }
-
-    void ReleaseSurface()
-    {
-        if (surfaceBmp != null) { surfaceBmp.Dispose(); surfaceBmp = null; }
-        if (dc != IntPtr.Zero)
-        {
-            Native.SelectObject(dc, prevObj);
-            Native.DeleteObject(dib);
-            Native.DeleteDC(dc);
-            dc = IntPtr.Zero; dib = IntPtr.Zero; bits = IntPtr.Zero;
-        }
-        surfW = surfH = 0;
-    }
-
-    static bool SameLook(PetLookOptions a, PetLookOptions b)
-    {
-        return a.SameAs(b);
-    }
-
     Bitmap GetThumb(int charId, bool large)
     {
         if (charId < 0 || charId >= Characters.Count) charId = 0;
+        bool customised = charId == state.Coat && !state.Look.IsDefault;
+        if (large && heroBmp != null && heroBmpCoat == charId && heroBmpLook.SameAs(state.Look)) return heroBmp;
+        if (!large && customised && selectedMiniBmp != null && selectedMiniCoat == charId && selectedMiniLook.SameAs(state.Look)) return selectedMiniBmp;
+        if (!large && !customised && miniCache[charId] != null) return miniCache[charId];
+
+        float scale, feet;
+        Characters.GetPortraitFraming(charId, out scale, out feet);
+        Posture pose = StudioWindow.PortraitPose(-0.24, 0.72, 0.4);
         if (large)
         {
-            if (heroBmp != null && heroBmpCoat == charId && SameLook(heroBmpLook, state.Look))
-                return heroBmp;
             if (heroBmp != null) { heroBmp.Dispose(); heroBmp = null; }
-            int px = 104;
-            var bmp = new Bitmap(px, px, PixelFormat.Format32bppPArgb);
             if (heroCat == null) heroCat = new Cat(2);
-            using (var g = Graphics.FromImage(bmp))
-            {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.Clear(Color.Transparent);
-                Posture p = Moves.Idle(0.12);
-                p.yaw = -0.24;
-                p.smile = 0.72;
-                p.blush = 0.45;
-                p.spark = 0.4;
-                float scMul, yFrac;
-                StudioWindow.GetPortraitFraming(charId, out scMul, out yFrac);
-                g.TranslateTransform(px * 0.5f, px * Math.Min(0.88f, yFrac - 0.08f));
-                float sc = 0.74f * scMul;
-                g.ScaleTransform(sc, sc);
-                heroCat.Draw(g, charId, p, 0.25, false, state.Lang, state.Theme, state.Look);
-            }
-            heroBmp = bmp;
+            heroBmp = StudioWindow.DrawPortrait(heroCat, charId, 104, 0.74f * scale, 104 * Math.Min(0.88f, feet - 0.08f), pose, state.Lang, state.Theme, state.Look);
             heroBmpCoat = charId;
             heroBmpLook = state.Look;
             return heroBmp;
         }
-        if (charId == state.Coat && !state.Look.IsDefault)
-        {
-            if (selectedMiniBmp != null && selectedMiniCoat == charId && SameLook(selectedMiniLook, state.Look))
-                return selectedMiniBmp;
-            if (selectedMiniBmp != null) { selectedMiniBmp.Dispose(); selectedMiniBmp = null; }
-            int spx = 52;
-            var sbmp = new Bitmap(spx, spx, PixelFormat.Format32bppPArgb);
-            if (miniCat == null) miniCat = new Cat(1);
-            using (var g = Graphics.FromImage(sbmp))
-            {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.Clear(Color.Transparent);
-                Posture p = Moves.Idle(0.12);
-                p.yaw = -0.24;
-                p.smile = 0.72;
-                p.blush = 0.45;
-                p.spark = 0.4;
-                float scMul, yFrac;
-                StudioWindow.GetPortraitFraming(charId, out scMul, out yFrac);
-                g.TranslateTransform(spx * 0.5f, spx * 0.80f);
-                float sc = 0.40f * scMul;
-                g.ScaleTransform(sc, sc);
-                miniCat.Draw(g, charId, p, 0.25, false, state.Lang, state.Theme, state.Look);
-            }
-            selectedMiniBmp = sbmp;
-            selectedMiniCoat = charId;
-            selectedMiniLook = state.Look;
-            return selectedMiniBmp;
-        }
-        if (miniCache[charId] != null) return miniCache[charId];
-        int mpx = 52;
-        var mbmp = new Bitmap(mpx, mpx, PixelFormat.Format32bppPArgb);
         if (miniCat == null) miniCat = new Cat(1);
-        using (var g = Graphics.FromImage(mbmp))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.Clear(Color.Transparent);
-            Posture p = Moves.Idle(0.12);
-            p.yaw = -0.24;
-            p.smile = 0.72;
-            p.blush = 0.45;
-            p.spark = 0.4;
-            float scMul, yFrac;
-            StudioWindow.GetPortraitFraming(charId, out scMul, out yFrac);
-            g.TranslateTransform(mpx * 0.5f, mpx * 0.80f);
-            float sc = 0.40f * scMul;
-            g.ScaleTransform(sc, sc);
-            miniCat.Draw(g, charId, p, 0.25, false);
-        }
-        miniCache[charId] = mbmp;
-        return mbmp;
+        if (!customised) return miniCache[charId] = StudioWindow.DrawPortrait(miniCat, charId, 52, 0.40f * scale, 52 * 0.80f, pose, 0, 0, PetLookOptions.Default);
+        if (selectedMiniBmp != null) { selectedMiniBmp.Dispose(); selectedMiniBmp = null; }
+        selectedMiniBmp = StudioWindow.DrawPortrait(miniCat, charId, 52, 0.40f * scale, 52 * 0.80f, pose, state.Lang, state.Theme, state.Look);
+        selectedMiniCoat = charId;
+        selectedMiniLook = state.Look;
+        return selectedMiniBmp;
     }
 
     float CurrentLogicalH()
@@ -348,7 +231,7 @@ sealed class TrayCatMenu : Form
     // Loads the fonts and portraits ahead of the first click.
     public void Prepare(MenuState s)
     {
-        if (surfaceBmp == null) Arrange(Point.Empty, s);
+        if (surface.Dc == IntPtr.Zero) Arrange(Point.Empty, s);
     }
 
     bool Arrange(Point anchorScreen, MenuState s)
@@ -356,7 +239,7 @@ sealed class TrayCatMenu : Form
         state = s;
         activeGroup = Characters.GroupOf(s.Coat);
         lastAnchorScreen = anchorScreen;
-        dark = DetectDarkTheme();
+        dark = SnipThemePalette.DetectSystemDarkTheme();
         UpdateBoundsForActiveGroup(true);
 
         hoverTag = "";
@@ -369,7 +252,7 @@ sealed class TrayCatMenu : Form
     public void RefreshTheme()
     {
         if (IsDisposed) return;
-        bool nowDark = DetectDarkTheme();
+        bool nowDark = SnipThemePalette.DetectSystemDarkTheme();
         if (nowDark == dark) return;
         dark = nowDark;
         if (Visible) Redraw();
@@ -444,27 +327,6 @@ sealed class TrayCatMenu : Form
         return p;
     }
 
-    static GraphicsPath RoundRect(RectangleF r, float radius)
-    {
-        float d = Math.Min(radius * 2f, Math.Min(r.Width, r.Height));
-        var path = new GraphicsPath();
-        path.AddArc(r.X, r.Y, d, d, 180, 90);
-        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        path.CloseFigure();
-        return path;
-    }
-
-    static void FillRound(Graphics g, RectangleF r, float radius, Color fill, Color border, float penW)
-    {
-        using (var path = RoundRect(r, radius))
-        {
-            if (fill.A > 0) using (var br = new SolidBrush(fill)) g.FillPath(br, path);
-            if (border.A > 0 && penW > 0) using (var pn = new Pen(border, penW)) g.DrawPath(pn, path);
-        }
-    }
-
     void AddZone(RectangleF r, string tag, int index)
     {
         zones.Add(new HitZone { Rect = r, Tag = tag, Index = index });
@@ -499,22 +361,16 @@ sealed class TrayCatMenu : Form
     {
         if (IsDisposed || !IsHandleCreated) return false;
         int w = Width, h = Height;
-        if (w <= 0 || h <= 0) return false;
-        EnsureSurface(w, h);
-        if (surfaceBmp == null) return false;
+        if (!surface.Ensure(w, h)) return false;
 
-        using (var g = Graphics.FromImage(surfaceBmp))
+        using (var g = Graphics.FromImage(surface.Picture))
         {
             DrawMenuTo(g, true);
             g.Flush(FlushIntention.Sync);
         }
 
         DesktopSense.FlushGdi();
-        var at = Location;
-        var sz = new Size(w, h);
-        var src = Point.Empty;
-        var blend = new Native.Blend { opacity = 255, alpha = 1 };
-        if (!Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref at, ref sz, dc, ref src, 0, ref blend, 2))
+        if (!surface.Present(Handle, Location, 255))
         {
             if (Visible) CloseMenu();
             return false;
@@ -608,12 +464,12 @@ sealed class TrayCatMenu : Form
                 var onPill = new RectangleF(cardRect.Left + 16, headTop + 44, 148, 34);
                 bool onHov = IsHover("pause", 0);
                 Color pillFill = dark ? (onHov ? Color.FromArgb(58, 54, 68) : Color.FromArgb(44, 42, 54)) : (onHov ? Color.FromArgb(255, 248, 240) : Color.White);
-                FillRound(g, onPill, 17f, pillFill, dark ? border : Color.FromArgb(45, 0, 0, 0), 1f);
+                StudioWindow.FillRound(g, onPill, 17f, pillFill, dark ? border : Color.FromArgb(45, 0, 0, 0), 1f);
                 string onTxt = state.Paused ? loc.MenuStateOff : loc.MenuStateOn;
                 using (var tb = new SolidBrush(ink))
                     g.DrawString(onTxt, btnFont, tb, new RectangleF(onPill.X + 13, onPill.Y, 82, onPill.Height), fmtL);
                 var swTrack = new RectangleF(onPill.Right - 46, onPill.Y + 7, 38, 20);
-                FillRound(g, swTrack, 10f, !state.Paused ? accent : Color.FromArgb(204, 196, 188), Color.Transparent, 0);
+                StudioWindow.FillRound(g, swTrack, 10f, !state.Paused ? accent : Color.FromArgb(204, 196, 188), Color.Transparent, 0);
                 float knobX = !state.Paused ? swTrack.Right - 17 : swTrack.X + 3;
                 using (var kb = new SolidBrush(Color.White)) g.FillEllipse(kb, knobX, swTrack.Y + 3, 14, 14);
                 if (recordZones) AddZone(onPill, "pause", 0);
@@ -637,7 +493,7 @@ sealed class TrayCatMenu : Form
                     var gr = new RectangleF(gx, cy, gw, 24f);
                     gx += gw + 4f;
                     bool gAct = activeGroup == gIdx, gHov = IsHover("group", gIdx);
-                    FillRound(g, gr, 8f, gAct ? accent : gHov ? tileBg : softFill, Color.Transparent, 0);
+                    StudioWindow.FillRound(g, gr, 8f, gAct ? accent : gHov ? tileBg : softFill, Color.Transparent, 0);
                     string shortG = loc.GroupShortNames[gIdx];
                     using (var gb = new SolidBrush(gAct ? accentInk : ink))
                         g.DrawString(shortG, smallFont, gb, gr, fmtC);
@@ -657,7 +513,7 @@ sealed class TrayCatMenu : Form
                     int col = k % cols, row = k / cols;
                     var cr = new RectangleF(px + col * (tw + 6f), cy + row * (th + 6f), tw, th);
                     bool sel = state.Coat == cid, hov = IsHover("coat", cid);
-                    FillRound(g, cr, 11f, sel ? Color.FromArgb(52, accent.R, accent.G, accent.B) : hov ? tileBg : softFill, sel ? accent : Color.Transparent, sel ? 1.6f : 0f);
+                    StudioWindow.FillRound(g, cr, 11f, sel ? Color.FromArgb(52, accent.R, accent.G, accent.B) : hov ? tileBg : softFill, sel ? accent : Color.Transparent, sel ? 1.6f : 0f);
                     Bitmap mini = GetThumb(cid, false);
                     g.DrawImage(mini, cr.X + (cr.Width - 40f) * 0.5f, cr.Y + 3f, 40f, 40f);
                     if (recordZones) AddZone(cr, "coat", cid);
@@ -671,14 +527,14 @@ sealed class TrayCatMenu : Form
                 bool yHov = yarnEnabled && IsHover("yarn", 0);
                 Color yBg = !yarnEnabled ? softFill : state.YarnBallOut ? teal : yHov ? Color.FromArgb(228, accent) : accent;
                 Color yFg = !yarnEnabled ? muted : state.YarnBallOut ? Color.White : accentInk;
-                FillRound(g, yarnR, 12f, yBg, yarnEnabled ? Color.Transparent : border, yarnEnabled ? 0f : 1f);
+                StudioWindow.FillRound(g, yarnR, 12f, yBg, yarnEnabled ? Color.Transparent : border, yarnEnabled ? 0f : 1f);
                 using (var yb = new SolidBrush(yFg))
                     g.DrawString(state.YarnBallOut ? loc.PutYarnBtn : loc.ThrowYarnBtn, chipFont, yb, yarnR, fmtC);
                 if (recordZones && yarnEnabled) AddZone(yarnR, "yarn", 0);
 
                 var hideR = new RectangleF(px + halfW + 8f, cy, halfW, 38f);
                 bool hHov = IsHover("hidePet", 0);
-                FillRound(g, hideR, 12f, state.HidePet ? teal : hHov ? tileBg : softFill, state.HidePet ? teal : border, 1f);
+                StudioWindow.FillRound(g, hideR, 12f, state.HidePet ? teal : hHov ? tileBg : softFill, state.HidePet ? teal : border, 1f);
                 using (var hpb = new SolidBrush(state.HidePet ? Color.White : ink))
                     g.DrawString(state.HidePet ? loc.CursorOnlyShowBtn : loc.CursorOnlyBtn, chipFont, hpb, hideR, fmtC);
                 if (recordZones) AddZone(hideR, "hidePet", 0);
@@ -689,14 +545,14 @@ sealed class TrayCatMenu : Form
                     g.DrawString(loc.SizeSection, secFont, mb, new RectangleF(px, cy, pw, 16f), fmtL);
                 cy += 19f;
                 var szBar = new RectangleF(px, cy, pw, 32f);
-                FillRound(g, szBar, 10f, tileBg, border, 1f);
+                StudioWindow.FillRound(g, szBar, 10f, tileBg, border, 1f);
                 float sw = (pw - 6f) / 5f;
                 for (int i = 0; i < 5; i++)
                 {
                     var sr = new RectangleF(szBar.X + 3f + i * sw, szBar.Y + 3f, sw, 26f);
                     bool sel = state.Size == i, hov = IsHover("size", i);
-                    if (sel) FillRound(g, sr, 7f, accent, Color.Transparent, 0);
-                    else if (hov) FillRound(g, sr, 7f, softFill, Color.Transparent, 0);
+                    if (sel) StudioWindow.FillRound(g, sr, 7f, accent, Color.Transparent, 0);
+                    else if (hov) StudioWindow.FillRound(g, sr, 7f, softFill, Color.Transparent, 0);
                     using (var sb = new SolidBrush(sel ? accentInk : ink))
                         g.DrawString(loc.Sizes[i], smallFont, sb, sr, fmtC);
                     if (recordZones) AddZone(sr, "size", i);
@@ -707,11 +563,11 @@ sealed class TrayCatMenu : Form
                 var sndR = new RectangleF(px, cy, pw, 34f);
                 bool sndOn = state.Volume > 0;
                 bool sndHov = IsHover("sound", 0);
-                FillRound(g, sndR, 11f, sndHov ? tileBg : softFill, border, 1f);
+                StudioWindow.FillRound(g, sndR, 11f, sndHov ? tileBg : softFill, border, 1f);
                 using (var tb = new SolidBrush(ink))
                     g.DrawString(loc.SoundToggleLabel ?? loc.VolumeSection, chipFont, tb, new RectangleF(sndR.X + 12f, sndR.Y, sndR.Width - 68f, sndR.Height), fmtL);
                 var sTr = new RectangleF(sndR.Right - 46f, sndR.Y + 7f, 36f, 20f);
-                FillRound(g, sTr, 10f, sndOn ? accent : border, Color.Transparent, 0);
+                StudioWindow.FillRound(g, sTr, 10f, sndOn ? accent : border, Color.Transparent, 0);
                 using (var kb = new SolidBrush(Color.White))
                     g.FillEllipse(kb, sndOn ? sTr.Right - 17f : sTr.X + 3f, sTr.Y + 3f, 14f, 14f);
                 if (recordZones) AddZone(sndR, "sound", 0);
@@ -725,7 +581,7 @@ sealed class TrayCatMenu : Form
                 {
                     var qr = new RectangleF(px + qi * (qW + qGap), cy, qW, 32f);
                     bool qh = IsHover(qTags[qi], 0);
-                    FillRound(g, qr, 9f, qh ? accent : softFill, qh ? accent : border, 1f);
+                    StudioWindow.FillRound(g, qr, 9f, qh ? accent : softFill, qh ? accent : border, 1f);
                     using (var qb2 = new SolidBrush(qh ? accentInk : ink))
                         g.DrawString(qLbls[qi], smallFont, qb2, qr, fmtC);
                     if (recordZones) AddZone(qr, qTags[qi], 0);
@@ -735,14 +591,14 @@ sealed class TrayCatMenu : Form
                 cy += 40f;
                 var openR = new RectangleF(px, cy, halfW, 36f);
                 bool oHov = IsHover("openStudio", 0);
-                FillRound(g, openR, 11f, oHov ? tileBg : softFill, oHov ? accent : border, 1.1f);
+                StudioWindow.FillRound(g, openR, 11f, oHov ? tileBg : softFill, oHov ? accent : border, 1.1f);
                 using (var ob = new SolidBrush(oHov ? accentText : ink))
                     g.DrawString(loc.MenuCustomizeBtn, chipFont, ob, openR, fmtC);
                 if (recordZones) AddZone(openR, "openStudio", 0);
 
                 var quitR = new RectangleF(px + halfW + 8f, cy, halfW, 36f);
                 bool qHov = IsHover("quit", 0);
-                FillRound(g, quitR, 11f, qHov ? danger : softFill, qHov ? danger : border, 1.1f);
+                StudioWindow.FillRound(g, quitR, 11f, qHov ? danger : softFill, qHov ? danger : border, 1.1f);
                 using (var qb = new SolidBrush(qHov ? Color.White : ink))
                     g.DrawString(loc.Quit, chipFont, qb, quitR, fmtC);
                 if (recordZones) AddZone(quitR, "quit", 0);
@@ -825,7 +681,7 @@ sealed class TrayCatMenu : Form
     {
         if (disposing)
         {
-            ReleaseSurface();
+            surface.Release();
             DisposeFonts();
             if (miniCat != null) { miniCat.Dispose(); miniCat = null; }
             if (heroCat != null) { heroCat.Dispose(); heroCat = null; }

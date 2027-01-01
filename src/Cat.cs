@@ -929,32 +929,22 @@ internal sealed partial class Cat : IDisposable
             return;
         }
 
-        bool isSnowball = false;
-        bool isFatCat = false;
         bool isDach = spec.Body == BodyArchetype.DachshundLong;
-        bool isGiant = false;
-        bool isPom = false;
         bool isPug = spec.Body == BodyArchetype.PugCompact;
-        bool isTerrier = false;
         bool isBear = spec.Body == BodyArchetype.Bear;
         bool isCapy = spec.Body == BodyArchetype.Capybara;
         bool isRedPanda = spec.Body == BodyArchetype.RedPanda;
 
-        double width = isDach ? 0.94 : isTerrier ? 0.88 : Ease.Bound(Math.Pow(29 / length, .25), .93, 1.13);
-        double plump = isFatCat ? 1.48
-                     : isPom ? 1.30
-                     : isGiant ? 1.38
-                     : isPug ? 1.28
-                     : isTerrier ? 0.88
+        double width = isDach ? 0.94 : Ease.Bound(Math.Pow(29 / length, .25), .93, 1.13);
+        double plump = isPug ? 1.28
                      : isDach ? 0.78
-                     : isSnowball ? 1.14
                      : isCapy ? 1.24
                      : isRedPanda ? 1.12
                      : isBear ? 1.22 : 1.0;
         double rolled = Ease.Ramp(Math.Abs(p.roll), .45, 1.45);
-        double ha = (14.75 + 4.2 * stand) * width * (isSnowball ? 1.20 : isFatCat ? 1.56 : plump);
-        double waist = (14.55 + 4.55 * stand + 2.0 * rolled) * width * (isFatCat ? 1.62 : isSnowball ? 1.15 : plump);
-        double shoulder = (14.65 + 1.75 * stand) * width * (isSnowball ? 0.92 : isFatCat ? 1.12 : plump);
+        double ha = (14.75 + 4.2 * stand) * width * plump;
+        double waist = (14.55 + 4.55 * stand + 2.0 * rolled) * width * plump;
+        double shoulder = (14.65 + 1.75 * stand) * width * plump;
 
         V mHips, mChest, mHead;
         CompactJoints(out mHips, out mChest, out mHead);
@@ -972,62 +962,14 @@ internal sealed partial class Cat : IDisposable
             Round(V.Quad(hips, ctrl, chest, t), r, Trunk);
         }
 
-        if (isFatCat)
-        {
-            // Chloe: iconic MASSIVE pear/bowling-ball obese lower belly & wide hips (centered safely behind her face so her face is 100% clear at 0° & 3/4!)
-            V fatBelly = V.Mix(hips, chest, .32) - body.up * 3.8;
-            Oval(fatBelly, body, 30.2, 19.6, 22.8, Trunk);
-            Oval(hips - body.up * 2.6, body, 28.6, 18.4, 21.2, Trunk);
-        }
-        else if (isPug)
+        if (isPug)
         {
             // Mel: plump compact barrel-chested fawn Pug ball!
             V pugTorso = V.Mix(hips, chest, .52) - body.up * 1.4;
             Oval(pugTorso, body, 23.4, 18.2, 21.8, Trunk);
             Oval(chest + body.Project(0, -1.0, 4.5), body, 21.2, 16.8, 16.5, Trunk);
         }
-        else if (isSnowball)
-        {
-            // Snowball's roly-poly lower bunny belly + iconic 3D fluffy chest fur tuft beneath his chin!
-            Oval(V.Mix(hips, chest, .36) - body.up * 1.2, body, 18.2, 15.6, 17.4, Trunk);
-            V tuftMid = chest + body.Project(0, 1.4, 13.4);
-            Oval(tuftMid, body.Turn(0, -0.25, 0), 7.4, 5.8, 5.6, Trunk);
-            for (int s = -1; s <= 1; s += 2)
-            {
-                V sideTuft = chest + body.Project(s * 4.6, 2.4, 11.8);
-                Oval(sideTuft, body.Turn(0, -0.18, s * 0.28), 5.6, 4.6, 4.8, Trunk);
-            }
-        }
-        else if (isPom)
-        {
-            // Gidget: iconic giant ultra-plush snow-white cotton-ball cloud Pomeranian body & chest ruff (1:1 Gidget_dog.png!)
-            V cloudCenter = V.Mix(hips, chest, .56) - body.up * 0.8;
-            Oval(cloudCenter, body, 25.6, 20.6, 22.4, Trunk);
-            V ruffCenter = V.Mix(chest, head, .38);
-            for (int k = 0; k < 14; k++)
-            {
-                double ang = k * Ease.Tau / 14.0;
-                double frontBoost = Math.Max(0, Math.Sin(ang)) * 2.8;
-                V rp = ruffCenter + body.Project((18.6 + frontBoost * .45) * Math.Cos(ang), -2.4 - frontBoost * .55, (16.8 + frontBoost) * Math.Sin(ang));
-                Ball(rp, (float)(8.6 + (k % 2) * 0.9), Trunk);
-            }
-        }
-        else if (isGiant)
-        {
-            // Duke: giant towering shaggy brown haystack body with layered shaggy fur mounds along shoulders, chest & flanks (1:1 Duke_transparent!)
-            V giantCore = V.Mix(hips, chest, .48) - body.up * 1.8;
-            Oval(giantCore, body, 26.8, 22.4, 25.4, Trunk);
-            for (int s = -1; s <= 1; s += 2)
-            {
-                Oval(chest + body.Project(s * 19.6, -2.5, 4.6), body.Turn(0, 0, s * 0.26), 10.6, 12.2, 11.2, Trunk);
-                Oval(chest + body.Project(s * 22.4, -7.8, 1.8), body.Turn(0, 0, s * 0.36), 8.2, 9.6, 9.0, Trunk);
-                Oval(hips + body.Project(s * 18.8, -0.5, -3.5), body.Turn(0, 0, s * 0.22), 10.2, 11.2, 10.8, Trunk);
-                Oval(hips + body.Project(s * 20.6, -6.2, -6.8), body.Turn(0, 0, s * 0.32), 7.8, 8.8, 8.6, Trunk);
-            }
-            // Thick shaggy front chest skirt leaving space right above for gleaming gold "D" medallion!
-            Oval(chest + body.Project(0, -6.8, 15.6), body, 14.2, 9.4, 9.6, Trunk);
-        }
-        else if (spec.Body == BodyArchetype.Bear)
+        else if (isBear)
         {
             // Bouldor: broad sturdy heroic bear shoulders & muscular powerhouse barrel chest!
             for (int s = -1; s <= 1; s += 2)
@@ -1048,8 +990,8 @@ internal sealed partial class Cat : IDisposable
                 Oval(chest + body.Project(s * 7.2, 0.8, 10.2), body.Turn(0, 0, s * 0.24), 7.4, 6.8, 5.8, Trunk);
         }
 
-        V neck = V.Mix(chest, head, .42) + body.Transform(forward) * (isPug ? 1.2 : isPom ? 1.0 : 3.0);
-        double neckEndR = isSnowball ? 11.4 : isPug ? 18.2 : isPom ? 18.4 : isFatCat ? 14.6 : isTerrier ? 10.2 : isDach ? 10.6 : isGiant ? 18.8 : isCapy ? 14.4 : isRedPanda ? 12.4 : 11.0;
+        V neck = V.Mix(chest, head, .42) + body.Transform(forward) * (isPug ? 1.2 : 3.0);
+        double neckEndR = isPug ? 18.2 : isDach ? 10.6 : isCapy ? 14.4 : isRedPanda ? 12.4 : 11.0;
         for (int i = 1; i < 9; i++)
         {
             double t = i / 9.0;
@@ -1083,247 +1025,63 @@ internal sealed partial class Cat : IDisposable
             return;
         }
 
-        bool isSnowball = spec.Body == BodyArchetype.Snowball;
-        if (isSnowball)
+        V paw = paws[i];
+        V ahead = body.Transform(across.Cross(V.Y));
+        bool raised = p.Foot(i).y > 8.0;
+        switch (spec.Body)
         {
-            V anchorS = front ? chest : hips;
-            V saS = V.Mix(mounts[i], anchorS, front ? .16 : .22), sbS = paws[i];
-            V hingeS = V.Mix(saS, sbS, .5) + (knees[i] - V.Mix(saS, sbS, .5)) * (front ? 1.18 : 1.32);
-            double r0 = front ? 3.5 : 5.4;
-            double r1 = front ? 2.9 : 3.8;
-            double r2 = front ? 2.5 : 2.7;
-            int stS = 9;
-            for (int j = 0; j <= stS; j++)
+            case BodyArchetype.Snowball:
             {
-                double t = (double)j / stS;
-                double r = Ease.Mix(Ease.Mix(r0, r1, t), Ease.Mix(r1, r2, t), t);
-                int pId = t <= .16 ? Trunk : (front && t > .28) ? Tip + i : Leg + i;
-                Round(V.Quad(saS, hingeS, sbS, t), r, pId);
-            }
-            V aheadS = body.Transform(across.Cross(V.Y));
-            double splaySign = (i % 2 == 0) ? 1.0 : -1.0;
-            V hopperDir = (aheadS + body.side * (splaySign * 0.30)).Unit(aheadS);
-            // Dynamic spring push-off toe tilt during Hop Launch & Air (~38 deg downward-back) vs flat landing!
-            V pushOffDir = (aheadS * 0.62 - body.up * 0.76 + body.side * (splaySign * 0.18)).Unit(hopperDir);
-            V hindDir = V.Mix(hopperDir, pushOffDir, Ease.Limit(p.Curl(i))).Unit(hopperDir);
-            V dirS = front ? (sbS - knees[i]).Unit(aheadS) : hindDir;
-            V xS = body.up.Cross(dirS).Unit(body.side);
-            V yS = dirS.Cross(xS).Unit(body.up);
-            Axes pfS = new Axes(xS, yS, dirS);
-            V pcS = front ? (sbS + dirS * 0.9) : (sbS + dirS * (5.0 - 1.4 * Ease.Limit(p.Curl(i))) - body.up * .35);
-            pawCenters[i] = pcS;
-            pawAxes[i] = pfS;
-            if (front)
-                Oval(pcS, pfS, 3.1, 2.7, 3.5, Tip + i);
-            else
+                RoundLeg(i, front ? .16 : .22, front ? 1.18 : 1.32, front ? 3.5 : 5.4, front ? 2.9 : 3.8, front ? 2.5 : 2.7, 9, 0, .16, .28);
+                if (front)
+                {
+                    PutPaw(i, (paw - knees[i]).Unit(ahead), 0.9, 0, 3.1, 2.7, 3.5);
+                    return;
+                }
+                double splaySign = (i % 2 == 0) ? 1.0 : -1.0;
+                V hopperDir = (ahead + body.side * (splaySign * 0.30)).Unit(ahead);
+                // Dynamic spring push-off toe tilt during Hop Launch & Air (~38 deg downward-back) vs flat landing!
+                V pushOffDir = (ahead * 0.62 - body.up * 0.76 + body.side * (splaySign * 0.18)).Unit(hopperDir);
+                V hindDir = V.Mix(hopperDir, pushOffDir, Ease.Limit(p.Curl(i))).Unit(hopperDir);
                 // Sleek flat elongated bunny feet pointing cleanly forward-outward (~17 deg) from plush bell base!
-                Oval(pcS, pfS, 3.9, 2.2, 10.6, Tip + i);
-            return;
-        }
-
-        if (spec.Body == BodyArchetype.Terrier)
-        {
-            // Max (1:1 Max.png!): TALL, SKINNY WHITE TERRIER LEGS with neat tiny dog paws (NOT chunky cat stumps!)
-            V anchorT = front ? chest : hips;
-            V saT = V.Mix(mounts[i], anchorT, .20), sbT = paws[i];
-            V hingeT = V.Mix(saT, sbT, .5) + (knees[i] - V.Mix(saT, sbT, .5)) * (front ? 1.12 : 1.06);
-            double r0 = front ? 4.2 : 5.4;
-            double r1 = front ? 2.9 : 3.2;
-            double r2 = 2.4;
-            int nT = Math.Max(10, (int)((sbT - saT).Length * .60));
-            for (int j = 0; j <= nT; j++)
-            {
-                double t = (double)j / nT;
-                double r = Ease.Mix(Ease.Mix(r0, r1, t), Ease.Mix(r1, r2, t), t);
-                Round(V.Quad(saT, hingeT, sbT, t), r, t <= .14 ? Trunk : Leg + i);
+                PutPaw(i, hindDir, 5.0 - 1.4 * Ease.Limit(p.Curl(i)), .35, 3.9, 2.2, 10.6);
+                return;
             }
-            V pathT = (sbT - knees[i]).Unit(body.nose);
-            V aheadT = body.Transform(across.Cross(V.Y));
-            V dirT = V.Mix(aheadT, (pathT + aheadT * (front ? .92 : 0)).Unit(aheadT), Ease.Ramp(p.Foot(i).y, 4, 16) * .85);
-            dirT = V.Mix(dirT, body.up * (-1) - body.nose * .25, p.Curl(i) * .82).Unit(aheadT);
-            V xT = body.up.Cross(dirT).Unit(body.side);
-            V yT = dirT.Cross(xT).Unit(body.up);
-            Axes pfT = new Axes(xT, yT, dirT);
-            V pcT = sbT + dirT * 1.4 - body.up * .15;
-            pawCenters[i] = pcT;
-            pawAxes[i] = pfT;
-            Oval(pcT, pfT, 3.0, 2.2, 4.4, Tip + i);
-            return;
-        }
-
-        if (spec.Body == BodyArchetype.ShaggyGiant)
-        {
-            // Duke (1:1 Duke.png!): long shaggy haystack fur completely covers legs; only subtle tiny shaggy paw tips barely peek at bottom front (or reach out during Swat!)
-            V anchorG = front ? chest : hips;
-            V saG = V.Mix(mounts[i], anchorG, .24), sbG = paws[i];
-            V hingeG = V.Mix(saG, sbG, .5) + (knees[i] - V.Mix(saG, sbG, .5)) * 1.35;
-            bool raised = p.Foot(i).y > 8.0;
-            double r0 = raised ? 6.2 : 5.2;
-            double r1 = raised ? 5.0 : 4.0;
-            double r2 = raised ? 4.4 : 3.4;
-            int nG = Math.Max(8, (int)((sbG - saG).Length * .55));
-            for (int j = 0; j <= nG; j++)
-            {
-                double t = (double)j / nG;
-                double r = Ease.Mix(Ease.Mix(r0, r1, t), Ease.Mix(r1, r2, t), t);
-                Round(V.Quad(saG, hingeG, sbG, t), r, t <= .20 ? Trunk : Leg + i);
-            }
-            V aheadG = body.Transform(across.Cross(V.Y));
-            V dirG = aheadG;
-            V xG = body.up.Cross(dirG).Unit(body.side);
-            V yG = dirG.Cross(xG).Unit(body.up);
-            Axes pfG = new Axes(xG, yG, dirG);
-            V pcG = sbG + dirG * 1.2 - body.up * .15;
-            pawCenters[i] = pcG;
-            pawAxes[i] = pfG;
-            Oval(pcG, pfG, raised ? 5.0 : 4.2, raised ? 3.8 : 2.5, raised ? 6.2 : 5.0, Tip + i);
-            return;
-        }
-
-        if (spec.Body == BodyArchetype.PomFluff)
-        {
-            // Gidget (1:1 Gidget_dog.png!): TINY NEEDLE-THIN WHITE TOOTHPICK LEGS barely peeking out the very bottom of her giant cotton sphere!
-            V anchorP = front ? chest : hips;
-            V saP = V.Mix(mounts[i], anchorP, .18), sbP = paws[i];
-            V hingeP = V.Mix(saP, sbP, .5) + (knees[i] - V.Mix(saP, sbP, .5)) * 1.30;
-            double r0 = 2.9;
-            double r1 = 2.25;
-            double r2 = 1.95;
-            int nP = Math.Max(8, (int)((sbP - saP).Length * .60));
-            for (int j = 0; j <= nP; j++)
-            {
-                double t = (double)j / nP;
-                double r = Ease.Mix(Ease.Mix(r0, r1, t), Ease.Mix(r1, r2, t), t);
-                int pId = t <= .16 ? Trunk : (front && t > .35) ? Tip + i : Leg + i;
-                Round(V.Quad(saP, hingeP, sbP, t), r, pId);
-            }
-            V pathP = (sbP - knees[i]).Unit(body.nose);
-            V aheadP = body.Transform(across.Cross(V.Y));
-            V dirP = V.Mix(aheadP, (pathP + aheadP * (front ? .90 : 0)).Unit(aheadP), Ease.Ramp(p.Foot(i).y, 4, 16) * .85);
-            V xP = body.up.Cross(dirP).Unit(body.side);
-            V yP = dirP.Cross(xP).Unit(body.up);
-            Axes pfP = new Axes(xP, yP, dirP);
-            V pcP = sbP + dirP * 1.1 - body.up * .10;
-            pawCenters[i] = pcP;
-            pawAxes[i] = pfP;
-            Oval(pcP, pfP, 2.35, 1.75, 3.6, Tip + i);
-            return;
-        }
-
-        if (spec.Body == BodyArchetype.FatCat)
-        {
-            // Chloe (1:1 Chloe_transparent.png!): TINY THIN RUSSIAN-BLUE LEGS with dainty front paws pressed close together at bottom center!
-            V anchorF = front ? chest : hips;
-            V saF = V.Mix(mounts[i], anchorF, .22), sbF = paws[i];
-            V hingeF = V.Mix(saF, sbF, .5) + (knees[i] - V.Mix(saF, sbF, .5)) * 1.35;
-            double r0 = front ? 4.4 : 5.4;
-            double r1 = front ? 3.2 : 3.6;
-            double r2 = 2.65;
-            int nF = Math.Max(8, (int)((sbF - saF).Length * .60));
-            for (int j = 0; j <= nF; j++)
-            {
-                double t = (double)j / nF;
-                double r = Ease.Mix(Ease.Mix(r0, r1, t), Ease.Mix(r1, r2, t), t);
-                int pId = t <= .18 ? Trunk : (front && t > .42) ? Tip + i : Leg + i;
-                Round(V.Quad(saF, hingeF, sbF, t), r, pId);
-            }
-            V pathF = (sbF - knees[i]).Unit(body.nose);
-            V aheadF = body.Transform(across.Cross(V.Y));
-            V dirF = V.Mix(aheadF, (pathF + aheadF * (front ? .90 : 0)).Unit(aheadF), Ease.Ramp(p.Foot(i).y, 4, 16) * .85);
-            V xF = body.up.Cross(dirF).Unit(body.side);
-            V yF = dirF.Cross(xF).Unit(body.up);
-            Axes pfF = new Axes(xF, yF, dirF);
-            V pcF = sbF + dirF * 1.4 - body.up * .12;
-            pawCenters[i] = pcF;
-            pawAxes[i] = pfF;
-            Oval(pcF, pfF, 2.95, 2.15, 4.2, Tip + i);
-            return;
-        }
-
-        if (spec.Body == BodyArchetype.PugCompact)
-        {
-            // Mel (1:1 Mel_tranparent.png!): TINY SKINNY SHORT PUG LEGS (r = 3.2 -> 2.4) supporting his massive barrel belly!
-            V anchorM = front ? chest : hips;
-            V saM = V.Mix(mounts[i], anchorM, .20), sbM = paws[i];
-            V hingeM = V.Mix(saM, sbM, .5) + (knees[i] - V.Mix(saM, sbM, .5)) * 1.32;
-            double r0 = front ? 3.5 : 4.0;
-            double r1 = 2.9;
-            double r2 = 2.4;
-            int nM = Math.Max(8, (int)((sbM - saM).Length * .60));
-            for (int j = 0; j <= nM; j++)
-            {
-                double t = (double)j / nM;
-                double r = Ease.Mix(Ease.Mix(r0, r1, t), Ease.Mix(r1, r2, t), t);
-                Round(V.Quad(saM, hingeM, sbM, t), r, t <= .16 ? Trunk : Leg + i);
-            }
-            V pathM = (sbM - knees[i]).Unit(body.nose);
-            V aheadM = body.Transform(across.Cross(V.Y));
-            V dirM = V.Mix(aheadM, (pathM + aheadM * (front ? .90 : 0)).Unit(aheadM), Ease.Ramp(p.Foot(i).y, 4, 16) * .85);
-            V xM = body.up.Cross(dirM).Unit(body.side);
-            V yM = dirM.Cross(xM).Unit(body.up);
-            Axes pfM = new Axes(xM, yM, dirM);
-            V pcM = sbM + dirM * 1.3 - body.up * .12;
-            pawCenters[i] = pcM;
-            pawAxes[i] = pfM;
-            Oval(pcM, pfM, 2.9, 2.0, 4.1, Tip + i);
-            return;
-        }
-
-        if (spec.Body == BodyArchetype.DachshundLong)
-        {
-            // Buddy (1:1 BuddySmiling.webp!): SUPER SHORT TINY STUBBY BLACK-AND-TAN DACHSHUND LEGS (r = 3.4 -> 2.5)!
-            V anchorB = front ? chest : hips;
-            V saB = V.Mix(mounts[i], anchorB, .20), sbB = paws[i];
-            V hingeB = V.Mix(saB, sbB, .5) + (knees[i] - V.Mix(saB, sbB, .5)) * 1.32;
-            double r0 = front ? 3.6 : 4.2;
-            double r1 = 3.1;
-            double r2 = 2.5;
-            int nB = Math.Max(8, (int)((sbB - saB).Length * .60));
-            for (int j = 0; j <= nB; j++)
-            {
-                double t = (double)j / nB;
-                double r = Ease.Mix(Ease.Mix(r0, r1, t), Ease.Mix(r1, r2, t), t);
-                Round(V.Quad(saB, hingeB, sbB, t), r, t <= .16 ? Trunk : Leg + i);
-            }
-            V pathB = (sbB - knees[i]).Unit(body.nose);
-            V aheadB = body.Transform(across.Cross(V.Y));
-            V dirB = V.Mix(aheadB, (pathB + aheadB * (front ? .90 : 0)).Unit(aheadB), Ease.Ramp(p.Foot(i).y, 4, 16) * .85);
-            V xB = body.up.Cross(dirB).Unit(body.side);
-            V yB = dirB.Cross(xB).Unit(body.up);
-            Axes pfB = new Axes(xB, yB, dirB);
-            V pcB = sbB + dirB * 1.5 - body.up * .10;
-            pawCenters[i] = pcB;
-            pawAxes[i] = pfB;
-            Oval(pcB, pfB, 3.0, 2.0, 4.5, Tip + i);
-            return;
-        }
-
-        if (spec.Body == BodyArchetype.GuineaPig)
-        {
-            // Norman (1:1 Norman_transparent.png!): tiny pink-grey toes barely peeking at the bottom front of his giant seamless egg!
-            V anchorN = front ? chest : hips;
-            V saN = V.Mix(mounts[i], anchorN, .24), sbN = paws[i];
-            V hingeN = V.Mix(saN, sbN, .5) + (knees[i] - V.Mix(saN, sbN, .5)) * 1.25;
-            bool raisedN = p.Foot(i).y > 8.0;
-            double r0 = raisedN ? 3.2 : 2.6;
-            double r1 = raisedN ? 2.6 : 2.1;
-            double r2 = raisedN ? 2.4 : 1.9;
-            int nN = Math.Max(6, (int)((sbN - saN).Length * .55));
-            for (int j = 0; j <= nN; j++)
-            {
-                double t = (double)j / nN;
-                double r = Ease.Mix(Ease.Mix(r0, r1, t), Ease.Mix(r1, r2, t), t);
-                Round(V.Quad(saN, hingeN, sbN, t), r, t <= .20 ? Trunk : Leg + i);
-            }
-            V aheadN = body.Transform(across.Cross(V.Y));
-            V xN = body.up.Cross(aheadN).Unit(body.side);
-            V yN = aheadN.Cross(xN).Unit(body.up);
-            Axes pfN = new Axes(xN, yN, aheadN);
-            V pcN = sbN + aheadN * 1.1 - body.up * .10;
-            pawCenters[i] = pcN;
-            pawAxes[i] = pfN;
-            Oval(pcN, pfN, 2.8, 1.8, 3.8, Tip + i);
-            return;
+            case BodyArchetype.Terrier:
+                // Max (1:1 Max.png!): TALL, SKINNY WHITE TERRIER LEGS with neat tiny dog paws (NOT chunky cat stumps!)
+                RoundLeg(i, .20, front ? 1.12 : 1.06, front ? 4.2 : 5.4, front ? 2.9 : 3.2, 2.4, 10, .60, .14);
+                PutPaw(i, CurledStep(i, ahead), 1.4, .15, 3.0, 2.2, 4.4);
+                return;
+            case BodyArchetype.ShaggyGiant:
+                // Duke (1:1 Duke.png!): long shaggy haystack fur completely covers legs; only subtle tiny shaggy paw tips barely peek at bottom front (or reach out during Swat!)
+                RoundLeg(i, .24, 1.35, raised ? 6.2 : 5.2, raised ? 5.0 : 4.0, raised ? 4.4 : 3.4, 8, .55, .20);
+                PutPaw(i, ahead, 1.2, .15, raised ? 5.0 : 4.2, raised ? 3.8 : 2.5, raised ? 6.2 : 5.0);
+                return;
+            case BodyArchetype.PomFluff:
+                // Gidget (1:1 Gidget_dog.png!): TINY NEEDLE-THIN WHITE TOOTHPICK LEGS barely peeking out the very bottom of her giant cotton sphere!
+                RoundLeg(i, .18, 1.30, 2.9, 2.25, 1.95, 8, .60, .16, .35);
+                PutPaw(i, StepDirection(i, ahead, .90), 1.1, .10, 2.35, 1.75, 3.6);
+                return;
+            case BodyArchetype.FatCat:
+                // Chloe (1:1 Chloe_transparent.png!): TINY THIN RUSSIAN-BLUE LEGS with dainty front paws pressed close together at bottom center!
+                RoundLeg(i, .22, 1.35, front ? 4.4 : 5.4, front ? 3.2 : 3.6, 2.65, 8, .60, .18, .42);
+                PutPaw(i, StepDirection(i, ahead, .90), 1.4, .12, 2.95, 2.15, 4.2);
+                return;
+            case BodyArchetype.PugCompact:
+                // Mel (1:1 Mel_tranparent.png!): TINY SKINNY SHORT PUG LEGS supporting his massive barrel belly!
+                RoundLeg(i, .20, 1.32, front ? 3.5 : 4.0, 2.9, 2.4, 8, .60, .16);
+                PutPaw(i, StepDirection(i, ahead, .90), 1.3, .12, 2.9, 2.0, 4.1);
+                return;
+            case BodyArchetype.DachshundLong:
+                // Buddy (1:1 BuddySmiling.webp!): SUPER SHORT TINY STUBBY BLACK-AND-TAN DACHSHUND LEGS!
+                RoundLeg(i, .20, 1.32, front ? 3.6 : 4.2, 3.1, 2.5, 8, .60, .16);
+                PutPaw(i, StepDirection(i, ahead, .90), 1.5, .10, 3.0, 2.0, 4.5);
+                return;
+            case BodyArchetype.GuineaPig:
+                // Norman (1:1 Norman_transparent.png!): tiny pink-grey toes barely peeking at the bottom front of his giant seamless egg!
+                RoundLeg(i, .24, 1.25, raised ? 3.2 : 2.6, raised ? 2.6 : 2.1, raised ? 2.4 : 1.9, 6, .55, .20);
+                PutPaw(i, ahead, 1.1, .10, 2.8, 1.8, 3.8);
+                return;
         }
 
         if (spec.Body == BodyArchetype.Crab)
@@ -1340,9 +1098,7 @@ internal sealed partial class Cat : IDisposable
                     Ball(V.Quad(aC, midC, bC, t), (float)r, t <= .10 ? Trunk : Leg + i);
                 }
                 V cDir = (bC - midC).Unit(body.nose);
-                V cX = body.up.Cross(cDir).Unit(body.side);
-                V cY = cDir.Cross(cX).Unit(body.up);
-                Axes cAx = new Axes(cX, cY, cDir);
+                Axes cAx = Facing(cDir);
                 V palmPos = bC + cDir * 2.4;
                 pawCenters[i] = palmPos;
                 pawAxes[i] = cAx;
@@ -1432,11 +1188,8 @@ internal sealed partial class Cat : IDisposable
                     double t = j / 5.0;
                     Ball(V.Quad(aF, midF, bF, t), (float)(3.4 - 0.8 * t), t <= .20 ? Trunk : Leg + i);
                 }
-                V aheadP = body.Transform(across.Cross(V.Y));
-                V footDir = (aheadP + body.side * (sign * 0.42)).Unit(aheadP);
-                V fx = body.up.Cross(footDir).Unit(body.side);
-                V fy = footDir.Cross(fx).Unit(body.up);
-                Axes fAx = new Axes(fx, fy, footDir);
+                V footDir = (ahead + body.side * (sign * 0.42)).Unit(ahead);
+                Axes fAx = Facing(footDir);
                 V fCtr = bF + footDir * 4.2 - body.up * 0.6;
                 pawCenters[i] = fCtr;
                 pawAxes[i] = fAx;
@@ -1451,45 +1204,58 @@ internal sealed partial class Cat : IDisposable
             return;
         }
 
-        V anchor = front ? chest : hips;
-        V sa = V.Mix(mounts[i], anchor, .28), sb = paws[i];
-        V hinge = V.Mix(sa, sb, .5) + (knees[i] - V.Mix(sa, sb, .5)) * 1.62;
-        double scaleLimb = spec.Body == BodyArchetype.GuineaPig ? .44
-                         : spec.Body == BodyArchetype.PomFluff ? .58
-                         : spec.Body == BodyArchetype.DachshundLong ? .72
-                         : spec.Body == BodyArchetype.FatCat ? .66
-                         : spec.Body == BodyArchetype.Terrier ? .80
-                         : spec.Body == BodyArchetype.PugCompact ? .74
-                         : spec.Body == BodyArchetype.Capybara ? .88
+        double scaleLimb = spec.Body == BodyArchetype.Capybara ? .88
                          : spec.Body == BodyArchetype.RedPanda ? .96
-                         : spec.Body == BodyArchetype.Bear ? 1.14
-                         : spec.Body == BodyArchetype.ShaggyGiant ? 1.30 : 1.0;
+                         : spec.Body == BodyArchetype.Bear ? 1.14 : 1.0;
         double thigh = (front ? 11.5 + .7 * stand : 12.8 + 1.5 * stand) * scaleLimb;
         double elbow = (front ? 7.55 : 8.55 + 1.0 * stand) * scaleLimb;
-        double ankle = 5.1 * scaleLimb;
-        int nSteps = Math.Max(8, (int)((sb - sa).Length * .55));
-        bool gidgetFront = coat == Characters.Gidget && front;
-        bool heroGlove = spec.Costume != CostumeKind.None;
-        for (int j = 0; j <= nSteps; j++)
-        {
-            double t = (double)j / nSteps;
-            double r = Ease.Mix(Ease.Mix(thigh, elbow, t), Ease.Mix(elbow, ankle, t), t);
-            int pId = t <= .16 ? Trunk : ((gidgetFront && t > .30) || (heroGlove && t > (front ? .54 : .60))) ? Tip + i : Leg + i;
-            Round(V.Quad(sa, hinge, sb, t), r, pId);
-        }
-        V path = (sb - knees[i]).Unit(body.nose);
-        V ahead = body.Transform(across.Cross(V.Y));
-        V dir = V.Mix(ahead, (path + ahead * (front ? .92 : 0)).Unit(ahead), Ease.Ramp(p.Foot(i).y, 4, 16) * .85);
-        dir = V.Mix(dir, body.up * (-1) - body.nose * .25, p.Curl(i) * .82).Unit(ahead);
-        V x = body.up.Cross(dir).Unit(body.side);
-        V y = dir.Cross(x).Unit(body.up);
+        double glove = spec.Costume == CostumeKind.None ? 2 : front ? .54 : .60;
+        RoundLeg(i, .28, 1.62, thigh, elbow, 5.1 * scaleLimb, 8, .55, .16, glove, glove);
         const double radius = 1.055;
-        V pawCenter = sb + dir * (spec.Body == BodyArchetype.GuineaPig ? 1.1 : 1.8) - body.up * .2;
-        Axes pawFrame = new Axes(x, y, dir);
-        pawCenters[i] = pawCenter;
-        pawAxes[i] = pawFrame;
-        double pr = scaleLimb;
-        Oval(pawCenter, pawFrame, 5.2 * radius * pr, 4.5 * radius * pr, 7.0 * radius * pr, Tip + i);
+        PutPaw(i, CurledStep(i, ahead), 1.8, .2, 5.2 * radius * scaleLimb, 4.5 * radius * scaleLimb, 7.0 * radius * scaleLimb);
+    }
+
+    // A leg that tapers from r0 at the body over r1 to r2 at the paw. It is drawn in at least `steps` balls, more with
+    // `density` per unit of length. Up to `trunk` of the way it has the colour of the body, past frontTip / hindTip that of the paw.
+    void RoundLeg(int i, double anchorMix, double bend, double r0, double r1, double r2, int steps, double density, double trunk, double frontTip = 2, double hindTip = 2)
+    {
+        V start = V.Mix(mounts[i], i < 2 ? chest : hips, anchorMix), end = paws[i];
+        V hinge = V.Mix(start, end, .5) + (knees[i] - V.Mix(start, end, .5)) * bend;
+        double tip = i < 2 ? frontTip : hindTip;
+        int n = Math.Max(steps, (int)((end - start).Length * density));
+        for (int j = 0; j <= n; j++)
+        {
+            double t = (double)j / n;
+            double r = Ease.Mix(Ease.Mix(r0, r1, t), Ease.Mix(r1, r2, t), t);
+            Round(V.Quad(start, hinge, end, t), r, t <= trunk ? Trunk : t > tip ? Tip + i : Leg + i);
+        }
+    }
+
+    Axes Facing(V dir)
+    {
+        V x = body.up.Cross(dir).Unit(body.side);
+        return new Axes(x, dir.Cross(x).Unit(body.up), dir);
+    }
+
+    void PutPaw(int i, V dir, double forward, double drop, double width, double height, double length)
+    {
+        Axes frame = Facing(dir);
+        V center = paws[i] + dir * forward - body.up * drop;
+        pawCenters[i] = center;
+        pawAxes[i] = frame;
+        Oval(center, frame, width, height, length, Tip + i);
+    }
+
+    // Where a paw points: ahead on the ground, along the leg once it is lifted.
+    V StepDirection(int i, V ahead, double frontLean)
+    {
+        V path = (paws[i] - knees[i]).Unit(body.nose);
+        return V.Mix(ahead, (path + ahead * (i < 2 ? frontLean : 0)).Unit(ahead), Ease.Ramp(p.Foot(i).y, 4, 16) * .85);
+    }
+
+    V CurledStep(int i, V ahead)
+    {
+        return V.Mix(StepDirection(i, ahead, .92), body.up * (-1) - body.nose * .25, p.Curl(i) * .82).Unit(ahead);
     }
 
     void Ears(int sign)
@@ -2221,6 +1987,17 @@ internal sealed partial class Cat : IDisposable
             pt = PushOutsideSphere(pt, tail[k], rT, margin, escape);
         }
         return pt;
+    }
+
+    // The medal on the collar of Duke, Mel or Buddy; Fur.cs engraves it.
+    V MedalCenter()
+    {
+        if (spec.Accessory == AccKind.MelCollar) return V.Mix(hips, chest, .66) + body.up * 1.6 + body.Project(0, -8.8, 24.8);
+        if (spec.Accessory == AccKind.BuddyCollar) return V.Mix(chest, head, .38) + body.Project(0, -5.4, 10.6);
+        V dBase = V.Mix(hips, chest, .54);
+        double gLift = Math.Min(hips.Dot(Axes.Camera.up), chest.Dot(Axes.Camera.up)) - p.offset.y;
+        V dFloor = dBase - Axes.Camera.up * Math.Max(0, gLift - 8.4);
+        return V.Mix(dFloor, head, .27) + body.Project(0, 0.4, 27.0);
     }
 
     void ComputeNeckAndSpineFrames(out V spFwd, out V spSide, out V spOut, out Axes neckAx)
@@ -3204,11 +2981,7 @@ internal sealed partial class Cat : IDisposable
             case AccKind.DukeShaggyCollar:
             {
                 // Duke (1:1 Duke.png!): collar buried deep in shag; BIG round gleaming GOLD "D" medal hanging prominently on his lower-front shaggy chest fur!
-                V dBase = V.Mix(hips, chest, .54);
-                double gLift = Math.Min(hips.Dot(Axes.Camera.up), chest.Dot(Axes.Camera.up)) - p.offset.y;
-                V dFloor = dBase - Axes.Camera.up * Math.Max(0, gLift - 8.4);
-                V medalPos = V.Mix(dFloor, head, .27) + body.Project(0, 0.4, 27.0);
-                Oval(medalPos, body, 5.6, 5.6, 2.5, Acc2);
+                Oval(MedalCenter(), body, 5.6, 5.6, 2.5, Acc2);
                 break;
             }
             case AccKind.MelCollar:
@@ -3226,7 +2999,7 @@ internal sealed partial class Cat : IDisposable
                     V pt = melBase + body.Project(rxC * cCos, yDip, rzC * sSin);
                     Ball(pt, 2.15f, Acc);
                 }
-                Oval(melBase + body.Project(0, -8.8, 24.8), body, 5.5, 5.5, 2.3, Acc2);
+                Oval(MedalCenter(), body, 5.5, 5.5, 2.3, Acc2);
                 break;
             }
             case AccKind.BuddyCollar:
@@ -3240,7 +3013,7 @@ internal sealed partial class Cat : IDisposable
                     V pt = bNeck + body.Project(8.4 * Math.Cos(ang), -1.2 - 1.2 * frontDip, 8.8 * Math.Sin(ang));
                     Ball(pt, 2.15f, Acc);
                 }
-                Oval(bNeck + body.Project(0, -5.4, 10.6), body, 3.6, 3.6, 1.8, Acc2);
+                Oval(MedalCenter(), body, 3.6, 3.6, 1.8, Acc2);
                 break;
             }
             case AccKind.GidgetBowRuff:

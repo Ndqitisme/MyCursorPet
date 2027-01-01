@@ -1,5 +1,3 @@
-using System;
-
 // Extended 14-language localization table for Snip V2, Vector Annotation V2,
 // Scrolling Capture V2, Offline OCR, Translation, Pin & Capture History (indices 6..19).
 // Strictly C# 5 compatible (.NET Framework 4.x csc.exe /warn:4 /codepage:65001).

@@ -312,6 +312,7 @@ src/
   SpaceGuard.cs        Tránh che chữ và tìm chỗ trống để đứng
   NativeMethods.cs     Hàm Windows dùng chung cho các cửa sổ vẽ trong suốt, DPI và trạng thái phím
   Accents.cs           Bong bóng thoại, hiệu ứng cảm xúc, kính ngữ cảnh, nốt nhạc và khung xương
+  LayeredWindow.cs     Cửa sổ trong suốt dùng chung cho mọi lớp phủ: thú cưng, đội thú, năng lực, bóng len, laser, menu khay, trình chiếu
   Renderer.cs          Cầu nối dựng khung hình 3D vào DIBSection
   IdleToys.cs          4 đồ chơi tự chơi khi rảnh (bóng len, chuột cót, lông vũ, cá bông)
   YarnBall.cs          Quả bóng len vật lý kéo ném tương tác trên màn hình
@@ -358,8 +359,7 @@ mac/                   Ứng dụng macOS, dựng bằng build.sh
   Tools.swift / Present.swift / Notes.swift Clipboard, giỏ tệp, sửa ảnh, trình chiếu, ghi chú
 web/
   WebPet.cs            Cầu nối lõi cho trình duyệt
-  PetFrame.cs          Dựng từng khung hình từ mã lõi trong src/
-  Drawing.cs           Thay System.Drawing bằng danh sách lệnh vẽ
+  Drawing.cs / WindowsShim.cs Thay System.Drawing và cửa sổ Windows để mã trong src/ chạy nguyên vẹn
   wwwroot/             pet.js (thẻ nhúng), worker.js (chạy nền), index.html (trang xem thử), donate.html (trang ủng hộ)
   build.ps1            Dựng dist\web
 build.ps1              Kịch bản biên dịch một lệnh bằng csc.exe

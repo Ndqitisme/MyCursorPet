@@ -1228,155 +1228,16 @@ internal static class CursorRoleRenderer
 }
 
 // Click-through layered scroll direction indicator owned strictly by DesktopCat's VSync render thread.
-internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
+internal sealed class ScrollCursorOverlay : PetLayerOverlay
 {
     const double TotalLife = 0.45;
-    IntPtr dc, dib, prevObj;
-    Bitmap bmp;
-    Graphics bmpG;
-    int bufW, bufH;
-    Point lastOrigin;
-    Size lastSize;
-    byte lastOpacity = 255;
-    bool visible, affinitySet, currentHide, disposed, justShown;
     double activeStart = -10.0;
     int dirV; // -1 up, +1 down, 2 both (middle-click)
     int dirH; // -1 left, +1 right
 
-    public bool Active { get { return visible; } }
-
-    public void CoverIn(SpaceGuard guard) { if (visible) guard.Cover(Handle, dc, lastOrigin); }
-
-    public bool ConsumeJustShown()
-    {
-        bool v = justShown;
-        justShown = false;
-        return v;
-    }
-
-    protected override void WndProc(ref Message m)
-    {
-        if (m.Msg == 0x0082) // WM_NCDESTROY
-        {
-            visible = false;
-            affinitySet = false;
-            ReleaseSurface();
-        }
-        if (DesktopSense.HandleLayeredWndProc(ref m, Handle, true, null)) return;
-        base.WndProc(ref m);
-    }
-
-    void EnsureWindow()
-    {
-        if (Handle != IntPtr.Zero) return;
-        visible = false;
-        affinitySet = false;
-        CreateHandle(new CreateParams
-        {
-            Caption = "MyCursorPet Scroll Cue",
-            Style = unchecked((int)0x80000000),
-            ExStyle = 0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000
-        });
-        DesktopSense.HardenLayeredHwnd(Handle);
-    }
-
-    bool EnsureSurface(int w, int h)
-    {
-        if (w <= 0 || h <= 0) return false;
-        if (w == bufW && h == bufH && dc != IntPtr.Zero && bmpG != null) return true;
-        ReleaseSurface();
-        IntPtr newDc = Native.CreateCompatibleDC(IntPtr.Zero);
-        if (newDc == IntPtr.Zero) return false;
-        var hdr = new Native.Header { size = 40, width = w, height = -h, planes = 1, depth = 32 };
-        IntPtr newBits;
-        IntPtr newDib = Native.CreateDIBSection(newDc, ref hdr, 0, out newBits, IntPtr.Zero, 0);
-        if (newDib == IntPtr.Zero || newBits == IntPtr.Zero)
-        {
-            if (newDib != IntPtr.Zero) Native.DeleteObject(newDib);
-            Native.DeleteDC(newDc);
-            return false;
-        }
-        IntPtr old = Native.SelectObject(newDc, newDib);
-        try
-        {
-            bmp = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, newBits);
-            bmpG = Graphics.FromImage(bmp);
-            bmpG.SmoothingMode = SmoothingMode.AntiAlias;
-            bmpG.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            dc = newDc; dib = newDib; prevObj = old; bufW = w; bufH = h;
-            return true;
-        }
-        catch (Exception)
-        {
-            if (bmpG != null) { bmpG.Dispose(); bmpG = null; }
-            if (bmp != null) { bmp.Dispose(); bmp = null; }
-            Native.SelectObject(newDc, old);
-            Native.DeleteObject(newDib);
-            Native.DeleteDC(newDc);
-            return false;
-        }
-    }
-
-    void ReleaseSurface()
-    {
-        if (bmpG != null) { bmpG.Dispose(); bmpG = null; }
-        if (bmp != null) { bmp.Dispose(); bmp = null; }
-        if (dc != IntPtr.Zero)
-        {
-            Native.SelectObject(dc, prevObj);
-            if (dib != IntPtr.Zero) Native.DeleteObject(dib);
-            Native.DeleteDC(dc);
-            dc = IntPtr.Zero; dib = IntPtr.Zero; prevObj = IntPtr.Zero;
-        }
-        bufW = bufH = 0;
-    }
-
-    public void HideOverlay()
-    {
-        if (visible && Handle != IntPtr.Zero) { Native.ShowWindow(Handle, 0); visible = false; }
-    }
-
-    public void SetCaptureHide(bool hide)
-    {
-        currentHide = hide;
-        if (visible && Handle != IntPtr.Zero)
-        {
-            affinitySet = true;
-            if (Native.SetWindowDisplayAffinity(Handle, hide ? 0x11u : 0x00u) && dc != IntPtr.Zero && lastSize.Width > 0 && lastSize.Height > 0)
-            {
-                var origin = lastOrigin;
-                var size = lastSize;
-                var src = Point.Empty;
-                var blend = new Native.Blend { opacity = lastOpacity, alpha = 1 };
-                if (!Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
-                {
-                    Native.ShowWindow(Handle, 0);
-                    visible = false;
-                }
-            }
-        }
-        else affinitySet = false;
-    }
-
-    public void Raise()
-    {
-        if (visible && Handle != IntPtr.Zero)
-            Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
-    }
-
-    public void RaiseBehind(IntPtr afterHwnd)
-    {
-        if (visible && Handle != IntPtr.Zero && afterHwnd != IntPtr.Zero)
-        {
-            if (!DesktopSense.IsWindowTopMost(Handle))
-                Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
-            Native.SetWindowPos(Handle, afterHwnd, 0, 0, 0, 0, 0x041B);
-        }
-    }
-
     public void Step(Point cursorPos, double now, float dpi, int vDelta, int hDelta, bool middleScroll, int theme, int coatId, bool enabled, bool hideFromCapture)
     {
-        if (disposed || !enabled) { HideOverlay(); return; }
+        if (!enabled) { HideOverlay(); return; }
 
         if (middleScroll)
         {
@@ -1399,15 +1260,15 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
         float sc = Math.Max(1f, dpi);
         int w = (int)Math.Ceiling(36 * sc);
         int h = (int)Math.Ceiling(48 * sc);
-        EnsureWindow();
-        if (Handle == IntPtr.Zero || !EnsureSurface(w, h)) return;
+        EnsureWindow("MyCursorPet Scroll Cue");
+        if (!surface.Ensure(w, h)) return;
 
         Color accent, light;
         CursorRoleRenderer.GetAccentPair(coatId, theme, out accent, out light);
         float nudge = (float)(Math.Sin(Math.Min(1.0, age / 0.16) * Math.PI) * 2.4);
 
-        PaintCue(bmpG, w, h, sc, dirV, dirH, nudge, accent, light);
-        bmpG.Flush(FlushIntention.Sync);
+        PaintCue(surface.Painter, sc, dirV, dirH, nudge, accent, light);
+        surface.Painter.Flush(FlushIntention.Sync);
         DesktopSense.FlushGdi();
 
         Rectangle mb = Screen.FromPoint(cursorPos).Bounds;
@@ -1417,32 +1278,10 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
         ox = Math.Max(mb.Left + 4, Math.Min(mb.Right - w - 4, ox));
         oy = Math.Max(mb.Top + 4, Math.Min(mb.Bottom - h - 4, oy));
 
-        var origin = new Point(ox, oy);
-        var size = new Size(w, h);
-        var src = Point.Empty;
-        var blend = new Native.Blend { opacity = op, alpha = 1 };
-        if (Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2))
-        {
-            lastOrigin = origin;
-            lastSize = size;
-            lastOpacity = op;
-            if (!visible) { Native.ShowWindow(Handle, 8); visible = true; justShown = true; }
-            if (!affinitySet || currentHide != hideFromCapture)
-            {
-                currentHide = hideFromCapture;
-                affinitySet = true;
-                if (Native.SetWindowDisplayAffinity(Handle, hideFromCapture ? 0x11u : 0x00u))
-                    Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref origin, ref size, dc, ref src, 0, ref blend, 2);
-            }
-        }
-        else if (visible)
-        {
-            Native.ShowWindow(Handle, 0);
-            visible = false;
-        }
+        Present(new Point(ox, oy), op, hideFromCapture, IntPtr.Zero);
     }
 
-    internal static void PaintCue(Graphics g, int w, int h, float sc, int vDir, int hDir, float nudge, Color accent, Color light)
+    internal static void PaintCue(Graphics g, float sc, int vDir, int hDir, float nudge, Color accent, Color light)
     {
         g.ResetTransform();
         g.Clear(Color.Transparent);
@@ -1485,7 +1324,7 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
         using (var g = Graphics.FromImage(b))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            PaintCue(g, 36, 48, 1f, -1, 0, 2f, Color.FromArgb(234, 126, 54), Color.FromArgb(255, 210, 145));
+            PaintCue(g, 1f, -1, 0, 2f, Color.FromArgb(234, 126, 54), Color.FromArgb(255, 210, 145));
             int lit = 0;
             for (int y = 0; y < 48; y += 2)
                 for (int x = 0; x < 36; x += 2)
@@ -1495,14 +1334,6 @@ internal sealed class ScrollCursorOverlay : NativeWindow, IDisposable
     }
 
 #endif
-    public void Dispose()
-    {
-        if (disposed) return;
-        disposed = true;
-        HideOverlay();
-        ReleaseSurface();
-        if (Handle != IntPtr.Zero) DestroyHandle();
-    }
 }
 
 #if !PETCORE
@@ -1767,16 +1598,7 @@ internal sealed class CustomCursorEditorDialog : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        if (darkMode)
-        {
-            try
-            {
-                int v = 1;
-                if (Native.DwmSetWindowAttribute(Handle, 20, ref v, 4) != 0)
-                    Native.DwmSetWindowAttribute(Handle, 19, ref v, 4);
-            }
-            catch (Exception) { }
-        }
+        if (darkMode) DesktopSense.SetDarkTitleBar(Handle, true);
     }
 
     Button MakeBtn(string text, Rectangle bounds, Color bg, Color fg)

@@ -1,8 +1,6 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 // Interactive physical throwable yarn ball unified from cat-cursor v1.4 + MyCursorPet:
@@ -39,10 +37,8 @@ sealed class YarnBall : IDisposable
 
     static readonly Random Rng = new Random();
     BallWindow win;
-    IntPtr dc, dib, bits, oldObj;
-    Bitmap bmp;
-    Graphics bmpG;
-    int surfSize, lastTheme = -1;
+    readonly LayeredSurface surface = new LayeredSurface();
+    int lastTheme = -1;
     double x, y, vx, vy, spin, lx, ly, dpi = 1.0;
     double batCooldown;
     int autoBatsRemaining;
@@ -63,7 +59,7 @@ sealed class YarnBall : IDisposable
 
     public void SetTemporarilyHidden(bool hide)
     {
-        if (win == null || win.Handle == IntPtr.Zero || tempHidden == hide) return;
+        if (!Present || tempHidden == hide) return;
         tempHidden = hide;
         if (hide)
         {
@@ -86,7 +82,7 @@ sealed class YarnBall : IDisposable
     public void SetCaptureHide(bool hide)
     {
         captureHidden = hide;
-        if (!tempHidden && win != null && win.Handle != IntPtr.Zero)
+        if (!tempHidden && Present)
         {
             appliedCapHide = hide;
             affinitySet = true;
@@ -108,14 +104,14 @@ sealed class YarnBall : IDisposable
         captureHidden = hideFromCapture;
         autoBatsRemaining = 3;
         batCooldown = 0.35;
-        if (win == null || win.Handle == IntPtr.Zero)
+        if (!Present)
         {
             win = new BallWindow
             {
                 OnGrab = delegate { grabbed = true; vx = vy = 0; autoBatsRemaining = 3; },
                 OnDismiss = delegate { gone = true; },
-                OnNcDestroy = delegate { visible = false; affinitySet = false; grabbed = false; tempHidden = false; ReleaseSurface(); },
-                OnSurfaceReset = delegate { if (!tempHidden && win != null && win.Handle != IntPtr.Zero) Paint(lastTheme >= 0 ? lastTheme : 0); }
+                OnNcDestroy = delegate { visible = false; affinitySet = false; grabbed = false; tempHidden = false; surface.Release(); },
+                OnSurfaceReset = delegate { if (!tempHidden && Present) Paint(lastTheme >= 0 ? lastTheme : 0); }
             };
         }
         x = lx = cursor.X;
@@ -131,7 +127,7 @@ sealed class YarnBall : IDisposable
             Native.ShowWindow(win.Handle, 8);
             visible = true;
             justShown = true;
-            if (!tempHidden && win != null && win.Handle != IntPtr.Zero)
+            if (!tempHidden && Present)
             {
                 appliedCapHide = captureHidden;
                 affinitySet = true;
@@ -139,7 +135,7 @@ sealed class YarnBall : IDisposable
                     Paint(lastTheme >= 0 ? lastTheme : 0);
             }
         }
-        else if (visible && win != null && win.Handle != IntPtr.Zero)
+        else if (visible && Present)
         {
             Native.ShowWindow(win.Handle, 0);
             visible = false;
@@ -170,7 +166,7 @@ sealed class YarnBall : IDisposable
     public void Remove()
     {
         if (win != null) { if (win.Handle != IntPtr.Zero) win.DestroyHandle(); win = null; }
-        ReleaseSurface();
+        surface.Release();
         grabbed = false;
         gone = false;
         visible = false;
@@ -240,10 +236,10 @@ sealed class YarnBall : IDisposable
             lastTheme = theme;
             if (!Paint(theme))
             {
-                if (win != null && win.Handle != IntPtr.Zero) Native.ShowWindow(win.Handle, 0);
+                if (Present) Native.ShowWindow(win.Handle, 0);
                 visible = false;
             }
-            else if (!visible && !tempHidden && win != null && win.Handle != IntPtr.Zero)
+            else if (!visible && !tempHidden && Present)
             {
                 Native.ShowWindow(win.Handle, 8);
                 visible = true;
@@ -254,13 +250,13 @@ sealed class YarnBall : IDisposable
 
     public void Raise()
     {
-        if (win != null && win.Handle != IntPtr.Zero && !tempHidden)
+        if (Present && !tempHidden)
             Native.SetWindowPos(win.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
     }
 
     public void RaiseBehind(IntPtr afterHwnd)
     {
-        if (win != null && win.Handle != IntPtr.Zero && !tempHidden && afterHwnd != IntPtr.Zero)
+        if (Present && !tempHidden && afterHwnd != IntPtr.Zero)
         {
             if (!DesktopSense.IsWindowTopMost(win.Handle))
                 Native.SetWindowPos(win.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x041B);
@@ -270,57 +266,19 @@ sealed class YarnBall : IDisposable
 
     public void DemoteBelowTopMost()
     {
-        if (win != null && win.Handle != IntPtr.Zero && !tempHidden && DesktopSense.IsWindowTopMost(win.Handle))
+        if (Present && !tempHidden && DesktopSense.IsWindowTopMost(win.Handle))
             Native.SetWindowPos(win.Handle, new IntPtr(-2), 0, 0, 0, 0, 0x041B);
-    }
-
-    void EnsureSurface(int n)
-    {
-        if (surfSize == n && dc != IntPtr.Zero) return;
-        ReleaseSurface();
-        dc = Native.CreateCompatibleDC(IntPtr.Zero);
-        if (dc == IntPtr.Zero) return;
-        var h = new Native.Header { size = 40, width = n, height = -n, planes = 1, depth = 32 };
-        dib = Native.CreateDIBSection(dc, ref h, 0, out bits, IntPtr.Zero, 0);
-        if (dib == IntPtr.Zero)
-        {
-            Native.DeleteDC(dc);
-            dc = IntPtr.Zero;
-            bits = IntPtr.Zero;
-            return;
-        }
-        oldObj = Native.SelectObject(dc, dib);
-        bmp = new Bitmap(n, n, n * 4, PixelFormat.Format32bppPArgb, bits);
-        bmpG = Graphics.FromImage(bmp);
-        bmpG.SmoothingMode = SmoothingMode.AntiAlias;
-        bmpG.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        surfSize = n;
-    }
-
-    void ReleaseSurface()
-    {
-        if (bmpG != null) { bmpG.Dispose(); bmpG = null; }
-        if (bmp != null) { bmp.Dispose(); bmp = null; }
-        if (dc != IntPtr.Zero)
-        {
-            Native.SelectObject(dc, oldObj);
-            Native.DeleteObject(dib);
-            Native.DeleteDC(dc);
-            dc = IntPtr.Zero;
-        }
-        surfSize = 0;
     }
 
     bool Paint(int theme)
     {
         int n = Math.Max(48, (int)Math.Ceiling(64 * dpi));
-        EnsureSurface(n);
-        if (bmp == null || bmpG == null || dc == IntPtr.Zero || win == null || win.Handle == IntPtr.Zero) return false;
+        if (!surface.Ensure(n, n) || !Present) return false;
         Color mainCol = theme == 1 ? Color.FromArgb(255, 194, 58, 84) : Color.FromArgb(255, 232, 178, 56);
         Color darkCol = theme == 1 ? Color.FromArgb(200, 142, 34, 57) : Color.FromArgb(195, 176, 122, 24);
         Color tailCol = theme == 1 ? Color.FromArgb(245, 194, 58, 84) : Color.FromArgb(245, 224, 152, 48);
 
-        Graphics g = bmpG;
+        Graphics g = surface.Painter;
         {
             g.ResetTransform();
             g.ResetClip();
@@ -363,11 +321,7 @@ sealed class YarnBall : IDisposable
             g.Flush(FlushIntention.Sync);
         }
         DesktopSense.FlushGdi();
-        var at = new Point((int)Math.Round(x - n * 0.5), (int)Math.Round(y - n * 0.5));
-        var sz = new Size(n, n);
-        var zero = Point.Empty;
-        var b = new Native.Blend { opacity = 255, alpha = 1 };
-        return Native.UpdateLayeredWindow(win.Handle, IntPtr.Zero, ref at, ref sz, dc, ref zero, 0, ref b, 2);
+        return surface.Present(win.Handle, new Point((int)Math.Round(x - n * 0.5), (int)Math.Round(y - n * 0.5)), 255);
     }
 
     public void Dispose()

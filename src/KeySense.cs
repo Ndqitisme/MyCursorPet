@@ -19,7 +19,7 @@ internal sealed class KeySense
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern short VkKeyScanEx(char c, IntPtr layout);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ToUnicodeEx(uint vk, uint scan, byte[] state, StringBuilder text, int size, uint flags, IntPtr layout);
 
-    public struct Stroke { public int Scan, Vk; public string Text; public double At; public int Ticket; }
+    public struct Stroke { public int Scan; public string Text; public double At; public int Ticket; }
 
     const int Packet = 0xE7;
     const double Patience = .25; // seconds to wait for the password check
@@ -83,7 +83,7 @@ internal sealed class KeySense
         if (alt && !ctrl || Down(0x5B) || Down(0x5C)) return; // window switching and global shortcuts are not typing
         lastVk = vk;
         if ((flags & 2) != 0) scan |= 0x100;
-        Add(new Stroke { Scan = scan, Vk = vk, Text = ctrl && !alt ? null : Name(vk, scan) }, now);
+        Add(new Stroke { Scan = scan, Text = ctrl && !alt ? null : Name(vk, scan) }, now);
     }
 
     void Add(Stroke s, double now)

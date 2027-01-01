@@ -10,12 +10,11 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-// Stage 2 (Audited & Hardened — Items 7-9; Two-Tier OCR moved to OcrEngine.cs, OcrOverlayUI.cs & OcrNeuralWorker.cs):
 // - Pet Drop Shelf ("Thú cưng ôm giỏ" — safe drag ownership, immediate IndexFromPoint, singleton Hide on Alt+F4)
 // - Color Picker (HEX/RGB/HSL + persisted 10-color swatches, PixelOffsetMode.Half) & Fast LockBits Auto-Edge Pixel Ruler
 // - Mini Clipboard History (HWND_MESSAGE, PNG-compressed low-RAM entries, password-manager exclusion, STA SendInput Ctrl+V)
 
-// ===================== ITEM 7: PET DROP SHELF ("Thú cưng ôm giỏ") =====================
+// ===================== PET DROP SHELF ("Thú cưng ôm giỏ") =====================
 sealed class PetDropShelfForm : Form
 {
     readonly List<string> heldFiles = new List<string>();
@@ -296,7 +295,7 @@ sealed class PetDropShelfForm : Form
     }
 }
 
-// ===================== ITEM 8: COLOR PICKER & FAST LOCKBITS AUTO-EDGE PIXEL RULER =====================
+// ===================== COLOR PICKER & FAST LOCKBITS AUTO-EDGE PIXEL RULER =====================
 static class ColorHistoryStore
 {
     static readonly string FilePath = Path.Combine(
@@ -358,35 +357,20 @@ static class ColorHistoryStore
     }
 }
 
-sealed class ColorPickerOverlay : Form
+// A tool that covers the whole desktop with a still picture of it.
+abstract class FrozenScreenForm : Form
 {
-    readonly Bitmap screenBmp;
-    readonly Rectangle vBounds;
-    readonly List<Color> recent;
-    readonly int langId;
-    readonly Font fB, fS;
-    readonly SolidBrush bgBrush, wbBrush, mbBrush, blkBrush;
-    readonly Pen accentPen, rimPen, whitePen;
-    Point mousePos;
+    protected readonly Bitmap screenBmp;
+    protected readonly Rectangle vBounds;
+    protected readonly int langId;
+    protected Point mousePos;
 
-    public ColorPickerOverlay(Bitmap frozen, Rectangle bounds, int lang)
+    protected FrozenScreenForm(Bitmap frozen, Rectangle bounds, int lang)
     {
         if (frozen == null) throw new ArgumentNullException("frozen");
         screenBmp = frozen;
         vBounds = bounds;
         langId = lang;
-        recent = ColorHistoryStore.Load();
-
-        fB = new Font("Segoe UI", 12f, FontStyle.Bold, GraphicsUnit.Pixel);
-        fS = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Pixel);
-        bgBrush = new SolidBrush(Color.FromArgb(242, 24, 26, 34));
-        wbBrush = new SolidBrush(Color.White);
-        mbBrush = new SolidBrush(Color.FromArgb(182, 188, 204));
-        blkBrush = new SolidBrush(Color.Black);
-        accentPen = new Pen(Color.FromArgb(234, 126, 54), 1.8f);
-        rimPen = new Pen(Color.FromArgb(120, 255, 255, 255), 1f);
-        whitePen = new Pen(Color.White, 1f);
-
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None;
@@ -398,6 +382,46 @@ sealed class ColorPickerOverlay : Form
         Cursor = Cursors.Cross;
         mousePos = new Point(Cursor.Position.X - bounds.X, Cursor.Position.Y - bounds.Y);
         Shown += delegate { Bounds = vBounds; Activate(); };
+    }
+
+    // Top left corner of a panel of this size next to the point, on the other side of it where the monitor ends.
+    protected Point PlaceBeside(Point p, int width, int height, int gap)
+    {
+        Rectangle mon = Screen.FromPoint(new Point(vBounds.X + p.X, vBounds.Y + p.Y)).Bounds;
+        mon.Offset(-vBounds.X, -vBounds.Y);
+        int x = p.X + gap, y = p.Y + gap;
+        if (x + width > mon.Right - 8) x = p.X - width - gap;
+        if (y + height > mon.Bottom - 8) y = p.Y - height - gap;
+        return new Point(Math.Max(mon.Left + 8, Math.Min(mon.Right - width - 8, x)), Math.Max(mon.Top + 8, Math.Min(mon.Bottom - height - 8, y)));
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing) screenBmp.Dispose();
+    }
+}
+
+sealed class ColorPickerOverlay : FrozenScreenForm
+{
+    readonly List<Color> recent;
+    readonly Font fB, fS;
+    readonly SolidBrush bgBrush, wbBrush, mbBrush, blkBrush;
+    readonly Pen accentPen, rimPen, whitePen;
+
+    public ColorPickerOverlay(Bitmap frozen, Rectangle bounds, int lang) : base(frozen, bounds, lang)
+    {
+        recent = ColorHistoryStore.Load();
+
+        fB = new Font("Segoe UI", 12f, FontStyle.Bold, GraphicsUnit.Pixel);
+        fS = new Font("Segoe UI", 10f, FontStyle.Regular, GraphicsUnit.Pixel);
+        bgBrush = new SolidBrush(Color.FromArgb(242, 24, 26, 34));
+        wbBrush = new SolidBrush(Color.White);
+        mbBrush = new SolidBrush(Color.FromArgb(182, 188, 204));
+        blkBrush = new SolidBrush(Color.Black);
+        accentPen = new Pen(Color.FromArgb(234, 126, 54), 1.8f);
+        rimPen = new Pen(Color.FromArgb(120, 255, 255, 255), 1f);
+        whitePen = new Pen(Color.White, 1f);
     }
 
     Color Sample()
@@ -437,16 +461,9 @@ sealed class ColorPickerOverlay : Form
         Graphics g = e.Graphics;
         g.DrawImageUnscaled(screenBmp, 0, 0);
 
-        Point scr = new Point(vBounds.X + mousePos.X, vBounds.Y + mousePos.Y);
-        Rectangle mon = Screen.FromPoint(scr).Bounds;
-        mon.Offset(-vBounds.X, -vBounds.Y);
-
         int lw = 196, lh = 204;
-        int lx = mousePos.X + 22, ly = mousePos.Y + 22;
-        if (lx + lw > mon.Right - 8) lx = mousePos.X - lw - 22;
-        if (ly + lh > mon.Bottom - 8) ly = mousePos.Y - lh - 22;
-        lx = Math.Max(mon.Left + 8, Math.Min(mon.Right - lw - 8, lx));
-        ly = Math.Max(mon.Top + 8, Math.Min(mon.Bottom - lh - 8, ly));
+        Point at = PlaceBeside(mousePos, lw, lh, 22);
+        int lx = at.X, ly = at.Y;
 
         g.FillRectangle(bgBrush, lx, ly, lw, lh);
         g.DrawRectangle(accentPen, lx, ly, lw, lh);
@@ -491,7 +508,6 @@ sealed class ColorPickerOverlay : Form
         base.Dispose(disposing);
         if (disposing)
         {
-            if (screenBmp != null) screenBmp.Dispose();
             fB.Dispose(); fS.Dispose();
             bgBrush.Dispose(); wbBrush.Dispose(); mbBrush.Dispose(); blkBrush.Dispose();
             accentPen.Dispose(); rimPen.Dispose(); whitePen.Dispose();
@@ -499,46 +515,27 @@ sealed class ColorPickerOverlay : Form
     }
 }
 
-sealed class PixelRulerOverlay : Form
+sealed class PixelRulerOverlay : FrozenScreenForm
 {
-    readonly Bitmap screenBmp;
     readonly int[] argbPixels;
     readonly int bmpW, bmpH;
-    readonly Rectangle vBounds;
-    readonly int langId;
     readonly Font uiFont;
     readonly SolidBrush bgBrush, wbBrush;
     readonly Pen guidePen, dashPen;
-    Point mousePos, dragStart, dragEnd;
+    Point dragStart, dragEnd;
     bool dragging, hasDragResult;
 
-    public PixelRulerOverlay(Bitmap frozen, Rectangle bounds, int lang)
+    public PixelRulerOverlay(Bitmap frozen, Rectangle bounds, int lang) : base(frozen, bounds, lang)
     {
-        if (frozen == null) throw new ArgumentNullException("frozen");
-        screenBmp = frozen;
         bmpW = frozen.Width;
         bmpH = frozen.Height;
         argbPixels = ExtractPixels(frozen);
-        vBounds = bounds;
-        langId = lang;
 
         uiFont = new Font("Segoe UI", 12f, FontStyle.Bold, GraphicsUnit.Pixel);
         bgBrush = new SolidBrush(Color.FromArgb(225, 22, 26, 36));
         wbBrush = new SolidBrush(Color.White);
         guidePen = new Pen(Color.FromArgb(240, 234, 126, 54), 1.9f);
         dashPen = new Pen(Color.FromArgb(165, 72, 168, 250), 1.2f) { DashStyle = DashStyle.Dash };
-
-        FormBorderStyle = FormBorderStyle.None;
-        StartPosition = FormStartPosition.Manual;
-        AutoScaleMode = AutoScaleMode.None;
-        Bounds = bounds;
-        ShowInTaskbar = false;
-        TopMost = true;
-        DoubleBuffered = true;
-        KeyPreview = true;
-        Cursor = Cursors.Cross;
-        mousePos = new Point(Cursor.Position.X - bounds.X, Cursor.Position.Y - bounds.Y);
-        Shown += delegate { Bounds = vBounds; Activate(); };
     }
 
     static int[] ExtractPixels(Bitmap bmp)
@@ -555,6 +552,17 @@ sealed class PixelRulerOverlay : Form
         return buf;
     }
 
+    // How many pixels in a row, from `from` on in steps of `step`, stay within the threshold of the colour r0 g0 b0.
+    static int Reach(int[] px, int from, int step, int limit, int r0, int g0, int b0, int threshold)
+    {
+        for (int n = 1; n <= limit; n++)
+        {
+            int c = px[from + n * step];
+            if (Math.Max(Math.Abs(((c >> 16) & 255) - r0), Math.Max(Math.Abs(((c >> 8) & 255) - g0), Math.Abs((c & 255) - b0))) >= threshold) return n - 1;
+        }
+        return limit;
+    }
+
     // Ultra-fast O(1) array-backed RGB max-channel edge snap (handles same-luminance colored borders too!)
     public static Rectangle DetectAutoSpanFast(int[] px, int w, int h, Point pt, int threshold)
     {
@@ -565,34 +573,10 @@ sealed class PixelRulerOverlay : Form
 
         int lx = x, rx = x, ty = y, by = y;
         int rowOff = y * w;
-        for (int i = x - 1; i >= Math.Max(0, x - 900); i--)
-        {
-            int c = px[rowOff + i];
-            int d = Math.Max(Math.Abs(((c >> 16) & 255) - r0), Math.Max(Math.Abs(((c >> 8) & 255) - g0), Math.Abs((c & 255) - b0)));
-            if (d >= threshold) break;
-            lx = i;
-        }
-        for (int i = x + 1; i <= Math.Min(w - 1, x + 900); i++)
-        {
-            int c = px[rowOff + i];
-            int d = Math.Max(Math.Abs(((c >> 16) & 255) - r0), Math.Max(Math.Abs(((c >> 8) & 255) - g0), Math.Abs((c & 255) - b0)));
-            if (d >= threshold) break;
-            rx = i;
-        }
-        for (int j = y - 1; j >= Math.Max(0, y - 900); j--)
-        {
-            int c = px[j * w + x];
-            int d = Math.Max(Math.Abs(((c >> 16) & 255) - r0), Math.Max(Math.Abs(((c >> 8) & 255) - g0), Math.Abs((c & 255) - b0)));
-            if (d >= threshold) break;
-            ty = j;
-        }
-        for (int j = y + 1; j <= Math.Min(h - 1, y + 900); j++)
-        {
-            int c = px[j * w + x];
-            int d = Math.Max(Math.Abs(((c >> 16) & 255) - r0), Math.Max(Math.Abs(((c >> 8) & 255) - g0), Math.Abs((c & 255) - b0)));
-            if (d >= threshold) break;
-            by = j;
-        }
+        lx -= Reach(px, rowOff + x, -1, Math.Min(x, 900), r0, g0, b0, threshold);
+        rx += Reach(px, rowOff + x, 1, Math.Min(w - 1 - x, 900), r0, g0, b0, threshold);
+        ty -= Reach(px, rowOff + x, -w, Math.Min(y, 900), r0, g0, b0, threshold);
+        by += Reach(px, rowOff + x, w, Math.Min(h - 1 - y, 900), r0, g0, b0, threshold);
         return Rectangle.FromLTRB(lx, ty, rx + 1, by + 1);
     }
 
@@ -652,18 +636,11 @@ sealed class PixelRulerOverlay : Form
 
     void DrawLabelInMonitor(Graphics g, string txt, Point anchor)
     {
-        Point scr = new Point(vBounds.X + anchor.X, vBounds.Y + anchor.Y);
-        Rectangle mon = Screen.FromPoint(scr).Bounds;
-        mon.Offset(-vBounds.X, -vBounds.Y);
-
         SizeF sz = g.MeasureString(txt, uiFont);
         int bw = (int)Math.Ceiling(sz.Width) + 14;
         int bh = 24;
-        int lx = anchor.X + 16, ly = anchor.Y + 16;
-        if (lx + bw > mon.Right - 8) lx = anchor.X - bw - 16;
-        if (ly + bh > mon.Bottom - 8) ly = anchor.Y - bh - 16;
-        lx = Math.Max(mon.Left + 8, Math.Min(mon.Right - bw - 8, lx));
-        ly = Math.Max(mon.Top + 8, Math.Min(mon.Bottom - bh - 8, ly));
+        Point at = PlaceBeside(anchor, bw, bh, 16);
+        int lx = at.X, ly = at.Y;
         g.FillRectangle(bgBrush, lx, ly, bw, bh);
         g.DrawString(txt, uiFont, wbBrush, lx + 7, ly + 4);
     }
@@ -702,7 +679,6 @@ sealed class PixelRulerOverlay : Form
         base.Dispose(disposing);
         if (disposing)
         {
-            if (screenBmp != null) screenBmp.Dispose();
             uiFont.Dispose(); bgBrush.Dispose(); wbBrush.Dispose(); guidePen.Dispose(); dashPen.Dispose();
         }
     }
@@ -723,7 +699,7 @@ sealed class PixelRulerOverlay : Form
     }
 }
 
-// ===================== ITEM 9: MINI CLIPBOARD HISTORY (PNG-COMPRESSED LOW RAM + STA SENDINPUT) =====================
+// ===================== MINI CLIPBOARD HISTORY (PNG-COMPRESSED LOW RAM + STA SENDINPUT) =====================
 sealed class ClipEntry
 {
     public bool IsImage;

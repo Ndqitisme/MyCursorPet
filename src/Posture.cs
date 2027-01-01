@@ -86,7 +86,7 @@ internal struct Posture
     public double slopExpr, slopPant, slopWiggle;
     // Dedicated Chiikawa (IDs 8..15) signature micro-expression channels (0 for all other chars)
     public double chibiExpr, chibiSigh, chibiYaha;
-    // Stage 3 Companion channels (0/false/null by default -> zero effect on baseline renders!)
+    // Companion channels (0/false/null by default -> zero effect on baseline renders!)
     public double musicPeak;
     public bool wearGlasses, sweatDrop;
     public string customBubble;

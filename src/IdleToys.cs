@@ -1,7 +1,6 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 
 // Autonomous Idle Toys converted from cat-cursor v1.4 (Toys.swift / Toys.cs):
 // When left undisturbed for ~12s, the pet brings out a toy and plays with it on its own:

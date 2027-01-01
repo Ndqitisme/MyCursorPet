@@ -47,12 +47,8 @@ internal sealed partial class Cat
 
     void Shadow(Graphics g)
     {
-        V a = hips, b = chest;
-        double l = a.Dot(Axes.Camera.up), r = b.Dot(Axes.Camera.up);
-        float x1 = (float)(a.x + l * .23), y1 = (float)(Axes.Below * (a.Dot(Axes.Camera.nose) + l * .08));
-        float x2 = (float)(b.x + r * .23), y2 = (float)(Axes.Below * (b.Dot(Axes.Camera.nose) + r * .08));
-        double alt = Math.Max(0, Math.Min(l, r) - 22);
-        double shrink = 1 / (1 + alt * .012);
+        float x1, y1, x2, y2;
+        double shrink = BodyOnFloor(out x1, out y1, out x2, out y2);
         int shadeA = Math.Max(2, (int)Math.Round(4 * shrink));
         if (shadowBrush == null || shadowBrushAlpha != shadeA)
         {

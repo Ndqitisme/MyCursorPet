@@ -66,16 +66,6 @@ public sealed class OcrPackLocator : IOcrPackLocator
             : localAppDataFolderPath;
     }
 
-    public string PortableFolderPath
-    {
-        get { return portableFolder; }
-    }
-
-    public string LocalAppDataFolderPath
-    {
-        get { return localAppDataFolder; }
-    }
-
     public OcrPackStatus GetStatus()
     {
         lock (sync)
@@ -2458,7 +2448,7 @@ internal sealed unsafe class OnnxRuntimeCapi : IDisposable
         }
     }
 
-    static IntPtr AllocUtf8(string text)
+    internal static IntPtr AllocUtf8(string text)
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(text ?? "");
         IntPtr ptr = Marshal.AllocHGlobal(utf8.Length + 1);
@@ -3282,8 +3272,8 @@ internal sealed unsafe class Tesseract5NativeEngine : IWorkerOcrEngine
             throw new InvalidOperationException("TessBaseAPICreate returned null.");
 
         string safeTessdata = ResolveTesseractSafePath(Path.GetFullPath(pack.TessdataDirPath));
-        IntPtr dataPtr = AllocUtf8(safeTessdata);
-        IntPtr langPtr = AllocUtf8(langSpec);
+        IntPtr dataPtr = OnnxRuntimeCapi.AllocUtf8(safeTessdata);
+        IntPtr langPtr = OnnxRuntimeCapi.AllocUtf8(langSpec);
         try
         {
             int rc = fnInit3(api, dataPtr, langPtr);
@@ -3478,15 +3468,6 @@ internal sealed unsafe class Tesseract5NativeEngine : IWorkerOcrEngine
             bmp.UnlockBits(bd);
         }
         return rgb;
-    }
-
-    static IntPtr AllocUtf8(string s)
-    {
-        byte[] bytes = Encoding.UTF8.GetBytes(s ?? "");
-        IntPtr ptr = Marshal.AllocHGlobal(bytes.Length + 1);
-        if (bytes.Length > 0) Marshal.Copy(bytes, 0, ptr, bytes.Length);
-        Marshal.WriteByte(ptr, bytes.Length, 0);
-        return ptr;
     }
 
     public void Dispose()
@@ -3808,20 +3789,6 @@ public sealed class OcrNeuralBackend : IOcrBackend, IDisposable
             ? ResolveCurrentExecutablePath()
             : executablePath;
         cachedStatus = locator.GetStatus();
-    }
-
-    public OcrTierKind Tier
-    {
-        get { return OcrTierKind.Tier2NeuralOffline; }
-    }
-
-    public OcrPackBackendKind BackendKind
-    {
-        get
-        {
-            OcrPackStatus st = cachedStatus;
-            return st != null ? st.BackendKind : OcrPackBackendKind.None;
-        }
     }
 
     public string DisplayName

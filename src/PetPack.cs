@@ -8,7 +8,7 @@ using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
 
-// Stage 3 (Item 17): Portable .petpack ZIP Export/Import (built-in System.IO.Compression, zero external DLLs!)
+// Portable .petpack ZIP Export/Import (built-in System.IO.Compression, zero external DLLs!)
 // Hardened against Zip-Bomb DoS, Zip-Slip, DOS reserved names, and malformed cursor blobs.
 sealed class PetPackManifest
 {
@@ -754,30 +754,28 @@ static class PetPackManager
                 };
                 Posture pose = Moves.Idle(0.15);
                 pose.yaw = -0.35;
+                Action<int, PetLookOptions, int[]> draw = (id, look, into) =>
+                {
+                    Array.Clear(bufCur, 0, bufCur.Length);
+                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, id, pose, 0.5, false, 0, 0, look);
+                    if (into != bufCur) Array.Copy(bufCur, into, bufCur.Length);
+                };
 
                 for (int ci = 0; ci < testCoats.Length; ci++)
                 {
                     int cid = testCoats[ci];
 
-                    Array.Clear(bufCur, 0, bufCur.Length);
-                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Default);
-                    Array.Copy(bufCur, bufDef, bufCur.Length);
+                    draw(cid, PetLookOptions.Default, bufDef);
 
-                    Array.Clear(bufCur, 0, bufCur.Length);
-                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Create(0, 0, -1, -1, 0, -1));
-                    Array.Copy(bufCur, buf0, bufCur.Length);
+                    draw(cid, PetLookOptions.Create(0, 0, -1, -1, 0, -1), buf0);
 
                     int dDef0 = CountDiffPixels(bufDef, buf0);
                     if (dDef0 != 0)
                         throw new InvalidDataException("CoatVariant 0 differed from Default on coat " + cid + " (diff=" + dDef0 + ")");
 
-                    Array.Clear(bufCur, 0, bufCur.Length);
-                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Create(0, 0, -1, -1, 1, -1));
-                    Array.Copy(bufCur, buf1, bufCur.Length);
+                    draw(cid, PetLookOptions.Create(0, 0, -1, -1, 1, -1), buf1);
 
-                    Array.Clear(bufCur, 0, bufCur.Length);
-                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Create(0, 0, -1, -1, 2, -1));
-                    Array.Copy(bufCur, buf2, bufCur.Length);
+                    draw(cid, PetLookOptions.Create(0, 0, -1, -1, 2, -1), buf2);
 
                     int d01 = CountDiffPixels(buf0, buf1);
                     int d02 = CountDiffPixels(buf0, buf2);
@@ -786,8 +784,7 @@ static class PetPackManager
                         throw new InvalidDataException("CoatVariant pixel delta too small on coat " + cid + " (0v1=" + d01 + ", 0v2=" + d02 + ", 1v2=" + d12 + ")");
 
                     // Return to CoatVariant 0 after rendering 1 & 2 -> must match Default 100% pixel-for-pixel (no stale state!)
-                    Array.Clear(bufCur, 0, bufCur.Length);
-                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Create(0, 0, -1, -1, 0, -1));
+                    draw(cid, PetLookOptions.Create(0, 0, -1, -1, 0, -1), bufCur);
                     int dReturn = CountDiffPixels(bufDef, bufCur);
                     if (dReturn != 0)
                         throw new InvalidDataException("Returning to CoatVariant 0 left stale state on coat " + cid + " (diff=" + dReturn + ")");
@@ -796,16 +793,12 @@ static class PetPackManager
                 // Verify CustomMarkRgb alone AND combined CustomFurRgb + CustomMarkRgb across Soft/Flat/Velvet
                 PetLookOptions markOnly = PetLookOptions.Create(0, 0, -1, -1, 0, 0xD946EF);
                 PetLookOptions furAndMark = PetLookOptions.Create(2, 0, 0x2FA89B, -1, 1, 0xFFCC22);
-                Array.Clear(bufCur, 0, bufCur.Length);
-                cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, Characters.PawSiamese, pose, 0.5, false, 0, 0, PetLookOptions.Default);
-                Array.Copy(bufCur, bufDef, bufCur.Length);
-                Array.Clear(bufCur, 0, bufCur.Length);
-                cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, Characters.PawSiamese, pose, 0.5, false, 0, 0, markOnly);
+                draw(Characters.PawSiamese, PetLookOptions.Default, bufDef);
+                draw(Characters.PawSiamese, markOnly, bufCur);
                 if (CountDiffPixels(bufDef, bufCur) <= 100)
                     throw new InvalidDataException("CustomMarkRgb had insufficient visible delta on PawSiamese");
                 Array.Copy(bufCur, buf1, bufCur.Length);
-                Array.Clear(bufCur, 0, bufCur.Length);
-                cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, Characters.PawSiamese, pose, 0.5, false, 0, 0, furAndMark);
+                draw(Characters.PawSiamese, furAndMark, bufCur);
                 if (CountDiffPixels(buf1, bufCur) <= 100 || CountDiffPixels(bufDef, bufCur) <= 100)
                     throw new InvalidDataException("Combined CustomFurRgb + CustomMarkRgb had insufficient visible delta on PawSiamese");
 
@@ -818,15 +811,9 @@ static class PetPackManager
                 for (int gi = 0; gi < geoCoats.Length; gi++)
                 {
                     int cid = geoCoats[gi];
-                    Array.Clear(bufCur, 0, bufCur.Length);
-                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Create(0, 0, 0x2FA89B, -1, 0, 0xFFCC22));
-                    Array.Copy(bufCur, buf0, bufCur.Length);
-                    Array.Clear(bufCur, 0, bufCur.Length);
-                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Create(0, 0, 0x2FA89B, -1, 1, 0xFFCC22));
-                    Array.Copy(bufCur, buf1, bufCur.Length);
-                    Array.Clear(bufCur, 0, bufCur.Length);
-                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Create(0, 0, 0x2FA89B, -1, 2, 0xFFCC22));
-                    Array.Copy(bufCur, buf2, bufCur.Length);
+                    draw(cid, PetLookOptions.Create(0, 0, 0x2FA89B, -1, 0, 0xFFCC22), buf0);
+                    draw(cid, PetLookOptions.Create(0, 0, 0x2FA89B, -1, 1, 0xFFCC22), buf1);
+                    draw(cid, PetLookOptions.Create(0, 0, 0x2FA89B, -1, 2, 0xFFCC22), buf2);
                     int g01 = CountDiffPixels(buf0, buf1), g02 = CountDiffPixels(buf0, buf2), g12 = CountDiffPixels(buf1, buf2);
                     if (g01 <= 100 || g02 <= 100 || g12 <= 100)
                         throw new InvalidDataException("CustomFur+CustomMark collapsed coat variants on coat " + cid + " (0v1=" + g01 + ", 0v2=" + g02 + ", 1v2=" + g12 + ")");
@@ -837,11 +824,8 @@ static class PetPackManager
                 for (int mi = 0; mi < markCoats.Length; mi++)
                 {
                     int cid = markCoats[mi];
-                    Array.Clear(bufCur, 0, bufCur.Length);
-                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, PetLookOptions.Default);
-                    Array.Copy(bufCur, bufDef, bufCur.Length);
-                    Array.Clear(bufCur, 0, bufCur.Length);
-                    cat.DrawDirect(pin.AddrOfPinnedObject(), side, side, gfx, side * 0.5f, side * 0.725f, 1.0f, cid, pose, 0.5, false, 0, 0, markOnly);
+                    draw(cid, PetLookOptions.Default, bufDef);
+                    draw(cid, markOnly, bufCur);
                     int md = CountDiffPixels(bufDef, bufCur);
                     if (md < 200)
                         throw new InvalidDataException("CustomMarkRgb visible delta too small on coat " + cid + " (diff=" + md + ")");

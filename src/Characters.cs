@@ -395,6 +395,23 @@ internal static class Characters
         return All[id >= 0 && id < All.Length ? id : 0];
     }
 
+    // How large a pet is drawn in a portrait, and how far down it stands, so that tall ears and hats stay inside.
+    public static void GetPortraitFraming(int id, out float scale, out float foot)
+    {
+        CharacterSpec s = Get(id);
+        if (s.Ears == EarKind.SnowballEars || s.Ears == EarKind.UsagiBunny || s.Ears == EarKind.BunnyTall) { scale = .78f; foot = .99f; }
+        else if (id == Galewolf) { scale = .80f; foot = .98f; }
+        else if (id == Prismbara) { scale = .94f; foot = .97f; }
+        else if (id == Solalion) { scale = .86f; foot = .97f; }
+        else if (id == Pulsechip) { scale = .88f; foot = .97f; }
+        else if (id == Tideguin || id == Bloompan) { scale = .93f; foot = .97f; }
+        else if (s.Accessory == AccKind.SantaHat || s.Ears == EarKind.FoxTall) { scale = .86f; foot = .98f; }
+        else if (s.Body == BodyArchetype.GuineaPig || s.Body == BodyArchetype.DachshundLong) { scale = 1.18f; foot = .90f; }
+        else if (s.Body == BodyArchetype.Capybara) { scale = .88f; foot = .98f; }
+        else if (s.Body == BodyArchetype.Crab) { scale = 1.06f; foot = .88f; }
+        else { scale = 1; foot = .96f; }
+    }
+
     public static int GroupOf(int id)
     {
         return Get(id).Group;
