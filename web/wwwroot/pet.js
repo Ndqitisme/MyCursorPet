@@ -1,11 +1,11 @@
 // <script src="/pet/pet.js" data-pet="solalion" data-scale="1" async></script>
 // The README lists every data attribute and what window.MyCursorPet can do.
 (() => {
-  const version = '1.3.6';
+  const version = '1.3.7';
   const script = document.currentScript;
   // What the files next to this one are asked for with, so that a browser never mixes them with older ones it has kept.
-  // Raise the number whenever one of them changes; index.html does the same for its own.
-  const build = new URL(script.src).searchParams.get('v') ?? version + '.1';
+  // index.html does the same for its own, with the same number.
+  const build = new URL(script.src).searchParams.get('v') ?? version;
   if (window.MyCursorPet) { console.error('MyCursorPet: thẻ nhúng xuất hiện hai lần trên trang, chỉ thẻ đầu tiên có hiệu lực.'); return; }
 
   // Same defaults as the Windows app, except that sound and the pointer of the page are left alone until asked for.

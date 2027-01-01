@@ -71,7 +71,7 @@ Bản Windows có vài chức năng mà phần mềm độc hại cũng hay dùn
 Get-FileHash .\MyCursorPet-*-windows-x64.zip
 ```
 
-Từ bản sau 1.3.6, **Properties → Details** của `MyCursorPet.exe` ghi tên, hãng `Ndqitisme` và số phiên bản. Bản phát hành do GitHub Actions dựng từ mã nguồn công khai, và bạn có thể [tự biên dịch](#yêu-cầu--biên-dịch).
+Từ bản 1.3.7, **Properties → Details** của `MyCursorPet.exe` ghi tên, hãng `Ndqitisme` và số phiên bản. Bản phát hành do GitHub Actions dựng từ mã nguồn công khai, và bạn có thể [tự biên dịch](#yêu-cầu--biên-dịch).
 
 ## Danh sách 42 nhân vật 3D
 
@@ -234,7 +234,7 @@ Thẻ `<script>` không giữ thao tác nào của trang: ngón tay vẫn cuộn
 - **Riêng tư:** phím và vị trí chữ chỉ dùng để vẽ trong trình duyệt, không lưu và không gửi đi. Ở ô mật khẩu, ô thẻ và ô mã một lần, thú cưng gõ nhưng không hiện ký tự.
 - **Nhún theo nhạc:** chạy trên Chrome và Edge với nhạc và video của chính trang đó.
 - **Chỉ có trên Windows:** bộ công cụ màn hình (chụp, OCR, ghim, bảng vẽ, thước, kính lúp), phím tắt toàn cục và con trỏ ngoài trang web: trình duyệt không cho trang web làm những việc này.
-- **Máy chủ:** trả tệp `.wasm` với kiểu `application/wasm` và bật nén. Tệp `.br` và `.gz` đã tạo sẵn; tải khoảng 2 MB khi nén Brotli, khoảng 9 MB khi không nén; âm thanh chỉ tải khi được bật. Đặt `Cache-Control: no-cache` cho `pet.js`, `worker.js`, `power.js`, `pack.js`, `play.js`, `play.css`, `words/` và `_framework/dotnet.js` để bản mới có hiệu lực ngay. Nơi không đặt được, trình duyệt vẫn lấy bản mới nhờ số `?v=`: sửa tệp nào trong `web/wwwroot` thì tăng số này ở `index.html` và ở `build` trong `pet.js`, và thêm `?v=` vào địa chỉ `pet.js` trong thẻ nhúng.
+- **Máy chủ:** trả tệp `.wasm` với kiểu `application/wasm` và bật nén. Tệp `.br` và `.gz` đã tạo sẵn; tải khoảng 2 MB khi nén Brotli, khoảng 9 MB khi không nén; âm thanh chỉ tải khi được bật. Đặt `Cache-Control: no-cache` cho `pet.js`, `worker.js`, `power.js`, `pack.js`, `play.js`, `play.css`, `words/` và `_framework/dotnet.js` để bản mới có hiệu lực ngay. Nơi không đặt được, trình duyệt vẫn lấy bản mới nhờ số `?v=`: sửa tệp nào trong `web/wwwroot` thì đổi số này ở `index.html` và `version` trong `pet.js`, và thêm `?v=` vào địa chỉ `pet.js` trong thẻ nhúng.
 - **Trang có Content-Security-Policy:** cho phép `'wasm-unsafe-eval'` trong `script-src`.
 
 ## Bản macOS
